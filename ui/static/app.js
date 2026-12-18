@@ -1405,6 +1405,9 @@
     }
   }
   async function applyInPaneRun(opts) {
+    // (2026-12-17) "Autofill this page" on the site's confirmation page: nothing is filled and no
+    // "Fill it again?" is asked; the application on it is sent (bbFillHere checks first itself)
+    if (opts && opts.here && !opts.sentChecked && await paneIsSentPage()) return { ok: false, reason: "sent-page" };
     // (2026-11-26) The duplicate guard: an application already sent (or with evidence it was, a
     // confirmation email) is never filled again without the person saying so on the bar.
     if (opts && opts.recordId != null && !opts.again) {
@@ -1535,6 +1538,7 @@
       if (why === "email-step") return (r.email_step && r.email_step.message) || "";
       if (why === "declined") return T("fill.countryNo", "Not filled. You chose not to apply to this one.");
       if (why === "already-applied") return T("fill.skippedApplied", "Not filled: you already applied to this job");
+      if (why === "sent-page") return T("fill.alreadySent", "This one is already sent.");
       if (why === "not-a-form") {
         // The job page, not the application: nothing was typed (a search box is never filled).
         const btn = r.apply ? `\u201c${r.apply}\u201d` : "Apply";
@@ -2218,7 +2222,7 @@
             fn: () => { say(null); document.getElementById("bbFillHere")?.click(); } }] });
       return;
     }
-    if (r.ok === false && !r.guide) { say(Object.assign({ line: applyMessage(r), did: r.did }, r.reason === "stopped" ? {} : { tone: "wall" })); return; }
+    if (r.ok === false && !r.guide) { say(Object.assign({ line: applyMessage(r), did: r.did }, r.reason === "stopped" || r.reason === "sent-page" ? {} : { tone: "wall" })); return; }
     const needs = r.guide ? Number(r.guide.needs || 0) : 0;
     // one short line (the counts); what the agent said when it stopped is under Details
     // (2026-12-03, Capital One: "Waiting on you for Do you meet all of the Basic Qualifications for
@@ -2405,6 +2409,7 @@
     const b = $("#bbFillHere");
     if (!b || b.disabled) return;
     if (!planGate("autofill")) return;             // a plan or a running trial (2026-12-08)
+    if (await fillOnSentPage(b)) return;           // the site's confirmation page: never filled (2026-12-17)
     fillFullWidth();
     // (2026-11-26) No application behind this page (a job opened from the address bar or a link):
     // read the job from the page first and offer a resume for it. ``profileOnly``: the person
@@ -2414,7 +2419,7 @@
     const run = ++FILL_BTN_RUN;
     b.disabled = true; b.textContent = T("aa.filling", "Filling\u2026");
     const r = await applyInPane({ url: "", recordId: FILL_CTX.id, resumePath: FILL_CTX.cv, submit: false, here: true, finish: true,
-                                  company: FILL_CTX.company || "" });
+                                  company: FILL_CTX.company || "", sentChecked: true });
     fillButtonFree(run);
     const bar = $("#bbFill");
     if (bar) guideSay(r);
@@ -2422,6 +2427,29 @@
     if (note && PKG_ID && String(FILL_CTX.id) === String(PKG_ID)) note.textContent = r && r.ok !== false ? guideLine(r) : applyMessage(r);
   }
   $("#bbFillHere")?.addEventListener("click", () => bbFillHere());
+  // (2026-12-17, Kofi: Autofill on Appian's "Thank you for applying!" page said "Filling..." and
+  // then "You applied to this job on Dec 17. Fill it again?") the page open in the Browser is the
+  // site's confirmation page: the shell reads it with the same detection the Tracker's auto Applied
+  // uses (main.js paneSentPage: the page the success watch saw confirmed, or the site's own
+  // thank-you markers). Nothing is filled there and nothing is asked: Maud says the one line and
+  // the button is back at rest. "Fill it again?" stays for an application FORM of a job already sent.
+  async function paneIsSentPage() {
+    const sh = window.tailorShell;
+    if (!sh || !sh.pageSent) return false;
+    let r = null;
+    try { r = await sh.pageSent(); } catch { r = null; }
+    return !!(r && r.sent);
+  }
+  async function fillOnSentPage(b) {
+    if (!b.dataset.idle) b.dataset.idle = b.textContent;
+    const run = ++FILL_BTN_RUN;
+    b.disabled = true;
+    const sent = await paneIsSentPage();
+    fillButtonFree(run);
+    if (!sent) return false;
+    say({ line: T("fill.alreadySent", "This one is already sent.") });
+    return true;
+  }
 
   /* ---- Autofill any job opened in the Browser (2026-11-26) -----------------------------------
      A job the app does not know (opened from the address bar, or a link from elsewhere): the click
@@ -2633,6 +2661,8 @@
         // (2026-11-26) sent: the line says so for a moment, then the bar clears
         if (info.state === "submitted") {
           GUIDE_MSG = null;
+          sentMark(info.record_id);                   // (2026-12-17) its offers and Continue go
+          chatSentCheck(); setTimeout(chatSentCheck, 4000);
           try { window.tailorShell.guideStep && window.tailorShell.guideStep("done"); } catch { /* fine */ }
           setTimeout(() => { const b = $("#bbFill"); if (b && /Submitted|Sent/.test(b.textContent || "")) say(null); }, 5000);
           // (2026-12-03) the run ended on the site's confirmation: put the computer away,
@@ -2789,6 +2819,8 @@
         say(null);
         try {
           await api(`/api/record/${a.recordId}/status`, { status: "applied", evidence: "said-yes" });
+          sentMark(a.recordId);
+          chatSentCheck();
           toast(T("fill.markedSent", "Marked as applied"));
           if ($("#view-tracker")?.classList.contains("is-active")) loadTracker();
           if ($("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
@@ -2834,6 +2866,7 @@
   // The engine saw the site's "application received" page after the person submitted.
   if (window.tailorShell && window.tailorShell.onApplied) {
     window.tailorShell.onApplied((info) => {
+      if (info && info.matched) sentMark(info.record_id);   // (2026-12-17) Continue my application goes
       // (2026-11-26) the site took it: the status line says so briefly, the outlines go
       try { window.tailorShell.guideStep && window.tailorShell.guideStep("done"); } catch { /* fine */ }
       GUIDE_MSG = null;                  // any submit ends every run state: no needs-you line comes back
@@ -5172,6 +5205,9 @@
     poll();
   }
   function renderCard(card) {
+    // (2026-12-17) the application is sent: no offer for its resume is made again (chatSentRetire)
+    if (CHAT_SENT && card && (/^(repo_fit|ideas|keyword_chips)$/.test(card.type || "")
+                              || (card.type === "buttons" && (card.buttons || []).some((b) => b && b.token)))) return;
     if (card && card.type === "repo_fit") { renderRepoFit(card); return; }
     if (card && card.type === "ideas") { renderIdeasCard(card); return; }
     if (card && card.type === "project_progress") { renderProgressCard(card); return; }
@@ -5422,6 +5458,11 @@
       else Panel.noteBuild(st.pdf);
     }
     if (!st) return;
+    // (2026-12-17) the application this chat belongs to was sent (the whole state carries it)
+    if (Object.prototype.hasOwnProperty.call(st, "sent")) {
+      CHAT_SENT = null;
+      if (st.sent) chatSentSet(st.sent, st.session_id);
+    }
     // Maud's questions for this resume ("Add to your resume"): every session state carries them
     if (Object.prototype.hasOwnProperty.call(st, "asks")) asksSet(st.asks);
     if (st.pdf || st.preview) WS_LAST = st;
@@ -5499,6 +5540,7 @@
     if (st.expired) $("#acceptNote").textContent = sjT("chat.recordNote", "Kept as a record. The job has closed.");
     paintApply(st);
     if (window.SJWorkspace) SJWorkspace.onState(st, wsTake);
+    if (CHAT_SENT) chatSentRetire();
   }
 
   // The honesty check (a skill on the page the person's own profile cannot back) is the one
@@ -5787,6 +5829,7 @@
     $("#acceptNote").textContent = "Answer a few questions and I’ll draft this for you.";
     paintApply({});
     APPLY.ask = false; APPLY.chat = null;
+    CHAT_SENT = null;              // a new chat's application is not sent
     $("#pdfFrame").removeAttribute("src");
     // Before a build there's no PDF yet, show the placeholder, never a drifting HTML CV.
     $("#pdfPlaceholder").hidden = false;
@@ -7143,16 +7186,17 @@
     if (!document.contains(c.el)) { APPLY.chat = null; return; }   // a new resume chat since
     if (info.activity && (info.activity.events || []).length) c.events = info.activity.events;
     const st = info.state || "";
+    // (2026-12-17) sent: the run's "Ready to send. Check it..." line goes, and so does every offer
+    // the chat made for this job; the chat ends on "Sent to Appian, Dec 17." (chatSentOwn)
+    if (st === "submitted") { chatSentOwn(c.rid); refreshLiveNav(); return; }
     if (c.done) {
-      // A paused job carrying on after its answer starts a fresh live message; Send's result
-      // (Sent, or why not) is one line under the summary.
-      if (st === "running") { applyChatStart(c.rid, {}, c.job); applyChatProgress(info); return; }
-      if (st === "submitted" && info.message) bubble("agent", esc(unDash(info.message)));
+      // A paused job carrying on after its answer starts a fresh live message
+      if (st === "running") { applyChatStart(c.rid, {}, c.job); applyChatProgress(info); }
       return;
     }
-    if (/^(ready|submitted|stopped|parked)$/.test(st) && !(st === "parked" && info.ask)) {
-      applyChatEnd(info.message || "", st === "ready" || st === "submitted");
-      if (st === "submitted" || st === "ready") refreshLiveNav();
+    if (/^(ready|stopped|parked)$/.test(st) && !(st === "parked" && info.ask)) {
+      applyChatEnd(info.message || "", st === "ready");
+      if (st === "ready") refreshLiveNav();
       return;
     }
     const live = c.el.querySelector(".bm-live");
@@ -7162,6 +7206,100 @@
     const now = c.el.querySelector(".ap-now");
     if (now) now.textContent = st === "running" ? "" : unDash(info.message || "");
     chat.scrollTop = chat.scrollHeight;
+  }
+
+  /* (2026-12-17, Kofi: "if i have applied for this job already why are you showing it to me then
+     now telling me i have already done it") Once the application a resume chat belongs to is sent
+     (the site confirmed it, or its record or Tracker card is at Applied or later), every offer the
+     chat made for that job is retired: Swap it in (a card's single-use button), the "+ skill"
+     chips, the repo and ideas cards, Maud's open questions ("Add to your resume", the Apply check)
+     and the run's own "Ready to send. Check it..." lines. They are removed, not greyed out, in the
+     main chat and so in Maud's small chat, which mirrors it. The chat ends on ONE line: "Sent to
+     Appian, Dec 17." It comes from the record's applied state (/api/session/state carries
+     ``sent``, /api/session/sent asks again), so it holds when the chat is opened again later: on
+     Projects, on the thank-you page, after a restart. Any job, any site. */
+  var CHAT_SENT = null;            // {sid, rid, company, at}: the open resume chat's application, sent
+  var SENT_RECS = new Map();       // record id -> {applied, at}: what this window knows of each
+  var SENT_LOADING = new Set();
+  // "Sent to Appian, Dec 17." (the company short, the day in the person's language)
+  function sentLine(company, at) {
+    const co = orbShortCompany(company || "");
+    const day = sentDay(at);
+    if (co && day) return T("chat.sentTo", "Sent to {c}, {d}.").replace("{c}", co).replace("{d}", day);
+    if (co) return T("chat.sentToNoDate", "Sent to {c}.").replace("{c}", co);
+    return T("chat.sentConfirmed", "Sent, and the site confirmed it.");
+  }
+  // what a sent application no longer needs from the chat (each acts on its resume or its form)
+  const SENT_RETIRE = ".kw-chips, .repo-fit, .chat-ideas, .apply-msg, .fill-msg";
+  function chatSentRetire() {
+    if (!CHAT_SENT) return;
+    if (ASKS) asksSet(null);                       // Maud's bubble and the Apply check: nothing to ask
+    if (AGENT.on || !chat) return;                 // the assistant's chat holds none of them
+    chat.querySelectorAll(SENT_RETIRE).forEach((x) => x.remove());
+    chat.querySelectorAll(".chat-card").forEach((c) => { if (c.querySelector("[data-token]")) c.remove(); });
+    if (APPLY.chat && !document.contains(APPLY.chat.el)) APPLY.chat = null;
+    const line = sentLine(CHAT_SENT.company, CHAT_SENT.at);
+    const all = [...chat.querySelectorAll(".msg-sent")];
+    all.slice(1).forEach((x) => x.remove());
+    let m = all[0];
+    if (!m) { m = bubble("agent", esc(line)); m.classList.add("msg-sent"); }
+    const b = m.querySelector(".msg-bubble");
+    if (b && b.textContent !== line) b.textContent = line;
+    if (typeof orbPush === "function") orbPush();
+  }
+  function chatSentSet(sent, sid) {
+    if (!sent) return;
+    const rid = sent.record_id != null ? sent.record_id : (CHAT_SENT && CHAT_SENT.rid);
+    CHAT_SENT = { sid: String(sid || (LAST_WORK && LAST_WORK.id) || ""), rid: rid != null ? rid : null,
+                  company: String(sent.company || (LAST_WORK && LAST_WORK.company) || ""),
+                  at: String(sent.applied_at || (CHAT_SENT && CHAT_SENT.at) || "") };
+    if (CHAT_SENT.rid != null) SENT_RECS.set(String(CHAT_SENT.rid), { applied: true, at: CHAT_SENT.at });
+  }
+  // the chat's own Apply run ended on the site's confirmation: at once, before the server is asked
+  function chatSentOwn(rid) {
+    sentMark(rid);
+    chatSentSet({ record_id: rid, company: (LAST_WORK && LAST_WORK.company) || FILL_CTX.company || "",
+                  applied_at: new Date().toISOString() });
+    chatSentRetire();
+  }
+  // a record the site just confirmed (or the agent sent)
+  function sentMark(rid) {
+    if (rid == null || rid === "") return;
+    SENT_RECS.set(String(rid), { applied: true, at: new Date().toISOString() });
+    if (typeof orbPush === "function") orbPush();
+  }
+  // Is the open resume chat's application sent? Asked after a confirmation and when Maud's chat
+  // opens; a newer ask wins.
+  let CHAT_SENT_ASK = 0;
+  async function chatSentCheck() {
+    const n = ++CHAT_SENT_ASK;
+    let r = null;
+    try { r = await orbApi("/api/session/sent"); } catch { return; }
+    if (n !== CHAT_SENT_ASK || !r || !r.sent) return;
+    if (LAST_WORK && r.session_id && String(r.session_id) !== String(LAST_WORK.id) && !AGENT.on && chat.querySelector(".msg")) return;
+    chatSentSet(r.sent, r.session_id);
+    chatSentRetire();
+  }
+  // the record's own applied state, read once and kept (the Tracker's Applied and later)
+  function sentLoad(k) {
+    if (SENT_LOADING.has(k)) return;
+    SENT_LOADING.add(k);
+    orbApi(`/api/autofill/sent-state?record_id=${encodeURIComponent(k)}`)
+      .then((st) => { if (!(SENT_RECS.get(k) || {}).applied) SENT_RECS.set(k, { applied: !!(st && st.applied && !st.repost), at: (st && st.applied_at) || "" }); })
+      .catch(() => { if (!SENT_RECS.has(k)) SENT_RECS.set(k, { applied: false }); })
+      .finally(() => { SENT_LOADING.delete(k); if (typeof orbPush === "function") orbPush(); });
+  }
+  // Is the application "Continue my application" would go back to sent already? The one Autofill
+  // has open (FILL_CTX), else the resume chat's own. Unknown yet: read, and no chip meanwhile.
+  function appSentNow() {
+    const rid = FILL_CTX.id != null ? FILL_CTX.id : (CHAT_SENT && LAST_WORK && String(CHAT_SENT.sid) === String(LAST_WORK.id) ? CHAT_SENT.rid : null);
+    if (rid != null) {
+      const k = String(rid), known = SENT_RECS.get(k);
+      if (known) return !!known.applied;
+      sentLoad(k);
+      return true;
+    }
+    return !!(CHAT_SENT && LAST_WORK && String(CHAT_SENT.sid) === String(LAST_WORK.id));
   }
 
   // Resumes, with the one just saved highlighted and in view.
@@ -19520,6 +19658,8 @@
   window.orbSubmitted = () => {
     orbDeskEnd();                        // (2026-12-14) submitted: now the computer goes away
     orbCelebrate();
+    // (2026-12-17) the resume chat's offers for the job just sent go, and it ends on "Sent to ..."
+    if (typeof chatSentCheck === "function") { chatSentCheck(); setTimeout(chatSentCheck, 4000); }
     if (typeof orbPoll === "function") { orbPoll(true); setTimeout(() => orbPoll(true), 4000); }
   };
   // (2026-12-03) the site confirmed the application: the work is over, whatever run still holds
@@ -19877,7 +20017,7 @@
     return s ? s.state : "";
   }
   function asksSet(a) {
-    ASKS = a || null;
+    ASKS = (!CHAT_SENT && a) || null;          // (2026-12-17) a sent application: nothing to ask
     asksSyncChat();
     if (window.SJWorkspace && SJWorkspace.asksPaint) SJWorkspace.asksPaint();
     if (typeof orbPush === "function") orbPush();
@@ -20584,7 +20724,8 @@
       filling: (ORB.filling || 0) > 0 || orbBarMood() === "working",
       stop: !!document.querySelector("#bbFill .bb-stop, #bbFill .bb-tr-stop"),
       needs: !!bar && /\bneeds? you\b|left for you|skipp?ed\b|for you to\b/i.test(text),
-      application: applyOn || (web && (FILL_CTX.id != null || !!LAST_WORK)),
+      // (2026-12-17) never "Continue my application" for one already sent
+      application: (applyOn || (web && (FILL_CTX.id != null || !!LAST_WORK))) && !appSentNow(),
       // (a resume being written in the background: no "Tailor for this job" while it is)
       job: !BG_BUILD && !!($("#view-jobs") && $("#view-jobs").classList.contains("is-active")
               && document.querySelector("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open]")),
@@ -20655,6 +20796,9 @@
     MINI.atKey = typeof at === "string" ? at : "";   // ("All questions") at that message, not the last
     MINI.focus = Date.now();                    // they asked for it: the keys go to its box
     orbApi("/api/orb/event", { kind: "mini_chat", ref: String(how || "click") }).catch(() => {});
+    // (2026-12-17) an application sent since (the Tracker, another window): read again now
+    for (const [k, v] of SENT_RECS) if (!v.applied) SENT_RECS.delete(k);
+    chatSentCheck();
     bgPaint();
     orbPush();
     miniTick();
