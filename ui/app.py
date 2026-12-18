@@ -21691,6 +21691,22 @@ def _orb_config(orb=None) -> dict:
             "env_off": not R.flag("SJ_ORB")}
 
 
+@app.get("/ext/pointer_overlay.js")
+def pointer_overlay_js():
+    """Maud's blue pointer (extension/pointer_overlay.js, the one Autofill shows over the job site),
+    for the app page itself: Maud's tour and a page's first-visit line point at the real control
+    with it (2026-12-18). The one file, never a copy, so the two pointers can never drift apart."""
+    path = ROOT / "extension" / "pointer_overlay.js"
+    try:
+        body = path.read_text(encoding="utf-8")
+    except OSError:
+        body = "/* pointer not shipped */"
+    resp = make_response(body)
+    resp.headers["Content-Type"] = "text/javascript; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.get("/orb")
 def orb_page():
     """The Orb's own small page: the shell shows it in a transparent view above the app and the

@@ -85,7 +85,8 @@
   bubble.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && t.tagName === "INPUT" && e.key === "Enter") { e.preventDefault(); S.event({ kind: "act", op: "key", key: "Enter", p: pathOf(t) }); }
-    if (e.key === "Escape") ball.focus();
+    // (2026-12-18) Esc in the bubble also tells the app page: it ends Maud's tour there
+    if (e.key === "Escape") { ball.focus(); S.event({ kind: "act", op: "esc" }); }
   });
 
   // ---------------------------------------------------------------- sound: a soft two-note chime

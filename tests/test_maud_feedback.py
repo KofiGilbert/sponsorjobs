@@ -76,7 +76,7 @@ def test_the_glossary_maps_the_apps_words_the_articles_use():
 
 def test_the_app_language_rides_in_the_question_never_in_the_cached_prompt():
     ctx = H.person_context({"access": "trial", "trial": {"state": "active"}}, "jobs", "de")
-    assert ctx == "On the free trial. Page open: jobs. App language: German."
+    assert ctx == "On the free trial. Page open: Jobs. App language: German."
     assert H.person_context(None, "", "en") == "App language: English."
     assert H.person_context(None, "", "klingon") == "none"
     de = H.messages_for("Wie kündige ich?", ctx, None, "de")[-1]["content"]

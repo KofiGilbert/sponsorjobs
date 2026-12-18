@@ -356,7 +356,8 @@ def test_the_ui_no_longer_opens_it_by_itself_and_keeps_its_doors():
     # (2026-12-17) The first-run onboarding (#onboard, obMaybeFirstRun) opens by itself instead;
     # Apply setup stays reachable from My profile, Settings and Auto-apply.
     assert "suMaybeFirstRun" not in APP_JS
-    assert APP_JS.count("obMaybeFirstRun();") == 2            # boot, and right after sign-in
+    assert APP_JS.count("obMaybeFirstRun();") == 1            # boot
+    assert APP_JS.count("obMaybeFirstRun(first);") == 1       # and right after sign-in
     assert 'id="memSetup"' in HTML and 'id="aaSetup"' in HTML and 'id="view-setup"' in HTML
     assert 'openApplySetup({ origin: "profile" })' in APP_JS and 'openApplySetup({ origin: "autoapply" })' in APP_JS
     assert 'openApplySetup({ origin: "settings" })' in APP_JS

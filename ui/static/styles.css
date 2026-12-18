@@ -1098,6 +1098,7 @@ button { font-family: inherit; cursor: pointer; }
    a row of outlined category pills; then a facts row with thin dividers and the sponsorship
    chips as soft tiles on the right. 16px radius, 20px padding, soft shadow, 12px gaps. */
 .today-list { display: flex; flex-direction: column; gap: 12px; }
+.home-loading-line { margin: 0; font-size: 13px; color: var(--muted); }
 .today-list .feed-row { min-height: 0; flex-direction: column; align-items: stretch; gap: 14px;
   padding: 20px 22px; border-radius: 16px; box-shadow: var(--shadow-sm); }
 .today-list .feed-row + .feed-row { margin-top: 0; }
@@ -3832,7 +3833,9 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .cvs-ex-rows { opacity: .38; pointer-events: none; user-select: none; }
 .cvs-ex-tag { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
   border: 1px dashed var(--border); border-radius: 6px; padding: 2px 8px; margin-right: 40px; }
-.cvs-ex-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; padding: 28px 12px 8px; }
+/* (2026-12-18, Kofi: the line and the button side by side "look like bad UI") the button sits under
+   the line, both centred */
+.cvs-ex-foot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px 12px 8px; text-align: center; }
 .cvs-ex-s { font-size: 13.5px; color: var(--muted); }
 .cvs-ex-foot .btn { white-space: nowrap; }
 .cvs-more-cvs { margin-top: 14px; }
@@ -6607,3 +6610,11 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob-also ul { margin: 4px 0 0; padding-left: 18px; }
 .ob-also li { margin: 2px 0; }
 .ob-also b { font-weight: 600; color: var(--ink); }
+
+/* (2026-12-18) Maud's tour: a ring on the step's sidebar tab and on its page's main thing, in
+   Maud's blue (the tour is Maud's). Nothing moves, nothing is covered: an outline only. */
+.tour-ring { outline: 2px solid #1E5BFF !important; outline-offset: 3px; box-shadow: 0 0 0 6px rgba(30, 91, 255, .16); }
+.nav-item.tour-ring { outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .tour-ring { transition: outline-color .2s ease, box-shadow .2s ease; }
+}
