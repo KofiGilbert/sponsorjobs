@@ -734,12 +734,42 @@ def preview_rows(slim: list[dict], jd_by_id: dict, size: int = PREVIEW_SIZE) -> 
     return [{**r, "jd_text": (jd_by_id.get(r.get("source_id")) or "").strip()} for r in newest]
 
 
+COMPANIES_FORMAT = 1
+
+
+def write_companies(out_dir, domains: dict) -> dict | None:
+    """The company -> website map (sourcing/company_sites.py) as one content-addressed file,
+    parts/c-<sha>.json.gz = {"format": 1, "domains": {company key: domain}}, and its manifest
+    block {format, url, sha256, raw_sha256, bytes, count}; None when there is nothing to write.
+    The app reads it for logos (ui/app.py /api/logo). Kept apart from the rows on purpose: a
+    company's website arriving changes no row, so no list part, slice part or search-index row
+    is rewritten for it, and the file is small (~20 bytes gzipped per company)."""
+    clean = {str(k): str(v) for k, v in (domains or {}).items() if k and v}
+    if not clean:
+        return None
+    out = Path(out_dir)
+    (out / PARTS_DIR).mkdir(parents=True, exist_ok=True)
+    raw = json.dumps({"format": COMPANIES_FORMAT, "domains": clean}, ensure_ascii=False,
+                     separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return _stable_file(out, "c-", raw, format=COMPANIES_FORMAT, count=len(clean))
+
+
+def companies_block_ok(block) -> bool:
+    """Is `block` a usable manifest "companies" block (as written by write_companies)?"""
+    return (isinstance(block, dict) and block.get("format") == COMPANIES_FORMAT
+            and isinstance(block.get("url"), str) and block["url"].startswith(PARTS_DIR + "/c-")
+            and bool(block.get("sha256")))
+
+
 def write_feed(out_dir, rows: list[dict], jd_by_id: dict, *, jobs_url: str = "",
                generated_at: str | None = None, part_bytes: int | None = None,
-               prev_dir=None) -> dict:
+               prev_dir=None, companies: dict | None = None) -> dict:
     """Write jobs.json.gz + jd/*.json.gz + manifest.json into `out_dir`. Returns the manifest.
     All 256 shards are written (empty ones too), so a shard fetch is never a 404. `prev_dir` holds
-    the previous build's stable layout (save_stable_state); unchanged stable parts are reused."""
+    the previous build's stable layout (save_stable_state); unchanged stable parts are reused.
+    `companies` ({company key: domain}, sourcing/company_sites.py) is published beside the list
+    (write_companies) and named in the manifest's "companies" block; the preview rows, which the
+    app reads without it, carry their own `domain`."""
     out = Path(out_dir)
     (out / JD_DIR).mkdir(parents=True, exist_ok=True)
     generated_at = generated_at or utc_now_iso()
@@ -769,6 +799,13 @@ def write_feed(out_dir, rows: list[dict], jd_by_id: dict, *, jobs_url: str = "",
     whole = dumps_gz(header)
     (out / JOBS_FILE).write_bytes(whole)
     preview = preview_rows(slim, jd_by_id)
+    if companies:
+        from sourcing.employer_domain import company_key
+        for r in preview:
+            dom = (companies.get(company_key(r.get("display_name") or r.get("company") or ""))
+                   or companies.get(company_key(r.get("company") or "")))
+            if dom:
+                r["domain"] = dom
     (out / PREVIEW_FILE).write_bytes(dumps_gz({
         "feed_version": FEED_VERSION, "generated_at": generated_at, "count": len(preview),
         "attribution": {k: v for k, v in ATTRIBUTION.items() if k in {r.get("source") for r in preview}},
@@ -803,5 +840,8 @@ def write_feed(out_dir, rows: list[dict], jd_by_id: dict, *, jobs_url: str = "",
                 "preview": {"url": PREVIEW_FILE, "count": len(preview)}}
     if recent is not None:
         manifest["slice"] = recent
+    sites = write_companies(out, companies) if companies else None
+    if sites is not None:
+        manifest["companies"] = sites
     (out / MANIFEST_FILE).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     return manifest
