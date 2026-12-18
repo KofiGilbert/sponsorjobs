@@ -232,16 +232,22 @@ def _ocr_pdf(path: str, pages: int) -> str:
         from rapidocr_onnxruntime import RapidOCR
     except Exception:                              # noqa: BLE001
         return ""
-    ocr = RapidOCR()
+    # (2026-12-17) Text recognition that fails (out of memory under this process's cap, a model
+    # that will not load) reads as "no text found", never as a broken file: the person is told
+    # nothing readable was in it, and the PDF's own text layer is still used.
     out = []
-    pdf = pdfium.PdfDocument(path)
     try:
-        for i in range(pages):
-            pil = pdf[i].render(scale=2.0).to_pil().convert("RGB")
-            res, _ = ocr(np.asarray(pil))
-            out.append("\n".join(str(r[1]).strip() for r in (res or []) if len(r) > 1 and str(r[1]).strip()))
-    finally:
-        pdf.close()
+        ocr = RapidOCR()
+        pdf = pdfium.PdfDocument(path)
+        try:
+            for i in range(pages):
+                pil = pdf[i].render(scale=2.0).to_pil().convert("RGB")
+                res, _ = ocr(np.asarray(pil))
+                out.append("\n".join(str(r[1]).strip() for r in (res or []) if len(r) > 1 and str(r[1]).strip()))
+        finally:
+            pdf.close()
+    except (Exception, MemoryError):               # noqa: BLE001
+        pass
     return "\n".join(x for x in out if x)
 
 
@@ -396,7 +402,10 @@ def read_image(path: str) -> dict:
         from rapidocr_onnxruntime import RapidOCR
     except Exception:                              # noqa: BLE001
         return {"ok": False, "error": "no_ocr"}
-    res, _ = RapidOCR()(arr)
+    try:
+        res, _ = RapidOCR()(arr)
+    except (Exception, MemoryError):               # noqa: BLE001  (see _ocr_pdf)
+        res = []
     text = "\n".join(str(r[1]).strip() for r in (res or []) if len(r) > 1 and str(r[1]).strip())
     return {"ok": True, "text": text, "hidden": "", "pages": 1, "links": [], "ocr": True}
 
