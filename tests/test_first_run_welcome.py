@@ -249,3 +249,55 @@ def test_see_my_jobs_lands_on_home_for_the_welcome():
     i = JS.index('$("#obDoneGo")?.addEventListener("click", () => {')
     go = JS[i:JS.index("// ---- the controls", i)]
     assert go.index("orbWelcomeQueue()") < go.index('navTo("dashboard");')
+
+
+# --------------------------------------------------------------------------- v0.1.3 first-run fixes (2026-12-18)
+def test_a_first_sign_in_never_shows_home_before_the_onboarding():
+    body = _fn("signedIn")
+    assert body.index("if (first) obCover(true);") < body.index("signinEl.hidden = true")
+    assert 'id="obWait"' in HTML and 'class="ob2 ob2-wait"' in HTML
+    first = _fn("obMaybeFirstRun")
+    assert first.index("obCover(false);") < first.index("return opened;")
+    assert 'up("obWait")' in _fn("orbGated")
+
+
+def test_citizenship_comes_into_view_with_the_focus():
+    paint = _fn("obPaintStep")
+    assert "citW.scrollIntoView(" in paint and '$("#obCit").focus({ preventScroll: true });' in paint
+    assert 'class="ob-field ob-cit" id="obCitWrap"' in HTML
+    assert ".ob2 .ob-field.ob-cit {" in CSS
+
+
+def test_tour_steps_read_label_colon_sentence():
+    assert 'OT(step.name[0], step.name[1]) + ": "' in _fn("orbTourPaint")
+
+
+def test_no_chat_while_the_tour_runs():
+    assert "if (ORB.tour) return;" in _fn("miniOpen")
+
+
+def test_the_tour_follows_the_page_on_screen():
+    follow = _fn("orbTourFollow")
+    assert "ORB_TOUR.findIndex((x) => x.nav === name)" in follow and "orbTourPaint();" in follow
+    assert "orbTourFollow(name);" in _fn("showView")
+
+
+def test_the_tour_counts_as_each_pages_first_visit():
+    clear = _fn("orbTourClear")
+    assert "localStorage.setItem(orbIntroKey(step.nav)" in clear and "for (const step of ORB_TOUR)" in clear
+
+
+def test_maud_setting_says_what_off_means():
+    en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    assert en["orb.setDesc"].startswith("Your helper in the corner. Answers your questions")
+    assert en["orb.setOff"].startswith("With Maud off: ")
+    for lang in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
+        assert d.get("orb.setDesc") and d.get("orb.setOff"), lang
+        assert not re.search(r"\b(she|her)\b", d["orb.setOff"] + d["orb.setDesc"], re.I) or lang != "en", lang
+    assert 'id="setOrbOff" hidden' in HTML
+    assert "offLine.hidden = !!cfg.setting" in _fn("orbPaintSettings")
+
+
+def test_an_answer_ends_the_chat_with_no_suggestions_under_it():
+    assert "orbSuggest(true" not in _fn("agentReply")

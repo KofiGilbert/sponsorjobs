@@ -6513,6 +6513,12 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob2 .ob-opt.on .ob-tick { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .ob2 .ob-opt.on .ob-tick svg { display: block; }
 .ob2 .ob-field { display: block; margin-top: 18px; }
+/* (2026-12-18) the citizenship follow-up reads as part of the visa question: it sits 8px under the
+   options (their own gap), framed like them, its label in ink */
+.ob2 .ob-field.ob-cit { margin-top: 8px; padding: 12px 14px 14px; border: 1px solid var(--border-strong); border-radius: var(--r);
+  background: var(--surface-2); scroll-margin: 24px; }
+.ob2 .ob-field.ob-cit > span { color: var(--ink); font-weight: 500; font-size: 14px; }
+.ob2 .ob-field.ob-cit .fld { background: var(--surface); }
 .ob2 .ob-field > span { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
 .ob2 .ob-field .fld { width: 100%; height: 44px; font-size: 14.5px; border-radius: var(--r); }
 .ob2 .ob-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 44px; padding: 6px 8px; border: 1px solid var(--border-strong);
