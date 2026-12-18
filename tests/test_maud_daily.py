@@ -178,3 +178,21 @@ def test_every_situation_has_lines():
     from collections import Counter
     c = Counter(m["when"] for m in _shipped())
     assert c["rejection"] >= 10 and c["interview"] >= 6 and c["quiet"] >= 8 and c["any"] >= 50
+
+
+def test_daily_bubble_says_tip_of_the_day_first():
+    """Kofi 2026-12-18: label it so people know what it is."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui/static/app.js").read_text()
+    assert 'OT("orb.dailyTip", "Tip of the day") + ":"' in js
+    import json as _j
+    for f in (root / "ui/static/locales").glob("*.json"):
+        assert _j.loads(f.read_text()).get("orb.dailyTip"), f.name
+
+
+def test_d035_is_plain():
+    from orb import daily as D
+    m = [x for x in D.load() if x["id"] == "d035"][0]
+    assert m["text"]["en"] == ("Research shows that applying carefully to well-chosen jobs works better "
+                               "than sending lots of applications.")

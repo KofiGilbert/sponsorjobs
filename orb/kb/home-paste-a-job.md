@@ -3,7 +3,7 @@ id: home-paste-a-job
 title: Tailor a resume from Home
 section: Home
 sources: [ui/templates/index.html, ui/static/locales/en.json, site/help.html#how-does-tailoring-work]
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 Home asks one question: What are you applying for?
 
@@ -15,4 +15,4 @@ The app reads the job and writes your resume from your saved profile, in the pos
 
 When it is done, the resume opens on its own screen, where you can edit lines, download the PDF or press Apply.
 
-You can also start a resume from a job on the Jobs page (Tailor resume), or from a template on the Resumes page.
+You can also start a resume from a job on the Jobs page (Tailor & apply), or from a template on the Resumes page. Every resume is saved on the Resumes page.

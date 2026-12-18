@@ -3,11 +3,11 @@ id: edit-a-tailored-resume
 title: Edit a tailored resume
 section: Resumes
 sources: [site/help.html#can-i-edit-a-tailored-resume, ui/static/resume_workspace.js, ui/static/locales/en.json]
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 Yes, you can edit any tailored resume.
 
-1. Click Resumes in the left bar and open the resume.
+1. Open the resume. From anywhere else, click Resumes in the left bar, then the resume.
 2. Click a line on the page.
 3. Use a tool in the bar above the page:
    - Edit text: type your own words.
