@@ -2007,13 +2007,16 @@ button { font-family: inherit; cursor: pointer; }
 .bb-btn:hover, .bb-leave:hover { background: var(--surface-2); color: var(--ink); }
 .bb-btn:disabled { opacity: .35; cursor: default; }
 .bb-btn.bb-out { width: auto; padding: 0 10px; font-size: 12.5px; white-space: nowrap; }
-/* Assisted apply's one action on the bar (Fill this page): the bar's own green, so it reads as
-   the thing to press once a page is open. */
+/* Assisted apply's one action on the bar (Autofill this page). (2026-12-17, Kofi: "the auto-fill
+   button should also be the same blue as Maud ... so that it stands out and users ... remember to
+   use it", like VS Code's blue Update button.) Autofill is Maud's skill, so it wears her blue, solid
+   with white text in light and dark; the only filled button on the bar. */
 .bb-btn.bb-fillhere {
-  background: color-mix(in srgb, var(--good) 14%, var(--surface));
-  border-color: color-mix(in srgb, var(--good) 50%, var(--surface)); color: var(--good); font-weight: 600;
+  background: #1E5BFF; border-color: #1E5BFF; color: #fff; font-weight: 600;
 }
-.bb-btn.bb-fillhere:hover { background: color-mix(in srgb, var(--good) 22%, var(--surface)); color: var(--good); }
+.bb-btn.bb-fillhere:hover { background: #1849D6; border-color: #1849D6; color: #fff; }
+.bb-btn.bb-fillhere:focus-visible { outline: 2px solid #1E5BFF; outline-offset: 2px; }
+.bb-btn.bb-fillhere:disabled { opacity: .7; }
 /* the website's name, quiet and read-only; a click shows the full address to copy (2026-12-14) */
 .bb-url {
   flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 10px;
