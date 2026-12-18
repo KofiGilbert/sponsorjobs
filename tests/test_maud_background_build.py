@@ -58,11 +58,11 @@ def test_the_bubble_steps_aside_for_the_chat_and_the_page():
 
 def test_done_opens_only_if_they_stayed():
     body = _fn(APP, "applyState")
-    assert "if (wsTake && bgStillThere()) { BG_BUILD.opening = true;" in body
+    assert "if (wsTake && bgStillThere() && !BG_BUILD.quiet) { BG_BUILD.opening = true;" in body
     assert 'if (BG_BUILD.opening && curViewName() === "resume") { bgEnd(); return; }' in _fn(APP, "bgPaint")
     assert "else { bgHold = true; wsTake = false; bgReady(st); }" in body
     # moved on: the side panel stays shut too (no resume popping over the page they went to)
-    assert "(wsTake || bgHold || onSite) && Panel.noteQuiet" in body
+    assert "(wsTake || bgHold || onSite || UPLOAD_QUIET) && Panel.noteQuiet" in body
     still = _fn(APP, "bgStillThere")
     assert "BG_BUILD.from" in still and "ORB_OVERLAYS" in still and "applyOn" in still
 
@@ -84,18 +84,19 @@ def test_upload_in_maud_chat_uses_the_same_route():
     new = re.search(r'id="ocFile" type="file" accept="([^"]+)"', ORB_HTML).group(1)
     assert old == new
     assert 'id="ocAttach"' in ORB_HTML and ORB_HTML.index('id="ocAttach"') < ORB_HTML.index('id="ocIn"')
-    assert 'ev("upload", { name: f.name, type: f.type || "", data:' in CHAT
+    assert 'ev("upload", { name: f.name, type: f.type || "", data: String(r.result || ""), note })' in CHAT
     assert 'd.op === "upload" && !miniBusy()) miniUpload(d)' in _fn(APP, "miniEvent")
     assert "uploadDoc(new File(" in _fn(APP, "miniUpload")
-    assert '"/api/session/upload"' in _fn(APP, "uploadDoc")
+    # (2026-12-17) files go to the safe reader (ui/uploads.py), never the resume import
+    assert '"/api/uploads"' in _fn(APP, "uploadDoc") and "/api/session/upload" not in APP
     # the old picker goes the same way
-    assert "if (file) uploadDoc(file);" in APP
+    assert "if (file) uploadDoc(file," in APP
 
 
 def test_new_words_in_every_language():
     keys = ["orb.bg.loading", "orb.bg.readyAt", "orb.bg.ready", "orb.bg.open", "orb.bg.btnOpen", "orb.bg.btnBusy",
             "orb.bg.typeAnswer", "orb.bg.reading", "orb.bg.send", "orb.bg.leaveOff", "orb.bg.upload", "tracker.openResume",
-            "orbChat.attach", "orbChat.tooBig", "orbChat.readFail"]
+            "orbChat.attach", "orbChat.tooBig", "orbChat.readFail", "upl.what", "upl.hidden", "upl.save"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
         missing = [k for k in keys if not d.get(k)]

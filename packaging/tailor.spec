@@ -110,7 +110,10 @@ hiddenimports = [
     "orb", "orb.rules", "orb.store", "orb.help", "orb.daily",
     # The OCR stack, imported lazily inside intake/cv_import.py.
     "intake.cv_import", "numpy", "cv2", "onnxruntime", "shapely", "shapely.geometry", "pyclipper", "yaml",
-    "pypdfium2", *collect_submodules("rapidocr_onnxruntime"),
+    "pypdfium2", "pypdfium2.raw", *collect_submodules("rapidocr_onnxruntime"),
+    # Files attached in Maud's chat (2026-12-17): the safe reader and its child process
+    # (SponsorJobs --parse-doc, packaging/launcher.py), imported inside functions.
+    "intake.doc_safety", "intake.doc_worker", "ui.uploads", "PIL", "xml.etree.ElementTree",
     # Speech to text, imported lazily inside interview/transcribe.py. PyAV is a set of Cython
     # modules that import each other from C, which static analysis cannot follow.
     "interview", "interview.transcribe", "interview.report",

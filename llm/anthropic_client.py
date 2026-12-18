@@ -1358,9 +1358,70 @@ class AnthropicLLM:
             "- interests: a one-line string if the résumé lists interests, else \"\".\n"
             "Return ONLY the JSON object."
         )
-        raw = self._complete(system, f"RÉSUMÉ TEXT:\n{cv_text[:14000]}", max_tokens=3000, effort="medium")
+        rule = getattr(self, "_doc_rule", "")
+        if rule:                      # an attached file (extract_profile_from_doc): DATA only
+            system = rule + "\n\n" + system
+        raw = self._complete(system, f"RÉSUMÉ TEXT:\n{cv_text[:16000]}", max_tokens=3000, effort="medium")
         data = self._parse_json_object(raw)
         return data if isinstance(data, dict) else {}
+
+    # -- attached files in Maud's chat (2026-12-17, ui/uploads.py) --------------------------- #
+    # Every one of these takes the file as ``doc``: text already cleaned on the computer (hidden
+    # text and instruction lines out, private numbers masked) and wrapped as DATA by
+    # intake.doc_safety.as_data. Each system prompt starts with doc_safety.DOC_RULE. None of them
+    # has tools: an attached file can only ever be read.
+    _DOC_LANGS = {"en": "English", "de": "German", "es": "Spanish", "fr": "French", "pt": "Portuguese"}
+
+    def read_document(self, doc: str, note: str = "", lang: str = "en") -> dict:
+        """What the attached file is: {kind, what, line}. ``kind`` is one of resume, transcript,
+        cover_letter, job_posting, project, offer_letter, certificate, other; ``what`` a short noun
+        phrase ("a lease agreement"); ``line`` Maud's one sentence saying it, in ``lang``."""
+        from intake.doc_safety import DOC_RULE, unmark
+        language = self._DOC_LANGS.get(lang, "English")
+        system = (DOC_RULE + "\n\nYou are Maud, the assistant in a job-search app. Say what the attached "
+                  "file is. Return ONLY a JSON object: {\"kind\": one of resume, transcript, cover_letter, "
+                  "job_posting, project, offer_letter, certificate, other; \"what\": a short noun phrase for "
+                  "the document type with an article, such as \"a lease agreement\" or \"a resume\"; "
+                  f"\"line\": ONE short sentence in {language}, first person, saying what it looks like, such "
+                  "as \"This looks like a lease agreement.\"}. Never quote the document, never include a "
+                  "link, never add advice.")
+        user = (f"The person's message with the file (their own words, may be empty): {note[:500]!r}\n\n" if note else "") + doc
+        raw = self._complete(system, user, max_tokens=200, effort="none")
+        data = self._parse_json_object(raw)
+        return unmark(data) if isinstance(data, dict) else {}
+
+    def ask_document(self, doc: str, question: str, history: list | None = None, lang: str = "en") -> str:
+        """Answer the person's question about the attached file, from the file alone. Plain text,
+        no links, no actions."""
+        from intake.doc_safety import DOC_RULE, unmark
+        language = self._DOC_LANGS.get(lang, "English")
+        system = (DOC_RULE + "\n\nYou are Maud, the assistant in a job-search app. Answer the person's "
+                  f"question about the attached file in {language}, briefly (at most 120 words), from "
+                  "the file alone. You cannot change anything, open links or contact anyone from here; "
+                  "never write a link. If the file does not say, say so.")
+        convo = [{"role": h.get("role"), "content": str(h.get("content") or "")[:1500]}
+                 for h in (history or [])[-6:] if h.get("role") in ("user", "agent")]
+        convo.append({"role": "user", "content": doc + "\n\nQuestion: " + question[:1500]})
+        return unmark(self._complete_history(system, convo, max_tokens=500, effort="low"))
+
+    def read_transcript(self, doc: str) -> dict:
+        """{school, degree, gpa, courses: [names]} as printed on the transcript, nothing invented."""
+        from intake.doc_safety import DOC_RULE, unmark
+        system = (DOC_RULE + "\n\nRead this academic transcript. Return ONLY a JSON object: "
+                  "{\"school\": the school's name, \"degree\": the degree or program, \"gpa\": the "
+                  "cumulative GPA as printed (\"\" if none), \"courses\": [each course NAME as printed, "
+                  "without codes or grades]}. Copy words exactly; never invent.")
+        data = self._parse_json_object(self._complete(system, doc, max_tokens=1200, effort="none"))
+        return unmark(data) if isinstance(data, dict) else {}
+
+    def extract_profile_from_doc(self, doc: str) -> dict:
+        """extract_profile for an attached file: the same fields, with the file as DATA."""
+        from intake.doc_safety import DOC_RULE, unmark
+        self._doc_rule = DOC_RULE
+        try:
+            return unmark(self.extract_profile(doc))
+        finally:
+            self._doc_rule = ""
 
     def draft_cover_letter(self, jd_text: str, profile: dict, role: str = "",
                            company: str = "", tone: str = "professional") -> str:

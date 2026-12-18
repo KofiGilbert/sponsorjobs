@@ -1164,6 +1164,31 @@ class FakeLLM:
         return {"selected": selected, "excluded": excluded,
                 "summary": f"Selected {len(selected)}, excluded {len(excluded)} per your preferences."}
 
+    # -- attached files (ui/uploads.py): offline stand-ins, by code ---------------------- #
+    def read_document(self, doc: str, note: str = "", lang: str = "en") -> dict:
+        from intake.doc_safety import classify, unmark
+        kind = classify(unmark(doc))
+        what = {"resume": "a resume", "transcript": "a transcript", "cover_letter": "a cover letter",
+                "job_posting": "a job posting", "project": "a project write-up",
+                "offer_letter": "an offer letter", "certificate": "a certificate"}.get(kind, "a document")
+        return {"kind": kind, "what": what, "line": f"This looks like {what}."}
+
+    def ask_document(self, doc: str, question: str, history: list | None = None, lang: str = "en") -> str:
+        return "Here is what the file says about that, as far as I can tell from its text."
+
+    def read_transcript(self, doc: str) -> dict:
+        from intake.doc_safety import unmark
+        text = unmark(doc)
+        gpa = re.search(r"\bGPA\s*:?\s*([0-4]\.\d{1,2})", text, re.I)
+        courses = re.findall(r"\b[A-Z]{2,4} \d{3} ([A-Z][A-Za-z ]+?)\s+[A-F][+-]?\s", text)
+        school = next((ln.strip() for ln in text.splitlines() if "University" in ln or "College" in ln), "")
+        return {"school": school.split(",")[0][:120], "degree": "", "gpa": gpa.group(1) if gpa else "",
+                "courses": list(dict.fromkeys(c.strip() for c in courses))}
+
+    def extract_profile_from_doc(self, doc: str) -> dict:
+        from intake.doc_safety import unmark
+        return self.extract_profile(unmark(doc))
+
     def extract_profile(self, cv_text: str) -> dict:
         """Offline stand-in: a fixed, well-formed profile so the CV → profile flow is
         testable without a model. Pulls a name/email out of the text where obvious;
