@@ -23,6 +23,10 @@ def test_bar_buttons_share_one_themed_style():
 
 
 def test_only_autofill_has_its_own_colour():
+    # (2026-12-17, the owner) Autofill wears Maud's blue, solid with white text, the same in light
+    # and dark (like VS Code's blue Update button), so it stands out and people remember it.
     fill = "".join(_rules(r"\.bb-fillhere"))
-    assert "var(--good)" in fill
-    assert not re.search(r"#[0-9a-fA-F]{3,6}\b", fill)                      # works in both themes
+    assert "background: #1E5BFF" in fill and "color: #fff" in fill
+    assert "--good" not in fill                                             # no longer the green
+    base = CSS[CSS.index(".bb-btn.bb-fillhere {"):][:200]
+    assert "#1E5BFF" in base
