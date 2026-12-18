@@ -2040,6 +2040,7 @@
   "orb.daily": "Daily message",
   "orb.dailyDesc": "Once a day, a short tip or word of encouragement from Maud when you open the app.",
   "orb.dailyLater": "Not today",
+  "orb.dailyTip": "Tip of the day",
   "orb.dailyOff": "Turn off",
   "orb.dailyOffToast": "Daily messages are off. Turn them back on in Settings.",
   "orb.notNow": "Not now",
