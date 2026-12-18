@@ -65,7 +65,9 @@ def test_the_welcome_comes_once_after_the_onboarding():
     show = _fn("orbWelcomeShow")
     assert 'localStorage.setItem(ORB_WELCOME_KEY, "1")' in show
     # a calm moment only: Maud on, no build, nudge, Autofill, typing, pop-up or open chat
-    for guard in ("!ORB.on", "BG_BUILD", "ORB.nudge", "orbAutofillBar()", "orbFillingNow()", "orbTyping()",
+    # on Home only, where the tour's first step starts (2026-12-18, the owner)
+    assert 'curViewName() !== "dashboard"' in show
+    for guard in ("!ORB.on", "orbGated()", "BG_BUILD", "ORB.nudge", "orbAutofillBar()", "orbFillingNow()", "orbTyping()",
                   "ORB_OVERLAYS", "MINI.open"):
         assert guard in show, guard
     assert '"orb.welcomeGo", "Show me around"' in show and '"orb.notNow", "Not now"' in show
@@ -225,3 +227,25 @@ def test_projects_line_follows_what_the_ideas_come_from():
         d = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
         for k in ("orb.intro.projectsMine", "orb.intro.projectsNew"):
             assert d[k] and len(d[k]) <= 110 and "—" not in d[k], (lang, k)
+
+
+# --------------------------------------------------------------------------- Maud waits until the person is in
+def test_maud_is_not_there_before_sign_in_or_during_onboarding():
+    gate = _fn("orbGated")
+    for part in ('up("signinScreen")', 'up("onboard")', 'up("onboardDone")', "!SJ_ACCT || !SJ_ACCT.email"):
+        assert part in gate, part
+    # her window is not even made while the gate is down; it is made once it lifts
+    boot = _fn("orbSendBoot")
+    assert boot.index("if (orbGated()) { ORB.bootWait = true; return; }") < boot.index("ORB_SHELL.orbSet(")
+    assert "if (ORB.bootWait && !ORB.ready && !orbGated()) orbSendBoot();" in _fn("orbPush")
+    # a sign-out, or the onboarding, hides her again
+    assert "const visible = !overlay && !orbGated() &&" in _fn("orbSend")
+    assert 'if (typeof orbPush === "function") orbPush();' in _fn("loadAccount")
+    # page lines never fire (and get marked as said) while she cannot be seen
+    assert "orbGated() || BG_BUILD" in _fn("orbPageIntro")
+
+
+def test_see_my_jobs_lands_on_home_for_the_welcome():
+    i = JS.index('$("#obDoneGo")?.addEventListener("click", () => {')
+    go = JS[i:JS.index("// ---- the controls", i)]
+    assert go.index("orbWelcomeQueue()") < go.index('navTo("dashboard");')

@@ -8543,9 +8543,10 @@
   $("#obDoneGo")?.addEventListener("click", () => {
     obClose();
     if (typeof orbWelcomeQueue === "function") orbWelcomeQueue();   // Maud says hello once it is gone
+    // (2026-12-18, the owner) the person lands on Home (its jobs strip is there), where Maud says
+    // hello and the tour starts; Jobs keeps their search for when they open it
     JF_WANT_SEARCH = { q: OB.jobsQ || OB.titles[0] || "", loc: (OB.cities[0] || "").split(",")[0].trim() };
-    if (curViewName() === "jobs") { takeWantedSearch(); applyFilters(); }
-    else navTo("jobs");            // its nav click runs loadJobsFeed, which takes the wanted search
+    navTo("dashboard");
   });
 
   // ---- the controls
@@ -15285,6 +15286,7 @@
     paintTrialLines();
     syncSignupFirst();
     maybeTrialNotice();
+    if (typeof orbPush === "function") orbPush();   // signed in or out: Maud comes or goes
     // A trial just started or a plan was bought (or the trial ended): the board follows at once.
     const now = SJ_ACCT && SJ_ACCT.access;
     // A job opened in the preview said "Sign up ... to read more": fetch it again too.
@@ -19952,6 +19954,7 @@
   // What the ball shows and where. Coalesced to one message a frame.
   function orbPush() {
     if (!ORB_SHELL || ORB.queued) return;
+    if (ORB.bootWait && !ORB.ready && !orbGated()) orbSendBoot();   // the person is in: Maud comes
     ORB.queued = true;
     requestAnimationFrame(() => { ORB.queued = false; asksBubble(); orbSend(); });
   }
@@ -19962,7 +19965,7 @@
     if (ORB.desk && !(ORB.filling > 0) && !(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"))) ORB.desk = false;
     if (!ORB.on) { if (ORB.lastKey !== "off") { ORB.lastKey = "off"; ORB_SHELL.orbSet({ visible: false }); } return; }
     const overlay = [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0);
-    const visible = !overlay && !orbCameraOn() && document.visibilityState !== "hidden";
+    const visible = !overlay && !orbGated() && !orbCameraOn() && document.visibilityState !== "hidden";
     // the anchor: the Browser pane while it shows, else the work column (never over the side
     // panel's own buttons or the right rail)
     let anchor = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }, kind = "window";
@@ -20199,7 +20202,7 @@
     const free = () => {
       const box = $("#orbMsg");
       if (!box || !ORB.on || !$("#view-" + page)?.classList.contains("is-active")) return false;
-      if (BG_BUILD || ORB.nudge || ORB.intro || orbWelcomeBusy() || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return false;
+      if (orbGated() || BG_BUILD || ORB.nudge || ORB.intro || orbWelcomeBusy() || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return false;
       if (Date.now() < (ORB.introQuietUntil || 0)) return false;
       // never over a pop-up or the page's own first question
       return !((it.wait && it.wait()) || [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0));
@@ -20371,15 +20374,16 @@
     ORB.welcomeDue = true;
     let tries = 0;
     clearInterval(ORB.welcomeTimer);
-    // it waits for a calm moment (Maud ready, no pop-up, no build, no typing), at most 3 minutes
+    // it waits for a calm moment on Home (Maud ready, no pop-up, no build, no typing), at most 3 minutes
     ORB.welcomeTimer = setInterval(() => {
       if (orbWelcomeShow() || ++tries > 150) { clearInterval(ORB.welcomeTimer); ORB.welcomeDue = false; }
     }, 1200);
   }
   function orbWelcomeShow() {
     const box = $("#orbMsg");
-    if (!box || !ORB.on || BG_BUILD || ORB.nudge || orbAutofillBar() || orbFillingNow() || orbTyping()) return false;
-    if (!ORB_TOUR.some((s) => s.nav === curViewName()) || (MINI && MINI.open)) return false;
+    if (!box || !ORB.on || orbGated() || BG_BUILD || ORB.nudge || orbAutofillBar() || orbFillingNow() || orbTyping()) return false;
+    // (2026-12-18, the owner) the hello is said on Home, where the tour's first step starts
+    if (curViewName() !== "dashboard" || (MINI && MINI.open)) return false;
     if ([...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0)) return false;
     if (ORB.intro) {                      // a page line that came first steps aside for the hello,
       try { if (ORB_INTRO[ORB.intro]) localStorage.removeItem(orbIntroKey(ORB.intro)); } catch { /* kept */ }
@@ -21969,8 +21973,21 @@
     orbSendBoot();
   }
   // The first message creates the Orb's view (it loads, then says ready and the Orb turns on).
-  function orbSendBoot() { ORB_SHELL.orbSet({ boot: true, visible: true, anchor: null, kind: "window", state: "idle", labels: orbLabels(),
-                                              theme: document.documentElement.getAttribute("data-theme") || "dark" }); }
+  // (2026-12-18, the owner) Maud comes once the person is in: never on the sign-in screen, never in
+  // the onboarding, never while signed out (or before the account is read). Her window is not even
+  // made until then (orbSendBoot waits; orbPush makes it once the gate lifts), and a sign-out or the
+  // onboarding later hides it again (orbSend).
+  function orbGated() {
+    const up = (id) => { const n = document.getElementById(id); return !!(n && !n.hidden); };
+    if (up("signinScreen") || up("onboard") || up("onboardDone")) return true;
+    return !SJ_ACCT || !SJ_ACCT.email;
+  }
+  function orbSendBoot() {
+    if (orbGated()) { ORB.bootWait = true; return; }
+    ORB.bootWait = false;
+    ORB_SHELL.orbSet({ boot: true, visible: true, anchor: null, kind: "window", state: "idle", labels: orbLabels(),
+                       theme: document.documentElement.getAttribute("data-theme") || "dark" });
+  }
   if (ORB_SHELL && OrbCore) {
     // Everything that can move the ball or change its bubble asks for one repaint.
     const watch = new MutationObserver(() => orbPush());

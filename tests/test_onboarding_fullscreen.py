@@ -252,11 +252,13 @@ def test_the_new_questions_have_their_own_keys():
     assert normalize("Are you a military spouse or dependent?") != "@military_spouse"
 
 
-def test_see_my_jobs_opens_jobs_searched_for_the_first_title():
+def test_see_my_jobs_lands_on_home_and_keeps_the_search_for_jobs():
+    # (2026-12-18, the owner) the person lands on Home (its jobs strip), where Maud says hello;
+    # Jobs keeps the search for the first title in the first city for when they open it
     i = APP_JS.index('$("#obDoneGo")?.addEventListener')
     go = APP_JS[i:APP_JS.index("// ---- the controls", i)]
     assert 'JF_WANT_SEARCH = { q: OB.jobsQ || OB.titles[0] || "", loc: (OB.cities[0] || "").split(",")[0].trim() }' in go
-    assert 'navTo("jobs")' in go
+    assert 'navTo("dashboard");' in go and 'navTo("jobs")' not in go
     feed = _fn("loadJobsFeed")
     assert feed.index("takeWantedVisa()") < feed.index("takeWantedSearch()") < feed.index("loadPage(1)")
 
