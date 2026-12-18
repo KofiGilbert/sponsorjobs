@@ -264,8 +264,9 @@ def test_a_first_sign_in_never_shows_home_before_the_onboarding():
 def test_citizenship_comes_into_view_with_the_focus():
     paint = _fn("obPaintStep")
     assert "citW.scrollIntoView(" in paint and '$("#obCit").focus({ preventScroll: true });' in paint
-    assert 'class="ob-field ob-cit" id="obCitWrap"' in HTML
-    assert ".ob2 .ob-field.ob-cit {" in CSS
+    assert 'class="ob-in ob-cit" id="obCitWrap"' in HTML
+    # (2026-12-18, the approved redesign) inside the chosen status's own framed box
+    assert ".ob2 .ob-optbox.has-in {" in CSS and ".ob2 .ob-in {" in CSS and "scroll-margin: 24px" in CSS
 
 
 def test_tour_steps_read_label_colon_sentence():

@@ -6513,12 +6513,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob2 .ob-opt.on .ob-tick { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .ob2 .ob-opt.on .ob-tick svg { display: block; }
 .ob2 .ob-field { display: block; margin-top: 18px; }
-/* (2026-12-18) the citizenship follow-up reads as part of the visa question: it sits 8px under the
-   options (their own gap), framed like them, its label in ink */
-.ob2 .ob-field.ob-cit { margin-top: 8px; padding: 12px 14px 14px; border: 1px solid var(--border-strong); border-radius: var(--r);
-  background: var(--surface-2); scroll-margin: 24px; }
-.ob2 .ob-field.ob-cit > span { color: var(--ink); font-weight: 500; font-size: 14px; }
-.ob2 .ob-field.ob-cit .fld { background: var(--surface); }
 .ob2 .ob-field > span { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
 .ob2 .ob-field .fld { width: 100%; height: 44px; font-size: 14.5px; border-radius: var(--r); }
 .ob2 .ob-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 44px; padding: 6px 8px; border: 1px solid var(--border-strong);
@@ -6559,7 +6553,82 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob2 .ob-yn button:hover { border-color: var(--ink-2); }
 .ob2 .ob-yn button.on { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .ob2 .ob-h3 { font-size: 13.5px; font-weight: 600; color: var(--ink); margin: 24px 0 8px; }
-.ob2 .ob-list-eeo { margin-top: 0; }
+/* (2026-12-18, the approved redesign) the chosen visa status carries its own citizenship question:
+   one framed box (the option without its own border, the question under a hairline) */
+.ob2 .ob-optbox { border-radius: var(--r); }
+.ob2 .ob-optbox.has-in { border: 1px solid var(--ink); box-shadow: 0 0 0 1px var(--ink); background: var(--surface); }
+.ob2 .ob-optbox.has-in .ob-opt { border: 0; box-shadow: none; }
+.ob2 .ob-in { display: block; margin: 0 14px; padding: 12px 0 14px; border-top: 1px solid var(--border); scroll-margin: 24px; }
+.ob2 .ob-in > span { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+.ob2 .ob-in .fld { width: 100%; height: 40px; font-size: 14.5px; border-radius: var(--r); }
+/* details and address: the grey "do this once" pill, one card, underline fields */
+.ob2 .ob-pill { display: inline-flex; align-self: flex-start; align-items: center; gap: 7px; height: 30px; padding: 0 12px; margin-top: 16px;
+  border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+.ob2 .ob-pill svg { color: var(--muted); flex: none; }
+.ob2 .ob-card { margin-top: 22px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  padding: 28px 28px 26px; box-shadow: 0 12px 40px rgba(0,0,0,.06); }
+.ob2 .ob-photo { width: 84px; height: 84px; margin: 0 auto; border-radius: 50%; background: var(--surface-2); color: var(--faint);
+  display: grid; place-items: center; border: 1px solid var(--border); overflow: hidden; }
+.ob2 .ob-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ob2 .ob-photo-a { display: block; margin: 8px auto 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink-2);
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; }
+.ob2 .ob-photo-a:hover { color: var(--ink); }
+.ob2 .ob-name { display: block; width: 300px; max-width: 100%; margin: 14px auto 0; text-align: center; border: 0; border-bottom: 1px solid var(--border-strong);
+  border-radius: 0; background: none; font: inherit; font-size: 24px; font-weight: 650; letter-spacing: -.01em; color: var(--ink); padding: 4px 0 8px; outline: 0; }
+.ob2 .ob-name:focus { border-bottom: 1.5px solid var(--ink); }
+.ob2 .ob-name::placeholder { color: var(--faint); font-weight: 500; }
+.ob2 .ob-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 22px; margin-top: 24px; }
+.ob2 .ob-grid.ob-grid-top { margin-top: 0; }
+.ob2 .ob-grid .ob-wide { grid-column: 1 / -1; }
+.ob2 .ob-grid .ob-mid { grid-column: 1 / -1; width: 50%; justify-self: center; }
+.ob2 .ob-uf { display: block; min-width: 0; }
+.ob2 .ob-uf > span { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+.ob2 .ob-uf > span svg { color: var(--faint); flex: none; }
+.ob2 .ob-uf em { font-style: normal; color: var(--faint); }
+.ob2 .ob-uf input, .ob2 .ob-uf select { width: 100%; height: 34px; border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0;
+  background: none; font: inherit; font-size: 14.5px; color: var(--ink); padding: 0 0 2px; outline: 0; }
+.ob2 .ob-uf select { appearance: none; -webkit-appearance: none; padding-right: 20px; cursor: pointer;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 2px center no-repeat; }
+.ob2 .ob-uf input::placeholder { color: var(--faint); }
+.ob2 .ob-uf input:focus, .ob2 .ob-uf select:focus { border-bottom: 1.5px solid var(--ink); }
+.ob2 .ob-uf input[type=month] { font-size: 14px; }
+.ob2 .ob-note { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+/* the resume: the typed path under the drop box, and the choices when a file can't be used */
+.ob2 .ob-alt { margin: 14px 0 0; text-align: center; font-size: 13.5px; color: var(--muted); }
+.ob2 .ob-link { border: 0; background: none; padding: 0; font: inherit; color: var(--ink-2); cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
+.ob2 .ob-link:hover { color: var(--ink); }
+.ob2 .ob-alt-acts, .ob2 #obImp .imp-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+/* background: what was read (three rows), or the typed form; the page itself on the right */
+.ob2 .ob-found { margin-top: 24px; border-top: 1px solid var(--border); }
+.ob2 .ob-found div { display: flex; align-items: baseline; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border); font-size: 14px; color: var(--ink); }
+.ob2 .ob-found b { flex: none; width: 92px; font-weight: 500; color: var(--muted); font-size: 13px; }
+.ob2 .ob-found span { min-width: 0; line-height: 1.45; }
+.ob2 .ob-edit { margin-top: 20px; display: inline-flex; align-items: center; gap: 7px; }
+.ob2 .ob-bgform { margin-top: 18px; }
+.ob2 .ob-bg-h { font-size: 13.5px; font-weight: 600; color: var(--ink); margin: 18px 0 8px; }
+.ob2 .ob-bgform .ob-card { margin-top: 0; padding: 20px 22px 18px; position: relative; box-shadow: none; }
+.ob2 .ob-bgform .ob-card + .ob-card { margin-top: 10px; }
+.ob2 .ob-bgform .ob-grid { margin-top: 0; gap: 16px 22px; }
+.ob2 .ob-bgform .ob-check { margin-top: 14px; font-size: 13.5px; }
+.ob2 .ob-x { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: 0; border-radius: var(--r-sm); background: none;
+  color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer; }
+.ob2 .ob-x:hover { color: var(--ink); background: var(--surface-2); }
+.ob2 .ob-add { margin-top: 8px; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13.5px; color: var(--ink-2); cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
+.ob2 .ob-add:hover { color: var(--ink); }
+.ob2 .ob2-r.ob-doc { place-items: start center; padding: 40px 48px; }
+.ob2 .ob-docwrap { width: 620px; max-width: 100%; }
+.ob2 .ob-dochd { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; min-height: 18px; }
+.ob2 .ob-dochd .pv-file { font-size: 13px; color: var(--ink); }
+.ob2 .ob-docwrap .paper { min-height: 802px; }
+.ob2 .ob-docwrap .cv-contact span + span::before { content: "|"; margin: 0 7px; color: var(--paper-edge); }
+/* the questions job forms ask: one row each, race on its own block with its choices wrapped */
+.ob2 .ob-eq { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.ob2 .ob-eq-t { font-size: 14.5px; color: var(--ink); margin-bottom: 9px; }
+.ob2 .ob-eq .ob-yn { flex-wrap: wrap; }
+.ob2 .ob-eq .ob-yn + .ob-yn { margin-top: 6px; }
+.ob2 .ob-eq .ob-yn button { height: 32px; }
 
 /* the live preview: the profile card the answers build, then real sponsor jobs */
 .ob2 .pv { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 14px; }

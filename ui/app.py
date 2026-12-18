@@ -8258,13 +8258,22 @@ def profile_autofill():
     name = str(ident.get("name") or "").strip()
     first, last = _split_name(name)
     addr = _parse_address(str(ident.get("address") or ""))
+    # (2026-12-18, the onboarding's "Confirm where you live") the address the person confirmed,
+    # part by part, wins over the parts read from a one-line address; the apartment rides on the
+    # street line (forms' line 2 stays empty)
+    own = {k: " ".join(str(ident.get(k) or "").split()) for k in ("street", "street2", "city", "state", "postal_code", "country")}
+    street = " ".join(x for x in (own["street"], own["street2"]) if x)
+    line = str(ident.get("address") or "").strip()
+    if street and own["city"]:
+        line = ", ".join(x for x in (street, own["city"], " ".join(y for y in (own["state"], own["postal_code"]) if y)) if x)
     fields = {
         "name": name, "first_name": first, "last_name": last,
         "email": _application_email(),
         "phone": _phone_digits(ident.get("phone")),
-        "address": str(ident.get("address") or "").strip(),
-        "street": addr["street"], "city": addr["city"],
-        "state": addr["state"], "zip": addr["zip"],
+        "address": line,
+        "street": street or addr["street"], "city": own["city"] or addr["city"],
+        "state": own["state"] or addr["state"], "zip": own["postal_code"] or addr["zip"],
+        "country": own["country"],
         "linkedin": str(ident.get("linkedin") or "").strip(),
         "github": str(ident.get("github") or "").strip(),
         "website": str(ident.get("blog") or ident.get("website") or "").strip(),
@@ -9425,8 +9434,9 @@ def _setup_payload() -> dict:
             "email": str(ident.get("email") or ap.get("email") or ""),
             "phone": str(ident.get("phone") or ap.get("phone") or ""),
             "street": str(ident.get("street") or ap.get("street") or ""),
-            "city": str(ap.get("city") or ""), "state": str(ap.get("state") or ""),
-            "postal_code": str(ap.get("postal_code") or ""),
+            "street2": str(ident.get("street2") or ""),
+            "city": str(ident.get("city") or ap.get("city") or ""), "state": str(ident.get("state") or ap.get("state") or ""),
+            "postal_code": str(ident.get("postal_code") or ap.get("postal_code") or ""),
             "country": countries.canonical(ap.get("country") or "") or str(ap.get("country") or ""),
             "linkedin": link("linkedin", "linkedin"), "github": link("github", "github"),
             "website": link("blog", "website"),
@@ -9538,7 +9548,8 @@ def _setup_answer(lib, field: str, value: str) -> None:
 def _setup_contact(f: dict) -> None:
     from autoapply import countries
     from intake.links import link_ok
-    keys = ("name", "email", "phone", "street", "city", "state", "postal_code", "country", "linkedin", "github", "website")
+    keys = ("name", "email", "phone", "street", "street2", "city", "state", "postal_code", "country", "linkedin", "github",
+            "website")
     patch = {k: " ".join(str(f.get(k) or "").split())[:200] for k in keys if k in f}
     if "website" in patch:
         patch["blog"] = patch.pop("website")
@@ -9762,6 +9773,99 @@ def onboarding_state():
     b = request.json or {}
     _set_prefs({"onboarding": {k: bool(b[k]) for k in ("seen", "done") if k in b}})
     return jsonify({"ok": True, "state": _prefs().get("onboarding")})
+
+
+_OB_MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _ob_month(v) -> str:
+    """"2024-07" (a month box) -> "Jul 2024"; a year alone stays; anything else as typed."""
+    v = " ".join(str(v or "").split())[:40]
+    m = re.fullmatch(r"((?:19|20)\d\d)-(\d\d)", v)
+    if m and 1 <= int(m.group(2)) <= 12:
+        return f"{_OB_MON[int(m.group(2)) - 1]} {m.group(1)}"
+    return v
+
+
+def _ob_background(b: dict) -> dict:
+    """The onboarding's background {experience, education, skills} as the profile's own shapes:
+    the jobs (grouped by company in the profile, flat in the essentials, as the resume import
+    writes them), the schools, and one Skills line. A job keeps the bullets it came with (an
+    edited resume); a typed one has none."""
+    def txt(x, n=120):
+        return " ".join(str(x or "").split())[:n]
+    jobs = []
+    for r in (b.get("experience") or [])[:12]:
+        if not isinstance(r, dict):
+            continue
+        title, org = txt(r.get("title")), txt(r.get("company") or r.get("org"))
+        if not (title or org):
+            continue
+        start = _ob_month(r.get("start"))
+        end = "Present" if r.get("current") else _ob_month(r.get("end"))
+        dates = " - ".join(x for x in (start, end) if x) if start else txt(r.get("dates"), 60)
+        bullets = [txt(x, 400) for x in (r.get("bullets") or []) if txt(x, 400)][:8]
+        jobs.append({"org": org, "title": title, "dates": dates, "location": txt(r.get("location"), 80), "bullets": bullets})
+    schools = []
+    for r in (b.get("education") or [])[:8]:
+        if not isinstance(r, dict):
+            continue
+        school, degree, field = txt(r.get("school")), txt(r.get("degree")), txt(r.get("field"))
+        if not (school or degree):
+            continue
+        if field and field.lower() not in degree.lower():
+            degree = f"{degree} in {field}" if degree else field
+        schools.append({"school": school, "degree": degree, "date": _ob_month(r.get("date")),
+                        "location": txt(r.get("location"), 80), "courses": txt(r.get("courses"), 300)})
+    raw = b.get("skills")
+    raw = raw if isinstance(raw, list) else re.split(r"[,;\n]", str(raw or ""))
+    skills = list(dict.fromkeys(t for t in (txt(x, 60) for x in raw) if t))[:60]
+    return {"experience": jobs, "education": schools, "skills": skills}
+
+
+@app.post("/api/onboarding/background")
+@_guard
+def onboarding_background():
+    """(2026-12-18) The onboarding's "Add your background" (no resume, or a resume the person
+    edited there): {experience: [{title, company, start, end, current, location?, bullets?}],
+    education: [{school, degree, field, date}], skills: [...]} saved into the same profile the
+    resume import fills, so Resumes and Autofill work from it. Replaces those three sections
+    only; contact, projects and the rest stay as they are. Refused while a resume is open (its
+    autosave would overwrite this)."""
+    import copy
+    if _SESSION.get("s") is not None:
+        return jsonify({"error": "Finish or close the resume you're building first, "
+                                 "its autosave would overwrite these edits."}), 409
+    got = _ob_background(request.json or {})
+    if not (got["experience"] or got["education"] or got["skills"]):
+        return jsonify({"error": "Add a job, a school or a skill first."}), 400
+    mem = _memory()
+    try:
+        saved = mem.load("default") or {}
+        profile = saved.get("profile") or {}
+        ess = saved.get("essentials") or {}
+        before = copy.deepcopy(profile)
+        grouped: list = []
+        for j in got["experience"]:
+            role = {"title": j["title"], "dates": j["dates"], "bullets": list(j["bullets"])}
+            org = next((g for g in grouped if g["org"].lower() == j["org"].lower() and j["org"]), None)
+            if org is not None:
+                org["roles"].append(role)
+            else:
+                grouped.append({"org": j["org"], "location": j["location"], "roles": [role]})
+        profile["experience"] = grouped
+        ess["experience"] = [dict(j) for j in got["experience"]]
+        profile["education"] = [dict(e) for e in got["education"]]
+        ess["education"] = [dict(e) for e in got["education"]]
+        profile["skills"] = {"Skills": ", ".join(got["skills"])} if got["skills"] else {}
+        ess["skills_input"] = list(got["skills"])
+        mem.save("default", profile, ess, saved.get("history") or [])
+    finally:
+        mem.close()
+    _pbrain_do(_brain_details, before, profile, ref="onboarding")
+    _pbrain_do(_retire_items, before, profile)
+    _pbrain_do(_sync_choice_items, profile)
+    return jsonify(_setup_payload())
 
 
 @app.post("/api/apply-setup/preview")
