@@ -8582,8 +8582,13 @@
   }
   function obPaintBgRows() {
     const bg = OB.bg, x = (k, i, n) => n > 1 ? `<button class="ob-x" type="button" data-ob-del="${k}:${i}" aria-label="${esc(obT("ob.remove", "Remove"))}">×</button>` : "";
-    const f = (key, label, val, o = {}) => `<label class="ob-uf${o.cls ? " " + o.cls : ""}"><span>${esc(label)}</span>`
-      + `<input type="${o.type || "text"}" data-ob-f="${key}" value="${esc(val || "")}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ""}${o.off ? " disabled" : ""} maxlength="120" autocomplete="off" spellcheck="false"></label>`;
+    // a month box shows a plain "Month and year" while empty (a native month box shows dashes) and
+    // becomes the month picker when it has the focus or a date
+    const f = (key, label, val, o = {}) => {
+      const month = o.type === "month", ph = month ? obT("ob.bg.monthPh", "Month and year") : o.ph;
+      return `<label class="ob-uf${o.cls ? " " + o.cls : ""}"${o.off ? " hidden" : ""}><span>${esc(label)}</span>`
+        + `<input type="${month ? (val ? "month" : "text") : (o.type || "text")}"${month ? " data-ob-month" : ""} data-ob-f="${key}" value="${esc(val || "")}"${ph ? ` placeholder="${esc(ph)}"` : ""} maxlength="120" autocomplete="off" spellcheck="false"></label>`;
+    };
     $("#obJobs").innerHTML = bg.jobs.map((j, i) => `<div class="ob-card" data-ob-row="jobs:${i}">${x("jobs", i, bg.jobs.length)}<div class="ob-grid">
         ${f("title", obT("ob.bg.title", "Job title"), j.title)}${f("company", obT("ob.bg.company", "Company"), j.company)}
         ${f("start", obT("ob.bg.start", "Start date"), j.start, { type: "month" })}${f("end", obT("ob.bg.end", "End date"), j.end, { type: "month", off: j.current })}
@@ -8765,8 +8770,8 @@
     tailor: false,
     // (2026-12-18) a file with no words (a scan, a picture saved as a PDF)
     emptyLine: (up) => /pdf|image|png|jpe?g/i.test(String((up && (up.type || up.name)) || ""))
-      ? obT("ob.resume.picture", "This file is a picture, so I can't read the words. Upload the Word or PDF version, or type it in.")
-      : obT("ob.resume.noWords", "I can't read any words in this file. Upload another file, or type it in."),
+      ? obT("ob.resume.picture", "This file is a picture, so we can't read the words. Upload the Word or PDF version, or type it in.")
+      : obT("ob.resume.noWords", "We can't read any words in this file. Upload another file, or type it in."),
     // the file is not a resume: another file, or type it in, beside "Use it anyway"
     extra: (add) => {
       add(obT("ob.resume.another", "Try another file"), false, obAnother);
@@ -8882,14 +8887,23 @@
       if (!r) return;
       if (inp.type === "checkbox") {
         r.current = inp.checked;
+        // working there now: no end date, so its box goes away
         const end = row.querySelector('[data-ob-f="end"]');
-        if (end) { end.disabled = inp.checked; if (inp.checked) { end.value = ""; r.end = ""; } }
+        if (end) { end.closest("label").hidden = inp.checked; if (inp.checked) { end.value = ""; end.type = "text"; r.end = ""; } }
       } else {
         r[inp.dataset.obF] = inp.value;
         if (inp.dataset.obF === "start" || inp.dataset.obF === "end") r.dates = "";
       }
       obPaintDoc();
     }
+  });
+  $("#onboard")?.addEventListener("focusin", e => {
+    const m = e.target.closest("[data-ob-month]");
+    if (m && m.type !== "month") m.type = "month";
+  });
+  $("#onboard")?.addEventListener("focusout", e => {
+    const m = e.target.closest("[data-ob-month]");
+    if (m && !m.value) m.type = "text";
   });
   $("#onboard")?.addEventListener("keydown", e => {
     const inp = e.target.closest(".ob-tags input");

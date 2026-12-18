@@ -65,7 +65,7 @@ def test_a_full_screen_takeover_with_seven_steps_and_a_preview():
               "No resume handy?", "Type it in instead.", "Try another file", "Type it in",
               "Confirm your details", "We pulled these from your resume. Fix anything that is off.", "Add photo",
               "Do this once. We reuse it for every application.", "Optional",
-              "Confirm where you live", "Job forms ask for your address. We use it only to fill them in.",
+              "Confirm where you live", "Job forms ask for your address.",
               "Street address", "Apartment, suite or unit", "City", "State", "ZIP code", "Country",
               "Review your background", "Your resume as we read it. Fix anything that is off.", "Edit resume",
               "Questions job forms ask", "All optional. Only used for voluntary questions on forms.",
@@ -258,6 +258,16 @@ def test_step_five_saves_the_address_where_autofill_reads_it(app):
         assert f"{k}: " in save, k
 
 
+def test_month_boxes_say_month_and_year_and_a_current_job_has_no_end_date():
+    """(2026-12-18 review) an empty month box reads "Month and year", not the native dashes, and
+    ticking "I work here now" takes the End date box away."""
+    rows = _fn("obPaintBgRows")
+    assert 'obT("ob.bg.monthPh", "Month and year")' in rows and "data-ob-month" in rows
+    assert '(val ? "month" : "text")' in rows and '${o.off ? " hidden" : ""}' in rows
+    assert 'end.closest("label").hidden = inp.checked' in APP_JS
+    assert 'if (m && m.type !== "month") m.type = "month";' in APP_JS and 'if (m && !m.value) m.type = "text";' in APP_JS
+
+
 def test_step_six_typed_background_is_a_usable_profile(app):
     A, c = app
     r = c.post("/api/onboarding/background", json={
@@ -320,7 +330,7 @@ def test_step_seven_saves_each_answer_where_autofill_reads_it(app):
 def test_a_file_that_cant_be_read_offers_another_file_or_typing_it_in():
     assert "No resume handy?" in ONBOARD and 'id="obTypeIn"' in ONBOARD
     imp = APP_JS[APP_JS.index("const OB_IMP = {"):APP_JS.index("function obAnother()")]
-    assert "This file is a picture, so I can't read the words. Upload the Word or PDF version, or type it in." in imp
+    assert "This file is a picture, so we can't read the words. Upload the Word or PDF version, or type it in." in imp
     assert 'obT("ob.resume.another", "Try another file"), false, obAnother' in imp
     assert 'obT("ob.resume.typeBtn", "Type it in"), false, obTypeIn' in imp
     assert "ui.emptyLine ? ui.emptyLine(up)" in _fn("impThen")
