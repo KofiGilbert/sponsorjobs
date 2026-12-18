@@ -8180,15 +8180,23 @@
     if (typeof orbPush === "function") orbPush();
   }
   // Opens by itself ONCE: right after sign-in on a first launch, while it was never shown.
-  async function obMaybeFirstRun() {
+  // first: called right after the first sign-in. When the onboarding does not open then (it was
+  // seen on this computer before), Maud's welcome still comes (orbWelcomeQueue).
+  async function obMaybeFirstRun(first) {
+    let opened = false;
     try {
       const s = await api("/api/account/status");
-      if (!s || !s.email) return;
-      const d = await api("/api/apply-setup");
-      if ((d.onboarding || {}).seen || (d.onboarding || {}).done) return;
-      if (!$("#wizard")?.hidden || $("#view-builder")?.classList.contains("is-active")) return;
-      openOnboarding(d);
+      if (s && s.email) {
+        const d = await api("/api/apply-setup");
+        const ob = d.onboarding || {};
+        if (!ob.seen && !ob.done && $("#wizard")?.hidden && !$("#view-builder")?.classList.contains("is-active")) {
+          await openOnboarding(d);
+          opened = obShown();
+        }
+      }
     } catch { /* never blocks the app */ }
+    if (!opened && first === true && typeof orbWelcomeQueue === "function") orbWelcomeQueue();
+    return opened;
   }
   function obShow(step) {
     OB.step = step;
@@ -8539,9 +8547,11 @@
   }
   $("#obDoneGo")?.addEventListener("click", () => {
     obClose();
+    if (typeof orbWelcomeQueue === "function") orbWelcomeQueue();   // Maud says hello once it is gone
+    // (2026-12-18, the owner) the person lands on Home (its jobs strip is there), where Maud says
+    // hello and the tour starts; Jobs keeps their search for when they open it
     JF_WANT_SEARCH = { q: OB.jobsQ || OB.titles[0] || "", loc: (OB.cities[0] || "").split(",")[0].trim() };
-    if (curViewName() === "jobs") { takeWantedSearch(); applyFilters(); }
-    else navTo("jobs");            // its nav click runs loadJobsFeed, which takes the wanted search
+    navTo("dashboard");
   });
 
   // ---- the controls
@@ -15147,9 +15157,8 @@
       // First launch: land on Home with the trial running (Home and Jobs read the board again).
       document.querySelector('.nav-item[data-nav="dashboard"]')?.click();
       toast(T("signin.done", "Signed in as {email}").replace("{email}", ACCT_EMAIL || ""));
-      return;
     }
-    if (buy && (buy.kind === "plan" || buy.kind === "student")) {
+    else if (buy && (buy.kind === "plan" || buy.kind === "student")) {
       // Back to the plans panel; a student lands on the school email step.
       if (buy.kind === "plan" && (buy.id === "monthly" || buy.id === "quarterly")) UPG_INTERVAL = buy.id;
       if (buy.kind === "student") STU.open = true;
@@ -15159,7 +15168,12 @@
     else if (buy && buy.kind === "pass") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await doCheckout(buy.id); }
     else if (buy && buy.kind === "pack") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await buyPack(buy.id); }
     else if (buy && buy.kind === "credit") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await loadOffers(); await buyCredit(null, buy.id); }
-    else { toast(T("signin.done", "Signed in as {email}").replace("{email}", ACCT_EMAIL || "")); obMaybeFirstRun(); }
+    else toast(T("signin.done", "Signed in as {email}").replace("{email}", ACCT_EMAIL || ""));
+    // (2026-12-18, Kofi as a new tester: "I was expecting to go through the onboarding process")
+    // The first-run onboarding opens now, on EVERY way in (the code, Google's poll, ?signin=ok).
+    // The first launch's branch above used to return before this line, so a first sign-in never
+    // saw it (boot's own call runs before sign-in, with no email yet). Not over a checkout.
+    if (first || !buy) obMaybeFirstRun(first);
   }
   // Continue with Google. Desktop: the person's OWN browser (Google refuses sign-in inside
   // embedded browsers; RFC 8252), which lands on this engine's callback page and adopts the token;
@@ -15277,6 +15291,7 @@
     paintTrialLines();
     syncSignupFirst();
     maybeTrialNotice();
+    if (typeof orbPush === "function") orbPush();   // signed in or out: Maud comes or goes
     // A trial just started or a plan was bought (or the trial ended): the board follows at once.
     const now = SJ_ACCT && SJ_ACCT.access;
     // A job opened in the preview said "Sign up ... to read more": fetch it again too.
@@ -19944,6 +19959,7 @@
   // What the ball shows and where. Coalesced to one message a frame.
   function orbPush() {
     if (!ORB_SHELL || ORB.queued) return;
+    if (ORB.bootWait && !ORB.ready && !orbGated()) orbSendBoot();   // the person is in: Maud comes
     ORB.queued = true;
     requestAnimationFrame(() => { ORB.queued = false; asksBubble(); orbSend(); });
   }
@@ -19954,7 +19970,7 @@
     if (ORB.desk && !(ORB.filling > 0) && !(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"))) ORB.desk = false;
     if (!ORB.on) { if (ORB.lastKey !== "off") { ORB.lastKey = "off"; ORB_SHELL.orbSet({ visible: false }); } return; }
     const overlay = [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0);
-    const visible = !overlay && !orbCameraOn() && document.visibilityState !== "hidden";
+    const visible = !overlay && !orbGated() && !orbCameraOn() && document.visibilityState !== "hidden";
     // the anchor: the Browser pane while it shows, else the work column (never over the side
     // panel's own buttons or the right rail)
     let anchor = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }, kind = "window";
@@ -20028,6 +20044,8 @@
 
   // A click, a typed answer or Enter in the bubble, played on the original element.
   function orbAct(d) {
+    // (2026-12-18) Esc pressed in Maud's bubble (its own view has the keyboard after a click there)
+    if (d.op === "esc") { if (ORB.tour) { orbHideMsg(); orbPush(); } return; }
     const src = ORB.src;
     if (!src || !OrbCore || !Array.isArray(d.p)) return;
     const node = OrbCore.resolve(src, d.p);
@@ -20096,7 +20114,9 @@
   function orbHideMsg() {
     const box = $("#orbMsg");
     if (box) { box.hidden = true; box.textContent = ""; delete box.dataset.ask; }
-    ORB.nudge = null; ORB.intro = "";
+    ORB.nudge = null; ORB.intro = ""; ORB.welcomeOn = false;
+    if (ORB.tour) orbTourClear();          // anything that takes the bubble ends the tour too
+    orbPointClear();                       // and the pointer and rings go with the words
     clearTimeout(ORB.nudgeTimer);
   }
   // (2026-12-14) one plain line over Maud, no buttons (a link Home could not open); it steps back
@@ -20129,44 +20149,84 @@
      explains what the user can do there") A page's first visit: Maud's bubble says in one line what
      the page is for, with "How it works" (the small chat answers it) and "Got it". Once per page on
      this computer. Never over a nudge, a build, Autofill or the person's typing: then it waits for
-     the next visit. It stays until answered, and steps back when the person leaves the page. */
+     the next visit. It stays until answered, and steps back when the person leaves the page.
+     (2026-12-18, Kofi opened Resumes, Projects, Jobs and Interview and Maud spoke on Resumes only)
+     No more "one page line a session": every page gets its line on its first visit. Never two
+     bubbles at once: Maud's welcome and the tour hold it, and the tour does not count as a visit. */
   // (2026-12-17) one sentence each, what the page is for and the first step, in the page's own
   // words; Home, Plans, Settings and sign-in get none (research: no popup right after login or on a
   // pricing page). The resume page waits for its build to finish; Jobs for its sponsorship question.
+  // (2026-12-18, Kofi: the tour and the page lines must SHOW, not just tell) point: the one or two
+  // controls the line names, [element, label key, English]; Maud's blue pointer (the Autofill one)
+  // goes to each in turn and each gets a ring (orbPoint). A label of null is a ring only.
   const ORB_INTRO = {
     projects: { text: ["orb.intro.projects", "Search or pick a project. I build it, you learn it, and it goes on your resume."],
-                ask: ["orb.intro.projectsQ", "How do Projects work?"] },
+                ask: ["orb.intro.projectsQ", "How do Projects work?"],
+                // (2026-12-18, Kofi) said from what the ideas are built on: the resume (change the
+                // Target to build for another role), or nothing yet (popular ideas: upload a resume in
+                // My profile, or pick a role in Target). The page itself is unchanged.
+                live: async () => {
+                  let mine = IDEAS.source === "job" || IDEAS.source === "profile";
+                  if (!mine) { try { mine = !!(await orbApi("/api/dashboard")).has_profile; } catch { mine = false; } }
+                  const chip = () => $("#projTargetChip") || $("#projTargetBox");
+                  return mine
+                    ? { text: ["orb.intro.projectsMine", "These ideas come from your resume. To build for another role, change the Target."],
+                        point: () => [[chip(), "orb.ptr.target", "Change the role"]] }
+                    : { text: ["orb.intro.projectsNew", "Popular ideas for now. For ideas made for you, upload your resume in My profile or set a Target role."],
+                        point: () => [[$("#acctBtn"), "orb.ptr.upload", "My profile: upload your resume"],
+                                      [chip(), "orb.ptr.targetPick", "Or pick a role here"]] };
+                } },
     jobs: { text: ["orb.intro.jobs", "Open a job and press Tailor & apply. The Sponsorship filter shows who sponsors visas."],
             ask: ["orbChat.chip.sponsors", "How do I find jobs that sponsor visas?"],
+            point: () => [[$("#feedDetail [data-fd-tailor]"), "orb.ptr.tailor", "Tailor & apply"],
+                          [$("#jfVisaDD"), "orb.ptr.sponsor", "Sponsorship filter"]],
             wait: () => { const a = $("#sponsorAsk"); return !!(a && !a.hidden && a.getClientRects().length); } },
+    // (2026-12-18) the question names the page, so the answer teaches the page's own way first
+    // (a template here), then the other ways (orb/kb/resume-templates.md)
     cvs: { text: ["orb.intro.cvs", "Every resume you build is kept here. Open one to edit it, or start from a template."],
-           ask: ["orbChat.chip.tailorHow", "How do I tailor my resume?"] },
+           ask: ["orb.intro.cvsQ", "How do I tailor a resume on the Resumes page?"],
+           point: () => [[$("#cvsTplStrip > :not([hidden])"), "orb.ptr.template", "Start from a template"]] },
     resume: { text: ["orb.intro.resume", "This is your resume for this job. Click any line to change it, then press Apply."],
-              ask: ["orb.intro.resumeQ", "How do I edit my resume?"] },
+              ask: ["orb.intro.resumeQ", "How do I edit my resume?"],
+              point: () => [[$("#rwApply"), "orb.ptr.apply", "Apply"]] },
     tracker: { text: ["orb.intro.tracker", "Every job you tailor a resume for lands here. Drag a card along as things move."],
-               ask: ["orb.intro.trackerQ", "How does the Tracker work?"] },
+               ask: ["orb.intro.trackerQ", "How does the Tracker work?"],
+               point: () => { const card = $("#trkBoard .trk-card");
+                              return card ? [[card, "orb.ptr.drag", "Drag a card along"]] : [[$("#trkBoard"), null]]; } },
     prep: { text: ["orb.intro.prep", "Practice an interview built from a job you applied to. Round 1 is recorded, Round 2 is live."],
-            ask: ["orb.intro.prepQ", "Which interview should I choose?"] },
+            ask: ["orb.intro.prepQ", "Which interview should I choose?"],
+            point: () => [[$("#prepFullMock"), "orb.ptr.mock", "Round 1, then Round 2"]] },
   };
   function orbIntroKey(page) { return "sj_orb_intro_" + page; }
   function orbPageIntro(page) {
     if (ORB.intro && ORB.intro !== page) { orbHideMsg(); orbPush(); }   // left the page it was about
     const it = ORB_INTRO[page];
-    if (!it || ORB.intro === page) return;
+    if (!it || ORB.intro === page || orbWelcomeBusy()) return;
     try { if (localStorage.getItem(orbIntroKey(page))) return; } catch { return; }
     clearTimeout(ORB.introTimer);
-    ORB.introTimer = setTimeout(() => {
+    const free = () => {
       const box = $("#orbMsg");
-      if (!box || !ORB.on || !$("#view-" + page)?.classList.contains("is-active")) return;
-      if (BG_BUILD || ORB.nudge || ORB.intro || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return;
-      // one new page line a session, never over a pop-up or the page's own first question
-      if (ORB.introSaid || (it.wait && it.wait()) || [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0)) return;
-      ORB.introSaid = true;
+      if (!box || !ORB.on || !$("#view-" + page)?.classList.contains("is-active")) return false;
+      if (orbGated() || BG_BUILD || ORB.nudge || ORB.intro || orbWelcomeBusy() || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return false;
+      if (Date.now() < (ORB.introQuietUntil || 0)) return false;
+      // never over a pop-up or the page's own first question
+      return !((it.wait && it.wait()) || [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0));
+    };
+    ORB.introTimer = setTimeout(async () => {
+      if (!free()) return;
+      let words = it.text, points = it.point || null;
+      if (it.live) {
+        const got = await it.live();
+        if (!free()) return;                // the moment passed while it looked
+        words = got.text; points = got.point;
+      }
+      const box = $("#orbMsg");
+      ORB.introSaid = true;               // (the daily message stays away for this session)
       try { localStorage.setItem(orbIntroKey(page), "1"); } catch { /* shown, not remembered */ }
       delete box.dataset.bg; delete box.dataset.ask;
       box.textContent = "";
-      const text = el("span", "bb-fill-text is-one");
-      text.textContent = OT(it.text[0], it.text[1]);
+      const text = el("span", it.live ? "bb-fill-text is-whole" : "bb-fill-text is-one");   // two sentences: never cut
+      text.textContent = OT(words[0], words[1]);
       box.appendChild(text);
       const how = el("button", "btn btn-sm btn-primary");
       how.type = "button"; how.textContent = OT("orb.intro.how", "How it works");
@@ -20184,7 +20244,52 @@
       orbFlash("attention", 900);
       clearTimeout(ORB.nudgeTimer);
       orbPush();
+      orbPoint(points);                   // and shows it: the pointer on the control the line names
     }, 2500);
+  }
+  /* (2026-12-18) Maud's blue pointer in the app page: the SAME drawn pointer Autofill uses over a job
+     site (extension/pointer_overlay.js, served at /ext/pointer_overlay.js), so people learn one
+     helper. It glides to each control in turn, the last one keeps it, and every control named gets
+     the ring (.tour-ring). Maud never moves: only the pointer does. It goes with the bubble
+     (orbHideMsg), and with Esc during the tour. */
+  // src: the list, or a function giving it (a page still drawing its parts is asked again for up
+  // to 4 s, ringing what is there, before the pointer starts)
+  function orbPoint(src, keep) {
+    if (keep) {                            // the next step: the pointer glides on from where it is
+      clearTimeout(ORB.ptrTimer);
+      document.querySelectorAll(".tour-ring").forEach((n) => n.classList.remove("tour-ring"));
+    } else orbPointClear();
+    const on = (x) => x && x[0] && x[0].isConnected && x[0].getClientRects().length > 0;
+    const get = typeof src === "function" ? src : () => src;
+    let tries = 0;
+    const start = () => {
+      const list = get() || [];
+      list.filter(on).forEach((x) => x[0].classList.add("tour-ring"));
+      if (typeof src === "function" && !list.every(on) && ++tries < 10) { ORB.ptrTimer = setTimeout(start, 400); return; }
+      orbPointGo(list.filter(on));
+    };
+    start();
+  }
+  function orbPointGo(items) {
+    const P = window.TailorPointer;
+    const said = items.filter((x) => x[1]);
+    if (!P || !said.length) return;
+    const go = (i) => {
+      const [n, k, f] = said[i];
+      if (!n.isConnected) return;
+      try { n.scrollIntoView({ block: "nearest" }); } catch { /* old engines */ }
+      // a tab, a chip or a button: the pointer sits just right of it, never over its words; a wide
+      // card: the tip on it, the words beside the tip
+      const wide = n.getBoundingClientRect().width > 300;
+      try { P.at(n, OT(k, f), { on: wide, stay: true, now: true }); } catch { /* the words still say it */ }
+      if (i + 1 < said.length) ORB.ptrTimer = setTimeout(() => go(i + 1), 3200);
+    };
+    go(0);
+  }
+  function orbPointClear() {
+    clearTimeout(ORB.ptrTimer);
+    try { if (window.TailorPointer) window.TailorPointer.hide(); } catch { /* none shown */ }
+    document.querySelectorAll(".tour-ring").forEach((n) => n.classList.remove("tour-ring"));
   }
   /* (2026-12-17, Kofi: "a small motivational message to help them keep going") Maud's daily
      message (orb/daily.py): once a day, at the first app open, on Home, after the page settles. A
@@ -20199,7 +20304,7 @@
     ORB.dailyTimer = setTimeout(async () => {
       const box = $("#orbMsg");
       if (ORB.dailyAsked || !box || !ORB.on || !home()) return;
-      if (BG_BUILD || ORB.nudge || ORB.intro || ORB.introSaid || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return;
+      if (BG_BUILD || ORB.nudge || ORB.intro || ORB.introSaid || orbWelcomeBusy() || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return;
       if ([...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0)) return;
       ORB.dailyAsked = true;
       let r = null;
@@ -20237,6 +20342,169 @@
       clearTimeout(ORB.nudgeTimer);
       orbPush();
     }, 4000);
+  }
+  /* ---------------------------------------------------------------- Maud's welcome and tour (2026-12-18)
+     Kofi, as a brand-new tester: "she should have welcomed me to the app, like thank you for choosing
+     SponsorJobs, I am your personal assistant ... and give me a tour of the app and how things work,
+     but nothing like that happened". ONCE on this computer, Maud's bubble says hello: when the
+     first-run onboarding ends ("See my jobs"), or right after the first sign-in when the onboarding
+     does not open. "Show me around" or "Not now". The tour is the person's choice, never automatic
+     (research, 2026-12-18: tours people start themselves finish about twice as often as ones that
+     start on their own, Chameleon 2024; completion drops past four to six steps, UserGuiding), so it
+     is one short line per sidebar tab, six steps, with "n of 6", Back, Next and Skip tour. Each step
+     opens its page and puts a ring on the tab and on the page's main thing. Maud never moves for it
+     and is never drawn here: the ring goes to the app, the words stay in Maud's bubble. While the
+     welcome waits or the tour runs, no page line, daily message or nudge takes the bubble; the tour
+     does not count as a page's first visit, so each page still gets its own line later. */
+  const ORB_WELCOME_KEY = "sj_orb_welcome";
+  const ORB_TOUR = [
+    { nav: "dashboard", name: ["orb.tour.homeN", "Home"], hl: [".home-promptbox"],
+      text: ["orb.tour.home", "Paste a job description or a link here, and I tailor your resume to it."] },
+    { nav: "cvs", name: ["nav.cvs", "Resumes"], hl: ["#cvsTplStrip", ".cvs-templates"],
+      text: ["orb.tour.cvs", "Every resume you make is saved here. Start a new one from a template."] },
+    { nav: "jobs", name: ["nav.jobs", "Jobs"], hl: ["#jobsFilters"],
+      text: ["orb.tour.jobs", "Jobs at employers that sponsor visas. Open one and press Tailor & apply."] },
+    { nav: "tracker", name: ["nav.tracker", "Tracker"], hl: ["#trkBoard", "#trkTable", "#trkEmpty"],
+      text: ["orb.tour.tracker", "Every job you tailor a resume for lands here, from To apply to Offer."] },
+    { nav: "projects", name: ["nav.projects", "Projects"], hl: ["#projTargetBox", "#projIdeas", "#projList"],
+      text: ["orb.tour.projects", "Pick a project that proves a skill the job asks for. I build it, you learn it."] },
+    { nav: "prep", name: ["orb.tour.prepN", "Interview"], hl: ["#prepFullMock", "#prepChoices"],
+      text: ["orb.tour.prep", "Practice a recorded or a live interview, built from the job you applied to."] },
+  ];
+  // the welcome waiting for its moment, showing, or the tour running: nothing else takes the bubble
+  function orbWelcomeBusy() { return !!(ORB.welcomeDue || ORB.welcomeOn || ORB.tour); }
+  function orbWelcomeQueue() {
+    try { if (localStorage.getItem(ORB_WELCOME_KEY)) return; } catch { return; }
+    if (ORB.welcomeDue || ORB.welcomeOn || ORB.tour) return;
+    ORB.welcomeDue = true;
+    let tries = 0;
+    clearInterval(ORB.welcomeTimer);
+    // it waits for a calm moment on Home (Maud ready, no pop-up, no build, no typing), at most 3 minutes
+    ORB.welcomeTimer = setInterval(() => {
+      if (orbWelcomeShow() || ++tries > 150) { clearInterval(ORB.welcomeTimer); ORB.welcomeDue = false; }
+    }, 1200);
+  }
+  function orbWelcomeShow() {
+    const box = $("#orbMsg");
+    if (!box || !ORB.on || orbGated() || BG_BUILD || ORB.nudge || orbAutofillBar() || orbFillingNow() || orbTyping()) return false;
+    // (2026-12-18, the owner) the hello is said on Home, where the tour's first step starts
+    if (curViewName() !== "dashboard" || (MINI && MINI.open)) return false;
+    if ([...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0)) return false;
+    if (ORB.intro) {                      // a page line that came first steps aside for the hello,
+      try { if (ORB_INTRO[ORB.intro]) localStorage.removeItem(orbIntroKey(ORB.intro)); } catch { /* kept */ }
+      orbHideMsg();                       // and comes back on the page's next visit
+    }
+    else if (!box.hidden) return false;
+    try { localStorage.setItem(ORB_WELCOME_KEY, "1"); } catch { /* shown, not remembered */ }
+    clearTimeout(ORB.introTimer);
+    ORB.welcomeDue = false; ORB.welcomeOn = true;
+    ORB.dailyAsked = true;                // no daily message on the first day: the hello is enough
+    delete box.dataset.bg; delete box.dataset.ask;
+    box.textContent = "";
+    const t = el("span", "bb-fill-text is-whole");
+    t.textContent = OT("orb.welcome", "Thank you for choosing SponsorJobs. I'm Maud, your assistant. Want a quick look around?");
+    box.appendChild(t);
+    const go = el("button", "btn btn-sm btn-primary");
+    go.type = "button"; go.textContent = OT("orb.welcomeGo", "Show me around");
+    go.addEventListener("click", () => orbTourStart());
+    box.appendChild(go);
+    const later = el("button", "btn btn-sm btn-ghost");
+    later.type = "button"; later.textContent = OT("orb.notNow", "Not now");
+    later.addEventListener("click", () => {
+      orbHideMsg(); orbPush();
+      orbPageIntro(curViewName());        // the page they are on still gets its line, after a pause
+    });
+    box.appendChild(later);
+    box.hidden = false;
+    orbFlash("attention", 900);
+    clearTimeout(ORB.nudgeTimer);
+    orbPush();
+    return true;
+  }
+  function orbTourStart() {
+    ORB.welcomeOn = false;
+    ORB.tour = { i: 0, from: curViewName() || "dashboard" };
+    orbTourPaint();
+  }
+  function orbTourClear() {
+    clearTimeout(ORB.tourRingTimer);
+    orbPointClear();
+    ORB.tour = null;
+  }
+  // the pointer on the step's sidebar tab, the ring on it and on the first of its page's main
+  // things that is on screen
+  function orbTourMain(step) {
+    return step.hl.map((q) => document.querySelector(`#view-${step.nav} ${q}`))
+      .find((n) => n && !n.hidden && n.getClientRects().length > 0) || null;
+  }
+  function orbTourRing(step) {
+    const tab = document.querySelector(`.nav-item[data-nav="${step.nav}"]`);
+    const main = orbTourMain(step);
+    orbPoint([[tab, step.name[0], step.name[1]], [main, null]], true);
+    return !!main;
+  }
+  // Esc ends the tour (capture: before a page's own Escape)
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !ORB.tour) return;
+    e.preventDefault(); e.stopPropagation();
+    orbHideMsg(); orbPush();
+  }, true);
+  function orbTourPaint() {
+    const t = ORB.tour, box = $("#orbMsg");
+    if (!t || !box) return;
+    const n = ORB_TOUR.length, step = ORB_TOUR[t.i];
+    if (curViewName() !== step.nav) navTo(step.nav);
+    // the page draws its parts as it loads: ring now, and again until its main thing is there
+    clearTimeout(ORB.tourRingTimer);
+    let tries = 0;
+    const late = () => {                    // only the page's part is late: ring it when it comes
+      if (ORB.tour !== t || ORB_TOUR[t.i] !== step) return;
+      const main = orbTourMain(step);
+      if (main) main.classList.add("tour-ring");
+      else if (++tries < 12) ORB.tourRingTimer = setTimeout(late, 250);
+    };
+    if (!orbTourRing(step)) ORB.tourRingTimer = setTimeout(late, 250);
+    delete box.dataset.bg; delete box.dataset.ask;
+    box.textContent = "";
+    const text = el("span", "bb-fill-text is-whole");
+    const b = el("b");
+    b.textContent = OT(step.name[0], step.name[1]) + ". ";
+    text.appendChild(b);
+    text.appendChild(document.createTextNode(OT(step.text[0], step.text[1])));
+    box.appendChild(text);
+    const row = el("span", "bb-row");
+    const count = el("span", "bb-count");
+    count.textContent = OT("orb.tour.count", "{n} of {m}").replace("{n}", t.i + 1).replace("{m}", n);
+    row.appendChild(count);
+    const skip = el("button", "btn btn-sm btn-ghost");
+    skip.type = "button"; skip.textContent = OT("orb.tour.skip", "Skip tour");
+    skip.addEventListener("click", () => { orbHideMsg(); orbPush(); });
+    row.appendChild(skip);
+    if (t.i > 0) {
+      const back = el("button", "btn btn-sm btn-ghost");
+      back.type = "button"; back.textContent = OT("orb.tour.back", "Back");
+      back.addEventListener("click", () => { if (ORB.tour === t) { t.i -= 1; orbTourPaint(); } });
+      row.appendChild(back);
+    }
+    const last = t.i === n - 1;
+    const next = el("button", "btn btn-sm btn-primary");
+    next.type = "button"; next.textContent = last ? OT("orb.tour.done", "Done") : OT("orb.tour.next", "Next");
+    next.addEventListener("click", () => {
+      if (ORB.tour !== t) return;
+      if (!last) { t.i += 1; orbTourPaint(); return; }
+      const from = t.from;
+      orbHideMsg(); orbPush();
+      // back where the tour started, with no page line on top of the tour's last words (the
+      // page keeps its line for the next visit)
+      ORB.introQuietUntil = Date.now() + 4000;
+      if (from && from !== curViewName()) navTo(from);
+    });
+    row.appendChild(next);
+    box.appendChild(row);
+    ORB.intro = "";
+    box.hidden = false;
+    clearTimeout(ORB.nudgeTimer);
+    orbPush();
   }
   function orbShowNudge(n) {
     const box = $("#orbMsg");
@@ -20820,7 +21088,7 @@
     const asked = Date.now();
     const autofill = !!orbAutofillBar() || !!(typeof AGENT !== "undefined" && AGENT.busy);
     const q = new URLSearchParams({ typing: orbTyping() ? "1" : "0", autofill: autofill ? "1" : "0" });
-    if (peek || !ORB.cfg.nudges || ORB.intro || ORB.nudge || BG_BUILD) q.set("peek", "1");
+    if (peek || !ORB.cfg.nudges || ORB.intro || ORB.nudge || BG_BUILD || orbWelcomeBusy()) q.set("peek", "1");
     let r = null;
     try { r = await orbApi("/api/orb/nudge?" + q.toString()); } catch { return; }
     if (!r) return;
@@ -21710,8 +21978,21 @@
     orbSendBoot();
   }
   // The first message creates the Orb's view (it loads, then says ready and the Orb turns on).
-  function orbSendBoot() { ORB_SHELL.orbSet({ boot: true, visible: true, anchor: null, kind: "window", state: "idle", labels: orbLabels(),
-                                              theme: document.documentElement.getAttribute("data-theme") || "dark" }); }
+  // (2026-12-18, the owner) Maud comes once the person is in: never on the sign-in screen, never in
+  // the onboarding, never while signed out (or before the account is read). Her window is not even
+  // made until then (orbSendBoot waits; orbPush makes it once the gate lifts), and a sign-out or the
+  // onboarding later hides it again (orbSend).
+  function orbGated() {
+    const up = (id) => { const n = document.getElementById(id); return !!(n && !n.hidden); };
+    if (up("signinScreen") || up("onboard") || up("onboardDone")) return true;
+    return !SJ_ACCT || !SJ_ACCT.email;
+  }
+  function orbSendBoot() {
+    if (orbGated()) { ORB.bootWait = true; return; }
+    ORB.bootWait = false;
+    ORB_SHELL.orbSet({ boot: true, visible: true, anchor: null, kind: "window", state: "idle", labels: orbLabels(),
+                       theme: document.documentElement.getAttribute("data-theme") || "dark" });
+  }
   if (ORB_SHELL && OrbCore) {
     // Everything that can move the ball or change its bubble asks for one repaint.
     const watch = new MutationObserver(() => orbPush());
