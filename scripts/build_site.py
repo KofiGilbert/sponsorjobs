@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 PARTIALS = ROOT / "scripts" / "site_partials"
 NAMES = ("nav", "footer", "faq")
+HOME_FAQS = 6
 
 
 def _marker(name: str) -> re.Pattern[str]:
@@ -41,6 +42,11 @@ def render(name: str, page: str) -> str:
         html = re.sub(rf'(<a )([^>]*href="{re.escape(page)}"[^>]*)(>)',
                       lambda m: m.group(1) + m.group(2) + ' aria-current="page"' + m.group(3)
                       if 'aria-current' not in m.group(2) else m.group(0), html)
+    if name == "faq" and page == "index.html":
+        # Home shows only the first HOME_FAQS questions (the biggest doubts); Pricing shows them all.
+        items = re.findall(r"    <details>.*?</details>\n", html, re.S)
+        for extra in items[HOME_FAQS:]:
+            html = html.replace(extra, "", 1)
     return "\n" + html + "\n"
 
 

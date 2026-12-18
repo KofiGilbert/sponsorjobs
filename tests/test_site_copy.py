@@ -216,7 +216,9 @@ def _home_word_count() -> int:
 def test_home_questions_start_folded():
     html = (SITE / "index.html").read_text(encoding="utf-8")
     block = re.search(r"<!-- partial:faq -->(.*?)<!-- /partial:faq -->", html, re.S).group(1)
-    assert block.count("<details>") >= 8 and "<details open" not in block
+    assert block.count("<details>") == 6 and "<details open" not in block
+    pricing = (SITE / "pricing.html").read_text(encoding="utf-8")
+    assert pricing.count("<details>") == 10
 
 
 def test_home_page_word_budget():
