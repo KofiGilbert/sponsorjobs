@@ -751,7 +751,6 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .foot-maker { display: flex; flex-direction: column; gap: 14px; }
 .footer .built { display: inline-flex; flex-direction: column; font-size: 13px; line-height: 1.4; letter-spacing: .02em; color: var(--foot-muted); }
 .footer .built span:nth-child(2) { padding-left: 1em; }
-.footer .legal-line { margin: 0; font-size: 13px; color: var(--foot-muted); }
 .foot-maud { width: 240px; height: auto; flex: none; margin-bottom: -32px; }
 @media (max-width: 720px) {
   .foot-end { margin-top: 40px; }
@@ -765,3 +764,16 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 @media (max-width: 720px) {
   .footer .brand .wordmark img { width: 72px; height: 72px; border-radius: 16px; }
 }
+
+/* the download card: a tilted slice of the Jobs screen rises from its right edge (12-18). The slice
+   sits in its own clipped layer so the download menu, which opens below the pill, is never cut off. */
+.get-card { position: relative; display: block; min-height: 340px; }
+.get-card > div:first-child, .get-card .actions { position: relative; z-index: 1; max-width: 520px; }
+.get-card .actions { margin-top: 8px; }
+.get-card .dlc { align-items: flex-start; }
+.get-card .dlc-hint { justify-content: flex-start; }
+.get-peek { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.get-peek img { position: absolute; right: -40px; top: 56px; width: 640px; height: auto; border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(30, 60, 140, .25); transform: perspective(1600px) rotateY(-14deg) rotateX(6deg); }
+@media (max-width: 1100px) { .get-peek img { width: 520px; right: -140px; } }
+@media (max-width: 900px) { .get-peek { display: none; } .get-card { min-height: 0; } }
