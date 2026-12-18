@@ -1045,8 +1045,9 @@
   // Home shows only employers whose real logo loads (Kofi, 2026-12-16): a letter tile makes the
   // first screen look unfinished. Same ranked list, filtered, never reordered; Jobs still shows
   // every role. Logos are probed together and the wait is capped, so the strip never hangs; it
-  // settles early once the top 12 are known. If no logo loads at all (offline, the logo lookup
-  // down) the ranked list is kept, so the strip is never emptied by this.
+  // settles early once the top 12 are known. Never a letter tile on Home, not even when no logo
+  // loads at all (offline): then the strip says there is nothing new rather than show initials
+  // (Kofi, 2026-12-17).
   const HOME_LOGO_WAIT = 4000;      // ms
   function withLogos(rows, want = 12) {
     if (!rows.length) return Promise.resolve(rows);
@@ -1057,7 +1058,7 @@
         if (done) return;
         done = true;
         const keep = rows.filter((_, i) => ok[i]);
-        resolve(keep.length ? keep : rows);
+        resolve(keep);                             // no logo, no card: never initials on Home
       };
       const check = () => {
         let n = 0;

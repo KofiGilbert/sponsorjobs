@@ -65,8 +65,10 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import marshal
 import shutil
 import os
+import sys
 import random
 import tempfile
 import threading
@@ -74,6 +76,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+import zlib
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -102,6 +105,14 @@ PART_WORKERS = 2            # list parts downloaded at once
 PART_TRIES = 4              # tries per part within one attempt (finished parts are never refetched)
 PART_PAUSE = 2              # seconds between a part's tries (doubling)
 STATE_FILE = "feed_state.json"
+# The parsed list, kept beside jobs.json.gz so a launch loads it in well under a second instead of
+# re-reading the JSON (8.5 s for 351k rows on the owner's Mac, 2026-12-17, with the GIL held the
+# whole time, so every other request of the first seconds waited too). marshal keeps shared values
+# shared; zlib's checksum refuses a torn or truncated file before marshal sees it. The header names
+# the exact jobs.json.gz it was made from (size + mtime) and this Python, so a new download, an
+# app update or any mismatch simply falls back to the JSON, which then writes a fresh one.
+SNAPSHOT_FILE = "jobs.snapshot"
+_SNAP_MAGIC = b"SJFEEDSNAP1\n"
 REMEMBER_MAX = 3000         # search-API rows kept for get() in slice mode
 _UA = "resume-agent/1.0 (static feed client)"
 
@@ -1050,7 +1061,9 @@ class StaticFeed:
             self._state.pop("etag", None)                 # the single file's ETag no longer describes the cache
             self._clear_failures()
             self._save_state()
-            self._set(data, self.jobs_path.stat().st_mtime)
+            st = self.jobs_path.stat()
+            self._set(data, st.st_mtime)
+            self._snapshot_later(data, st)
         return True
 
     def _download_single(self) -> bool:
@@ -1113,8 +1126,22 @@ class StaticFeed:
         self._preview_only = False                        # the whole list came: not a preview account
         self._clear_failures()
         self._save_state()
-        self._set(data, self.jobs_path.stat().st_mtime)
+        st = self.jobs_path.stat()
+        self._set(data, st.st_mtime)
+        self._snapshot_later(data, st)
         return True
+
+    @property
+    def snapshot_path(self) -> Path:
+        return self.cache_dir / SNAPSHOT_FILE
+
+    def _snapshot_later(self, data: dict, st: os.stat_result) -> None:
+        """Write the snapshot of `data` (made from the file `st` describes) on its own thread, so
+        no request waits on it. The rows are never changed after loading, so sharing is safe."""
+        key = _snapshot_key(st)
+        path = self.snapshot_path
+        threading.Thread(target=write_snapshot, args=(path, key, data),
+                         name="feed-snapshot", daemon=True).start()
 
     def _set(self, data: dict, mtime: float) -> None:
         # A feed built before the job-board rule (quality.is_job_board_link) may still carry
@@ -1151,8 +1178,13 @@ class StaticFeed:
         with self._lock:
             if not self.jobs_path.exists():
                 return
-            mtime = self.jobs_path.stat().st_mtime
+            st = self.jobs_path.stat()
+            mtime = st.st_mtime
             if self._jobs is not None and self._loaded_mtime == mtime:
+                return
+            data = read_snapshot(self.snapshot_path, _snapshot_key(st))
+            if data is not None:                          # the same list, parsed at the last launch
+                self._set(data, mtime)
                 return
             try:
                 data = load_feed_file(self.jobs_path)     # streamed + compacted (feedfile.py)
@@ -1163,6 +1195,7 @@ class StaticFeed:
                 self._discard_cached()
                 return
             self._set(data, mtime)
+            self._snapshot_later(data, st)
 
     def _discard_cached(self) -> None:
         try:
@@ -1171,6 +1204,7 @@ class StaticFeed:
             pass
         except Exception:                                 # noqa: BLE001 - best effort
             traceback.print_exc()
+        _unlink(self.snapshot_path)
         self._state.pop("etag", None)                     # a conditional GET would 304 against garbage
         self._state.pop("parts_version", None)            # ...and the parted path would skip it
         self._state.pop("stable_version", None)
@@ -1419,6 +1453,44 @@ def _unlink(path) -> None:
         os.unlink(path)
     except OSError:
         pass
+
+
+def _snapshot_key(st: os.stat_result) -> bytes:
+    """What a snapshot must match: the jobs.json.gz it was made from (size, mtime in ns) and the
+    Python that wrote it (marshal's format is per version)."""
+    return (f"{st.st_size}:{st.st_mtime_ns}:{sys.version_info[0]}.{sys.version_info[1]}:"
+            f"{marshal.version}").encode("ascii")
+
+
+def write_snapshot(path: Path, key: bytes, data: dict) -> bool:
+    """Save the parsed list as a snapshot (atomic: temp file, then rename). Never raises."""
+    tmp = None
+    try:
+        blob = zlib.compress(marshal.dumps(data), 1)
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(_SNAP_MAGIC + key + b"\n" + blob)
+        os.replace(tmp, path)
+        return True
+    except Exception:                                     # noqa: BLE001 - only a speed-up
+        if tmp:
+            _unlink(tmp)
+        return False
+
+
+def read_snapshot(path: Path, key: bytes) -> dict | None:
+    """The snapshot's list when it was made from exactly this jobs.json.gz, else None."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(len(_SNAP_MAGIC) + len(key) + 1)
+            if head != _SNAP_MAGIC + key + b"\n":
+                return None
+            data = marshal.loads(zlib.decompress(fh.read()))
+    except Exception:                                     # noqa: BLE001 - missing, torn, foreign
+        return None
+    if isinstance(data, dict) and isinstance(data.get("jobs"), list):
+        return data
+    return None
 
 
 def _write_feed_gz(directory: Path, data: dict) -> str:

@@ -108,9 +108,10 @@ def test_shape_copies_only_flagged_rows():
     assert out[1] is rows[0]                                      # unflagged: the row itself
 
 
-def test_logo_cache_is_bounded(monkeypatch):
+def test_logo_cache_is_bounded(monkeypatch, tmp_path):
     import ui.app as appmod
     monkeypatch.setattr(appmod, "_fetch_logo", lambda d: (b"x" * 2000, "image/webp"))
+    monkeypatch.setattr(appmod, "_LOGO_DIR", tmp_path / "logo_cache")
     monkeypatch.setattr(appmod, "_LOGO_CACHE_MAX", 5)
     appmod._LOGO_CACHE.clear()
     client = appmod.app.test_client()
