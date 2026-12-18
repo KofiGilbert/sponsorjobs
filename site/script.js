@@ -236,21 +236,15 @@ function detectOS() {
 const DL_URLS = {
   "win-x64": REPO_URL + "/releases/latest",
   "mac-arm64": REPO_URL + "/releases/latest",
-  "src-zip": REPO_URL + "/archive/refs/heads/main.zip",
-  "src-tgz": REPO_URL + "/archive/refs/heads/main.tar.gz",
-  "src-intel": "https://github.com/KofiGilbert/sponsorjobs#install",
 };
 const DL_MENU = {
   win: { split: false, hint: 'Windows 10 or later, 64-bit. <a href="download.html">Install steps</a>',
-    items: [{ key: "win-x64", label: ".exe installer (64-bit)" }, { key: "src-zip", label: "Source code (.zip)" }] },
-  mac: { split: true,
-    items: [
-      { key: "mac-arm64", label: ".dmg (Apple Silicon)", hint: 'Apple Silicon installer. <a href="download.html">Install steps</a>' },
-      { key: "src-intel", label: "Intel Mac: run from source", hint: 'No Intel installer yet. <a href="https://github.com/KofiGilbert/sponsorjobs#install" rel="noopener">Run it from source</a>.' },
-    ] },
-  linux: { split: false, hint: 'No Linux installer yet. <a href="https://github.com/KofiGilbert/sponsorjobs#install" rel="noopener">Run it from source</a>.',
-    items: [{ key: "src-zip", label: "Source code (.zip)" }, { key: "src-tgz", label: "Source code (.tar.gz)" }] },
+    items: [{ key: "win-x64", label: ".exe installer (64-bit)" }] },
+  mac: { split: false, hint: 'Macs with Apple silicon (M1 or later). <a href="download.html">Install steps</a>',
+    items: [{ key: "mac-arm64", label: ".dmg (Apple Silicon)" }] },
 };
+// (2026-12-18, Kofi) The site offers installers only, never the source code: people pay for the
+// app rather than copy it. The code stays public on GitHub (AGPL), linked from the footer.
 const dlRenders = [];   // one render per control on the page (the hero and the download card)
 
 function setDownloadUrls(urls) {
@@ -294,6 +288,9 @@ function wireOneDownloadControl(root, n) {
       t.tabIndex = on ? 0 : -1;
     });
     pill.classList.toggle("is-split", spec.split);
+    // One file for this system: the pill downloads it straight away, no menu of one.
+    const single = !spec.split && spec.items.length === 1;
+    pill.classList.toggle("is-single", single);
     menu.textContent = "";
     if (spec.split) {
       const picked = spec.items.find((i) => i.key === dlState.picked[os]) || spec.items[0];
@@ -310,6 +307,12 @@ function wireOneDownloadControl(root, n) {
         b.addEventListener("click", () => { dlState.picked[os] = item.key; closeMenu(); render(); pick.focus(); });
         menu.append(b);
       });
+    } else if (single) {
+      label.textContent = "Download";
+      main.textContent = "Download";
+      main.href = DL_URLS[spec.items[0].key];
+      main.setAttribute("aria-label", "Download " + spec.items[0].label);
+      hint.innerHTML = spec.hint || "";
     } else {
       label.textContent = "Download";
       main.removeAttribute("aria-label");
@@ -350,11 +353,10 @@ function wireOneDownloadControl(root, n) {
 }
 
 // Older download buttons (the card at the foot of the home page and download.html) still ship
-// with macOS as the main button. A Windows visitor gets Windows first; a Linux visitor is pointed
-// at running it from source.
+// with macOS as the main button. A Windows visitor gets Windows first.
 function markPrimaryForThisOS() {
   const os = detectOS();
-  if (os !== "win" && os !== "linux") return;
+  if (os !== "win") return;
   ["dl-main", "dl-get", "dl-primary"].forEach((id) => {
     const el = $(id);
     if (!el) return;
@@ -364,9 +366,9 @@ function markPrimaryForThisOS() {
   if (alt) {
     alt.textContent = "";
     const a = document.createElement("a");
-    a.href = os === "win" ? "download.html" : "https://github.com/KofiGilbert/sponsorjobs#install";
-    a.textContent = os === "win" ? "Also on macOS" : "On Linux, run it from source";
-    alt.append("Free and open source. ", a, ".");
+    a.href = "download.html";
+    a.textContent = "Also on macOS";
+    alt.append(a, ".");
   }
   const note = $("dl-get-note");
   if (note && os === "win") note.firstChild.textContent = "Windows 10 or later. ";
@@ -401,10 +403,6 @@ async function releaseInfo() {
   const urls = {};
   if (assets.mac && assets.mac.browser_download_url) urls["mac-arm64"] = assets.mac.browser_download_url;
   if (assets.win && assets.win.browser_download_url) urls["win-x64"] = assets.win.browser_download_url;
-  if (rel.tag_name) {
-    urls["src-zip"] = REPO_URL + "/archive/refs/tags/" + encodeURIComponent(rel.tag_name) + ".zip";
-    urls["src-tgz"] = REPO_URL + "/archive/refs/tags/" + encodeURIComponent(rel.tag_name) + ".tar.gz";
-  }
   setDownloadUrls(urls);
   if (!meta) return;
   const primary = $("dl-primary");
