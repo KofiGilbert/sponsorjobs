@@ -19111,7 +19111,6 @@
      No welcome tour and no key gate (tailor-ux §6, 2026-10-06). The job board needs nothing, so a
      new install opens straight onto it with one dismissible banner offering to add a resume. The
      AI key is asked for only when an AI feature is first used (api() -> __openAiKeyBox). */
-  const BANNER_OFF = "sj_first_banner_off";
   const wizDone = { resume: false };
   function wizMsg(el, text, cls) { el.hidden = false; el.className = "ai-msg " + cls; el.textContent = text; }
   function showWizPanel(name) {
@@ -19251,12 +19250,6 @@
     } catch (err) { wizMsg(msg, err.message || T("profile.answers.failed", "Couldn't save."), "err"); }
     finally { btn.disabled = false; }
   });
-  function hideFirstBanner(forever) {
-    $("#firstBanner").hidden = true;
-    if (forever) try { localStorage.setItem(BANNER_OFF, "1"); } catch { /* private window */ }
-  }
-  $("#firstBannerAdd")?.addEventListener("click", openResumeBox);
-  $("#firstBannerX")?.addEventListener("click", () => hideFirstBanner(true));
   document.querySelectorAll("[data-wiz=close]").forEach(b => b.addEventListener("click", () => {
     // Not now on the details step moves setup on to the last step; everywhere else it closes.
     if (b.closest('[data-panel="details"]')) wizAfterDetails(); else closeResumeBox();
@@ -19463,7 +19456,6 @@
   }
   async function impAfterSave() {
     wizDone.resume = true;
-    hideFirstBanner(true);
     try { await loadProfile(); } catch { /* the page catches up later */ }
     invalidateJobDetail();   // match now reflects what was saved
     if ($("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
@@ -19502,13 +19494,9 @@
     loadDashboard();
     api("/api/profile").then(paintAccount).catch(() => MY_CITY_SET());   // sidebar identity, from turn one
     loadApiKeyStatus();                                       // paints the sidebar chip, asks nothing
-    const prof = await api("/api/profile").catch(() => ({}));
-    let off = false;
-    try { off = !!localStorage.getItem(BANNER_OFF) || !!localStorage.getItem("tailor_onboarded_v1"); } catch { /* */ }
-    if (!prof.has_profile) {
-      // A new install lands on the live jobs: the thing that works with no setup at all.
-      if (!off) { document.querySelector('.nav-item[data-nav="jobs"]')?.click(); $("#firstBanner").hidden = false; }
-    }
+    // (2026-12-17, Kofi: "why will i be adding a resume on the job board !") No "Add your resume"
+    // line on Jobs: the onboarding asks for the resume on its own screen, and a job's Tailor asks
+    // when there is none.
     obMaybeFirstRun();      // the onboarding, once, the first launch after sign-in
   }
   // App Lock gate: if a passcode is set and we're locked, show the lock screen and boot only

@@ -223,9 +223,11 @@ def test_no_page_path_calls_the_old_import_any_more():
     # Add resume (every button opens the box), the onboarding and My profile all use it
     assert "impUpload(file, WIZ_IMP)" in APP and "impUpload(file, OB_IMP)" in _fn("obUpload")
     assert "impUpload(file, PROF_IMP)" in _fn("memReadResume")
-    for sel in ("#firstBannerAdd", "#suAddResume", "#aaAddResume"):
+    for sel in ("#suAddResume", "#aaAddResume"):
         assert sel in APP
-    assert APP.count("openResumeBox()") >= 4
+    assert APP.count("openResumeBox()") >= 3
+    # (2026-12-17) no "Add your resume" line on the Jobs board
+    assert "firstBanner" not in APP
 
 
 def test_only_save_saves_and_messages_say_what_was_saved():
