@@ -1106,7 +1106,8 @@ button { font-family: inherit; cursor: pointer; }
 .tc-head { display: flex; align-items: flex-start; gap: 16px; }
 .tc-head .fr-logo { width: 64px; height: 64px; border-radius: 12px; border: 1px solid var(--border); background: #fff; }
 .tc-head .av-mono { font-size: 20px; }
-.tc-head .av-img { object-fit: contain; padding: 8px; box-sizing: border-box; }
+.tc-head .av-img { object-fit: contain; padding: 8px; box-sizing: border-box; background: #fff; }
+.tc-head .fr-logo.has-logo { background: #fff; }
 .tc-co { font-size: 14px; font-weight: 500; color: var(--ink-2); }
 .tc-title { font-size: 17px; font-weight: 700; color: var(--ink); line-height: 1.3; margin-top: 2px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1202,7 +1203,11 @@ button { font-family: inherit; cursor: pointer; }
 .av-mono { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 15px; letter-spacing: .02em; }
 /* cover (not contain) so the logo fills the tile edge-to-edge -- no white letterbox gaps
    around the edges. The white base only shows for the instant before the image paints. */
-.av-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; opacity: 0; transition: opacity .2s var(--ease); }
+.av-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--logo-bg, #fff); opacity: 0; transition: opacity .2s var(--ease); }
+/* Once a logo has painted, the monogram goes and the tile takes the logo's edge colour (app.js
+   logoSettle), so no pastel or white rim shows at the rounded corners in dark mode. */
+.fr-logo.has-logo { background: var(--logo-bg, #fff); }
+.fr-logo.has-logo .av-mono { visibility: hidden; }
 .fr-main { min-width: 0; flex: 1; }
 .fr-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }
 /* Company name shrinks + ellipsizes on ONE line (flex:1 + min-width:0), so a long name can't
@@ -3338,9 +3343,24 @@ body.cv-dragging * { cursor: grabbing !important; }
 /* The quiet line drawing in each round's empty middle: very low contrast, brightens a little on
    hover. It fills the space between the description and the title, never pushes them. */
 .prep-tile-art { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0;
-  color: var(--ink); opacity: .08; pointer-events: none; transition: opacity var(--dur) var(--ease); }
+  color: var(--ink); pointer-events: none; }
 .prep-tile-art svg { width: min(46%, 280px); height: auto; max-height: 100%; }
-.prep-tile:hover .prep-tile-art { opacity: .16; }
+.prep-tile-art .art-base { opacity: .08; transition: opacity var(--dur) var(--ease); }
+.prep-tile:hover .prep-tile-art .art-base { opacity: .16; }
+/* On hover a line traces the drawing once, in ink (black, white in the dark theme): Kofi 2026-12-18.
+   pathLength="1" on each shape lets one dash cover any outline. */
+.prep-tile-art .art-draw { opacity: 0; transition: opacity .2s var(--ease); }
+.prep-tile-art .art-draw > * { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.prep-tile-art .art-draw > [stroke="none"] { opacity: 0; }
+.prep-tile:not(:disabled):not(.is-disabled):hover .prep-tile-art .art-draw { opacity: .85; }
+.prep-tile:not(:disabled):not(.is-disabled):hover .prep-tile-art .art-draw > * { animation: art-draw .6s var(--ease) forwards; }
+.prep-tile:not(:disabled):not(.is-disabled):hover .prep-tile-art .art-draw > [stroke="none"] { animation: art-dot .2s .45s var(--ease) forwards; }
+@keyframes art-draw { to { stroke-dashoffset: 0; } }
+@keyframes art-dot { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .prep-tile-art .art-draw > * { stroke-dashoffset: 0; }
+  .prep-tile:not(:disabled):not(.is-disabled):hover .prep-tile-art .art-draw > * { animation: none; opacity: 1; }
+}
 .prep-tile:disabled, .prep-tile.is-disabled { opacity: .45; cursor: not-allowed; box-shadow: none; transform: none; }
 .prep-tile-top { display: flex; align-items: center; justify-content: space-between;
   padding-bottom: 14px; border-bottom: 1px solid var(--border); }
