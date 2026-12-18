@@ -346,6 +346,7 @@
     if (window.SJWorkspace && SJWorkspace.viewShown) SJWorkspace.viewShown(name);
     if (typeof bgPaint === "function") bgPaint();      // Maud's build bubble steps aside on the resume page
     if (typeof orbPush === "function") orbPush();      // her questions' bubble too ("Add to your resume")
+    if (typeof orbTourFollow === "function") orbTourFollow(name);   // the tour, if it runs, follows the page
     if (typeof orbPageIntro === "function") orbPageIntro(name);   // a page's first visit: Maud says what it is for
     if (name === "dashboard" && typeof orbDaily === "function") orbDaily();   // her daily message, on Home
   }
@@ -6411,9 +6412,8 @@
     if (fb && m) helpFbWire(m, { id: String(r.rate_id), q: String(question || ""), a: String(r.text || ""),
                                  sources: Array.isArray(r.sources) ? r.sources : [] });
     if (Array.isArray(r.orb_items) && (r.orb_items.length || r.more)) orbItems(r.orb_items, r.more);
-    // the Orb's own answers: the other suggested questions come back under it
-    const orbQ = r.intent && /^orb_/.test(r.intent.intent || "") ? r.intent.intent.slice(4) : "";
-    if (orbQ && ORB.on) orbSuggest(true, orbQ);
+    // (2026-12-18, Kofi: "once a user selects a question ... it should end with the answer") the chat
+    // ends with the answer and its own buttons; the other suggested questions do not come back under it
     if (r.connect) agentConnectCard(r.connect);
     if (r.support) supportSet(r.support);             // a case already open: back to it
     if (r.handoff) supportConnectBtn(m, r.handoff.reason);   // "Connect me to an agent"
@@ -8222,6 +8222,22 @@
   // Opens by itself ONCE: right after sign-in on a first launch, while it was never shown.
   // first: called right after the first sign-in. When the onboarding does not open then (it was
   // seen on this computer before), Maud's welcome still comes (orbWelcomeQueue).
+  // (2026-12-18, Kofi as a new tester: "the homepage flashed for a few secs before it came back to
+  // the onboarding screen") The onboarding's blank screen (#obWait: its two halves and its brand,
+  // nothing to read), over the app from the end of a first sign-in (signedIn) until obMaybeFirstRun
+  // decides, so a first sign-in never shows Home first; never longer than 20 s.
+  function obCover(on) {
+    const w = $("#obWait");
+    if (!w) return;
+    clearTimeout(OB.coverTimer);
+    if (on && !w.querySelector(".ob2-brand")) {
+      const brand = $("#onboard .ob2-brand");
+      if (brand) w.querySelector(".ob2-l").appendChild(brand.cloneNode(true));
+    }
+    w.hidden = !on;
+    if (on) OB.coverTimer = setTimeout(() => obCover(false), 20000);
+    if (typeof orbPush === "function") orbPush();
+  }
   async function obMaybeFirstRun(first) {
     let opened = false;
     try {
@@ -8235,6 +8251,7 @@
         }
       }
     } catch { /* never blocks the app */ }
+    obCover(false);                       // the onboarding is up (or not coming): the cover goes
     if (!opened && first === true && typeof orbWelcomeQueue === "function") orbWelcomeQueue();
     return opened;
   }
@@ -8256,7 +8273,14 @@
       const on = b.dataset.obVisa === OB.visa;
       b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on));
     });
+    const citW = $("#obCitWrap"), citWas = citW.hidden;
     $("#obCitWrap").hidden = !OB.visa || OB.visa === "gc";
+    // (2026-12-18, Kofi: "it is easy to miss the question about citizenship") when it appears it
+    // scrolls into view and takes the focus, so the next thing to answer is where the eye is
+    if (citWas && !citW.hidden && OB.step === "visa") {
+      try { citW.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } catch { /* old engines */ }
+      $("#obCit").focus({ preventScroll: true });
+    }
     obPaintTags("titles"); obPaintTags("cities");
     document.querySelectorAll("#onboard [data-ob-q]").forEach(g => g.querySelectorAll("button").forEach(b => {
       const on = OB.quick[g.dataset.obQ] === b.dataset.v;
@@ -15188,6 +15212,7 @@
   async function signedIn() {
     const buy = pendingBuy;
     const first = !!signinEl?.classList.contains("is-first");
+    if (first) obCover(true);        // (2026-12-18) no Home before the onboarding decides (obCover)
     if (signinEl) { signinEl.hidden = true; signinEl.classList.remove("is-first"); }
     stopGooglePoll(); clearInterval(siTimer);
     rememberBuy(null);
@@ -20139,7 +20164,14 @@
     document.querySelectorAll("[data-daily]").forEach((b) => b.classList.toggle("is-on", (b.dataset.daily === "on") === (cfg.daily !== false)));
     $("#setOrbDesc").textContent = cfg.off_reason === "remote"
       ? OT("orb.setPaused", "Paused by SponsorJobs for now.")
-      : OT("orb.setDesc", "The blue helper in the corner. It guides Autofill and tells you what is waiting.");
+      : OT("orb.setDesc", "Your helper in the corner. Answers your questions, gets you help from our team, guides Autofill and tells you what is waiting.");
+    // (2026-12-18, Kofi: Maud is not only Autofill) what Off means, under the line, only while Off is
+    // picked: Help still brings Maud up for one visit (miniHelp), Autofill's own bar comes back
+    const offLine = $("#setOrbOff");
+    if (offLine) {
+      offLine.hidden = !!cfg.setting || cfg.off_reason === "remote";
+      offLine.textContent = OT("orb.setOff", "With Maud off: no helper in the corner, no tips, and Autofill runs without Maud's guide. Help still opens Maud's chat when you need it.");
+    }
   }
   document.querySelectorAll("[data-orb-opt]").forEach((b) => b.addEventListener("click", () =>
     orbSettings({ enabled: b.dataset.orbOpt === "on", from: "settings" })));
@@ -20397,8 +20429,9 @@
      is one short line per sidebar tab, six steps, with "n of 6", Back, Next and Skip tour. Each step
      opens its page and puts a ring on the tab and on the page's main thing. Maud never moves for it
      and is never drawn here: the ring goes to the app, the words stay in Maud's bubble. While the
-     welcome waits or the tour runs, no page line, daily message or nudge takes the bubble; the tour
-     does not count as a page's first visit, so each page still gets its own line later. */
+     welcome waits or the tour runs, no page line, daily message or nudge takes the bubble. (2026-12-18,
+     the owner) The tour, finished or skipped, counts as each of its pages' first visit: their own
+     lines do not come again (orbTourClear). Maud's chat stays shut while it runs (miniOpen). */
   const ORB_WELCOME_KEY = "sj_orb_welcome";
   const ORB_TOUR = [
     { nav: "dashboard", name: ["orb.tour.homeN", "Home"], hl: [".home-promptbox"],
@@ -20473,6 +20506,23 @@
     clearTimeout(ORB.tourRingTimer);
     orbPointClear();
     ORB.tour = null;
+    // (2026-12-18, Kofi: "even though we are done with the tour, it is still teaching me how to use
+    // the app") the tour, finished or skipped (Done, Skip tour, Esc), has taught its six pages: their
+    // first-visit lines are not said again. "How it works" stays a question in Maud's chat.
+    for (const step of ORB_TOUR) {
+      try { if (ORB_INTRO[step.nav]) localStorage.setItem(orbIntroKey(step.nav), "1"); } catch { /* not remembered */ }
+    }
+  }
+  // (2026-12-18, Kofi saw step 5's words and ring on the Interview page) a page opened while the tour
+  // runs (a click on a sidebar tab) takes the tour to that page's own step, so the words, the count
+  // and the ring always belong to the page on screen; a page outside the tour ends it.
+  function orbTourFollow(name) {
+    const t = ORB.tour;
+    if (!t || ORB_TOUR[t.i].nav === name) return;
+    const i = ORB_TOUR.findIndex((x) => x.nav === name);
+    if (i < 0) { orbHideMsg(); orbPush(); return; }
+    t.i = i;
+    orbTourPaint();
   }
   // the pointer on the step's sidebar tab, the ring on it and on the first of its page's main
   // things that is on screen
@@ -20511,7 +20561,7 @@
     box.textContent = "";
     const text = el("span", "bb-fill-text is-whole");
     const b = el("b");
-    b.textContent = OT(step.name[0], step.name[1]) + ". ";
+    b.textContent = OT(step.name[0], step.name[1]) + ": ";   // "Home: Paste a job ..." (Kofi, 2026-12-18)
     text.appendChild(b);
     text.appendChild(document.createTextNode(OT(step.text[0], step.text[1])));
     box.appendChild(text);
@@ -21363,6 +21413,9 @@
   // Only the person's own click (on the Orb or his bubble) or keys come here.
   function miniOpen(how, at) {
     if (!ORB.on) return;
+    // (2026-12-18, Kofi: "i should not be able to open a full chat until the tour is over") a click on
+    // Maud, Cmd+J or any other way in waits until the tour is finished or skipped
+    if (ORB.tour) return;
     // Maud's chat needs a plan or a running trial (2026-12-08). A build or an answer the person
     // started goes on in the resume page's own chat panel; their click on Maud shows the prompt.
     // (2026-12-17) Help is free for everyone: help mode opens with no plan, its questions go to the
@@ -22027,7 +22080,7 @@
   // onboarding later hides it again (orbSend).
   function orbGated() {
     const up = (id) => { const n = document.getElementById(id); return !!(n && !n.hidden); };
-    if (up("signinScreen") || up("onboard") || up("onboardDone")) return true;
+    if (up("signinScreen") || up("obWait") || up("onboard") || up("onboardDone")) return true;
     return !SJ_ACCT || !SJ_ACCT.email;
   }
   function orbSendBoot() {

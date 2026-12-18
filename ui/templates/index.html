@@ -1727,6 +1727,10 @@
     </div>
   </div>
 
+  <!-- (2026-12-18) The onboarding's blank screen: its two halves and its brand (copied in by obCover),
+       over the app from the end of a first sign-in until the onboarding opens, so Home never shows
+       first. Nothing to read or press. -->
+  <div class="ob2 ob2-wait" id="obWait" aria-hidden="true" hidden><div class="ob2-l"></div><div class="ob2-r"></div></div>
   <!-- The first-run onboarding (2026-12-17, the owner approved the mockups): a full-screen
        takeover right after sign-in on a first launch, in place of the automatic Apply setup. Left,
        one question at a time with Skip and a progress bar; right, a live preview of what the
@@ -1753,7 +1757,7 @@
           <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="gc"><span><span data-i18n="ob.visa.gc">Green card or US citizen</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
           <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="other"><span><span data-i18n="ob.visa.other">Something else</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
           </div>
-          <label class="ob-field" id="obCitWrap" hidden><span data-i18n="ans.citizenship">Country of citizenship</span><select class="fld" id="obCit"></select></label>
+          <label class="ob-field ob-cit" id="obCitWrap" hidden><span data-i18n="ans.citizenship">Country of citizenship</span><select class="fld" id="obCit"></select></label>
         </section>
         <section class="ob-step" data-ob-step="wants" hidden>
           <h1 class="ob2-h" id="obH2" data-i18n="ob.wants.h">What jobs do you want?</h1>
@@ -1953,7 +1957,8 @@
           <div class="set-row" id="setOrbRow" hidden>
             <div class="set-row-t">
               <div class="set-row-n" data-i18n="orb.setName">Maud</div>
-              <div class="set-row-d" id="setOrbDesc">The blue helper in the corner. It guides Autofill and tells you what is waiting.</div>
+              <div class="set-row-d" id="setOrbDesc">Your helper in the corner. Answers your questions, gets you help from our team, guides Autofill and tells you what is waiting.</div>
+              <div class="set-row-d" id="setOrbOff" hidden>With Maud off: no helper in the corner, no tips, and Autofill runs without Maud's guide. Help still opens Maud's chat when you need it.</div>
             </div>
             <div class="seg">
               <button class="seg-b" data-orb-opt="on" type="button" data-i18n="orb.on">On</button>
