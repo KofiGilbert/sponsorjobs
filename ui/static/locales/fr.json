@@ -2921,8 +2921,6 @@
   "orb.tour.ptr.recorded": "Enregistré : répondez face caméra, avec une note",
   "orb.tour.ptr.live": "En direct : parlez avec un recruteur",
   "tracker.sample": "Exemple",
-  "tracker.sampleNote": "Appel avec le recruteur mardi. Demander le calendrier du visa.",
-  "tracker.sampleRole": "Recruteur",
   "tracker.emptyH": "Votre recherche d'emploi, au même endroit",
   "tracker.emptyS": "Les offres que vous enregistrez ou adaptez arrivent ici.",
   "tracker.emptyFind": "Trouver des offres",

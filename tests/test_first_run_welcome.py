@@ -117,7 +117,11 @@ def test_the_tour_never_moves_or_draws_maud():
     assert "orbPoint(" in _fn("orbTourRing")
     # the demos move the Autofill pointer only, never Maud, and say "stop" on every way out
     demo = JS[JS.index("  const TOUR_STOP"):JS.index("  function orbShowNudge(n) {")]
-    assert "window.TailorPointer" in demo and "data-sj-pointer" in demo
+    assert "window.TailorPointer" in demo and "glide: ms" in demo
+    # one continuous glide per move (the overlay's transform transition), no stepped hops
+    assert "orbDemoGlide" not in JS and "glide: orbGlideMs(n, wide)" in _fn("orbPointGo")
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert "if (Date.now() < glideUntil) return;" in ov and "show(m, opts.glide)" in ov
     stop = _fn("orbDemoStop")
     assert "u.pop()" in stop or "undo.pop()" in stop or ".reverse()" in stop
 
@@ -199,7 +203,7 @@ def test_maud_points_with_the_autofill_pointer():
     assert 'classList.add("tour-ring")' in point and "orbPointGo(" in point
     go = _fn("orbPointGo")
     # beside a tab, chip or button (never over its name); on a wide card
-    assert "window.TailorPointer" in go and "{ on: wide, stay: true, now: true }" in go
+    assert "window.TailorPointer" in go and "{ on: wide, stay: true, now: true, glide: orbGlideMs(n, wide) }" in go
     clear = _fn("orbPointClear")
     assert "TailorPointer.hide()" in clear
     assert "orbPointClear();" in _fn("orbHideMsg")

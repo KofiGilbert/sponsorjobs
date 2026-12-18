@@ -26,6 +26,11 @@
   const queue = [];
   let lastAt = 0;
   let shown = null;                    // { x, y, label } now on screen
+  // (2026-12-18, the owner: the tour's pointer "staggers instead of moving smoothly") a caller may
+  // ask for one long glide (opts.glide, in ms): one transform transition with an ease-in-out
+  // curve, and nothing snaps it (follow waits) until it lands. Autofill's own quick moves are as
+  // before.
+  let glideUntil = 0, glideEnd = null;
 
   const reduced = () => {
     try { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; }
@@ -214,6 +219,7 @@
   let cur = null;                      // { el, label }
   function follow() {
     if (!cur || !shown || !wrap) return;
+    if (Date.now() < glideUntil) return;               // mid-glide: it lands where it was sent
     if (!cur.el || !cur.el.isConnected) { hide(); return; }
     const ra = cur.on || cur.modal ? { rect: cur.el.getBoundingClientRect() } : readingArea(cur.el);
     const r = ra.rect;
@@ -303,9 +309,14 @@
     }
     return best || { ml: ml0, mt: mt0 };
   }
-  function show(m) {
+  function show(m, glide) {
     if (!ensure()) return;
     wrap.classList.toggle("still", reduced());
+    clearTimeout(glideEnd);
+    const ms = glide && shown && !reduced() ? Math.max(120, Math.min(1500, Math.round(glide))) : 0;
+    wrap.style.transition = ms ? `transform ${ms}ms cubic-bezier(.45,.05,.3,1), opacity 160ms ease` : "";
+    glideUntil = ms ? Date.now() + ms : 0;
+    if (ms) glideEnd = setTimeout(() => { if (wrap) wrap.style.transition = ""; glideUntil = 0; follow(); }, ms + 30);
     tag.textContent = String(m.label || "").slice(0, 100);
     tag.style.display = m.bare || !tag.textContent ? "none" : "";
     tag.style.visibility = "";
@@ -331,7 +342,7 @@
     if (!visible(rect)) return false;
     const m = Object.assign(spot(rect, !!(opts && opts.on)), { label });
     stay = !!(opts && opts.stay);
-    if (opts && opts.now) { queue.length = 0; clearTimeout(timer); timer = null; show(m); return true; }
+    if (opts && opts.now) { queue.length = 0; clearTimeout(timer); timer = null; show(m, opts.glide); return true; }
     queue.push(m);
     while (queue.length > MAX_QUEUE) queue.shift();
     if (!timer) {
@@ -368,6 +379,7 @@
   }
   function hide() {
     stay = false;
+    clearTimeout(glideEnd); glideUntil = 0;
     cur = null;
     clearTimeout(idle); clearTimeout(timer); timer = null;
     queue.length = 0;

@@ -9779,7 +9779,7 @@
   // logo and company on the left and one date on the right. A card carries information, never a
   // button or a link: the whole card opens the side panel, where the actions are.
   function trkCardHtml(c) {
-    const co = coName(c), st = c.sample ? trkSampleLoz() : trkState(c), tag = c.sample ? "" : trkChip(c), date = trkCardDate(c);
+    const co = coName(c), st = c.sample ? trkSampleLoz() : trkState(c), tag = trkChip(c), date = trkCardDate(c);
     const label = [c.title || co, co, st ? st.text : "", date ? date.title : ""].filter(Boolean).join(", ");
     return `<div class="trk-card${c.sample ? " is-sample" : ""}" draggable="${c.sample ? "false" : "true"}" data-sid="${esc(c.source_id)}" role="button" tabindex="0" aria-label="${esc(label)}">
       <div class="trk-card-t" title="${esc(c.title || co)}">${esc(c.title || co)}</div>
@@ -9792,11 +9792,11 @@
   }
   // The company's logo (the Jobs page's own avatar), small, with its initials underneath.
   function trkAvatar(c) {
-    // a sample's company is made up: a plain tile, no logo looked up
-    if (c.sample) return `<span class="trk-av"><div class="fr-logo"><span class="av-mono trk-av-sample"></span></div></span>`;
     return `<span class="trk-av">${companyAvatar(c)}</span>`;
   }
-  // (2026-12-18) The tour's sample cards say so on the card and in their panel
+  // (2026-12-18) The tour's sample cards are real jobs from the Jobs list on the real card; the one
+  // difference is this lozenge, in the slot where a tracked card shows its state, on the card and
+  // in the panel
   function trkSampleLoz() { return { key: "sample", tone: "neutral", text: trkT("tracker.sample", "Sample") }; }
 
   // The board fills the rest of the window and each column scrolls on its own (CSS: the view is a
@@ -9883,35 +9883,13 @@
       setTimeout(() => $("#homePrompt")?.focus(), 60);
     });
   }
-  // A sample card's panel (the tour): the real panel's look, nothing in it that saves.
+  // A sample card's panel (the tour): the real panel for that job, as a job just added to the
+  // Tracker has it (no notes, no contacts, one timeline row), and nothing in it can save.
   function trkSampleOpen(sid) {
     const c = (TRK_SAMPLES || []).find((x) => x.source_id === sid);
-    const panel = $("#trkPanel"), scrim = $("#trkScrim");
-    if (!c || !panel) return;
-    TRK_PANEL_SEQ++;
-    TRK_OPEN = sid;
-    const sec = (k, f, body) => `<section class="trk-p-sec"><div class="trk-p-h">${esc(trkT(k, f))}</div>${body}</section>`;
-    const day = trkDay(c.stage_at);
-    panel.innerHTML = `
-      <header class="trk-p-head">
-        <span class="trk-p-logo">${trkAvatar(c)}</span>
-        <div class="trk-p-head-main">
-          <div class="trk-p-co">${esc(c.company)}</div>
-          <h2 class="trk-p-title">${esc(c.title)}</h2>
-        </div>
-        <button class="trk-p-x" id="trkPanelClose" type="button" aria-label="${esc(trkT("tracker.close", "Close"))}" title="${esc(trkT("tracker.close", "Close"))}">${trkIcon("close", 16)}</button>
-      </header>
-      <div class="trk-p-loz"><span class="trk-p-col">${esc(trkColName(trkColOf(c.stage)))}</span>${trkLozHtml(trkSampleLoz())}</div>
-      ${sec("tracker.notes", "Notes", `<p class="trk-p-none">${esc(trkT("tracker.sampleNote", "Recruiter call on Tuesday. Ask about the visa timeline."))}</p>`)}
-      ${sec("tracker.contacts", "Contacts", `<div class="trk-contact"><div class="trk-contact-who"><b>Sam Lee</b> <span class="prof-dim">${esc(trkT("tracker.sampleRole", "Recruiter"))}</span></div></div>`)}
-      ${sec("tracker.timeline", "Timeline", `<div class="trk-tl">
-        <div class="trk-tl-row"><span class="trk-tl-dot" aria-hidden="true"></span><span class="trk-tl-what">${esc(trkColName("interviewing"))}</span><span class="trk-tl-when">${esc(day)}</span></div>
-        <div class="trk-tl-row"><span class="trk-tl-dot" aria-hidden="true"></span><span class="trk-tl-what">${esc(trkColName("applied"))}</span><span class="trk-tl-when">${esc(day)}</span></div>
-        <div class="trk-tl-row"><span class="trk-tl-dot" aria-hidden="true"></span><span class="trk-tl-what">${esc(trkColName("todo"))}</span><span class="trk-tl-when">${esc(day)}</span></div>
-      </div>`)}`;
-    SJSlide.slide(panel, scrim, true);
-    panel.scrollTop = 0;
-    $("#trkPanelClose").addEventListener("click", closeTrackerPanel);
+    if (!c) return;
+    openTrackerPanel(sid, Object.assign({}, c, { contacts: [], records: [], history: [], notes: "",
+      activity: [{ to_stage: c.stage, at: c.stage_at }] }));
   }
   // Closed in the last 14 days (the day it entered Closed, on this computer's calendar).
   function trkClosedRecently(c) {
@@ -10236,11 +10214,13 @@
     if (!(await openJobWorkspace(sid))) toast(trkT("tracker.loadFail", "Couldn't open that job."));
   }
 
-  async function openTrackerPanel(sid) {
+  async function openTrackerPanel(sid, sample) {
     const seq = ++TRK_PANEL_SEQ;
-    let j;
-    try { j = await api("/api/tracker/job?source_id=" + encodeURIComponent(sid)); }
-    catch { toast(trkT("tracker.loadFail", "Couldn't open that job.")); return; }
+    let j = sample;
+    if (!j) {
+      try { j = await api("/api/tracker/job?source_id=" + encodeURIComponent(sid)); }
+      catch { toast(trkT("tracker.loadFail", "Couldn't open that job.")); return; }
+    }
     if (seq !== TRK_PANEL_SEQ) return;     // closed, or another job opened, while this one loaded
     const panel = $("#trkPanel"), scrim = $("#trkScrim");
     if (!panel) return;
@@ -10269,7 +10249,7 @@
       return `<div class="trk-tl-row"><span class="trk-tl-dot" aria-hidden="true"></span>
         <span class="trk-tl-what">${esc(what)}${note}</span><span class="trk-tl-when">${esc(trkDay(a.at))}</span></div>`;
     }).join("");
-    const loz = trkLozHtml(trkState(j)) + trkChips(j);
+    const loz = trkLozHtml(j.sample ? trkSampleLoz() : trkState(j)) + trkChips(j);
     const col = trkColName(trkColOf(j.stage));
     panel.innerHTML = `
       <header class="trk-p-head">
@@ -10308,6 +10288,10 @@
     SJSlide.slide(panel, scrim, true);
     panel.scrollTop = 0;
     $("#trkPanelClose").addEventListener("click", closeTrackerPanel);
+    if (j.sample) {                        // the tour's sample: looks the same, only Close works
+      panel.querySelectorAll(":scope > *:not(.trk-p-head), .trk-p-head > *:not(#trkPanelClose)").forEach((n) => { n.inert = true; });
+      return;
+    }
     panel.querySelectorAll("[data-trk-act]").forEach(b => b.addEventListener("click", (e) => {
       const act = b.dataset.trkAct;
       if (act === "apply") trkApply(sid, e.currentTarget);
@@ -20699,7 +20683,7 @@
       // a tab, a chip or a button: the pointer sits just right of it, never over its words; a wide
       // card: the tip on it, the words beside the tip
       const wide = n.getBoundingClientRect().width > 300;
-      try { P.at(n, OT(k, f), { on: wide, stay: true, now: true }); } catch { /* the words still say it */ }
+      try { P.at(n, OT(k, f), { on: wide, stay: true, now: true, glide: orbGlideMs(n, wide) }); } catch { /* the words still say it */ }
       if (i + 1 < said.length) ORB.ptrTimer = setTimeout(() => go(i + 1), 3200);
     };
     go(0);
@@ -20949,14 +20933,13 @@
     delete document.documentElement.dataset.tourDemo;
     run.live = false;
     run.timers.forEach(clearTimeout);
-    run.proxy?.remove();
     if (run.ringed) run.ringed.classList.remove("tour-ring");
     while (run.undo.length) { try { run.undo.pop()(); } catch { /* the rest still goes back */ } }
   }
   function orbDemoStart(step, t) {
     orbDemoStop();
     if (!step.demo) return;
-    const run = { live: true, timers: [], undo: [], ringed: null, proxy: null };
+    const run = { live: true, timers: [], undo: [], ringed: null };
     ORB.tourDemo = run;
     // every scroll position on the page goes back too (put back last, after the rest)
     const scrolled = [document.scrollingElement, ...document.querySelectorAll(`.main, #view-${step.nav}, #view-${step.nav} *`)]
@@ -21009,6 +20992,7 @@
       // (scrollIntoView would move the whole page too)
       scrollTo: async (n) => {
         if (!shown(n)) return;
+        d.unring();                             // no ring scrolls away with the page
         let p = n.parentElement;
         while (p && p !== document.body && !(p.scrollHeight > p.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
         if (!p || p === document.body) return;
@@ -21018,18 +21002,20 @@
         try { p.scrollTo({ top, behavior: d.still ? "auto" : "smooth" }); } catch { p.scrollTop = top; }
         await d.wait(d.still ? 150 : 650);
       },
+      unring: () => { if (run.ringed) run.ringed.classList.remove("tour-ring"); run.ringed = null; },
       go: async (n, k, f, on, ring) => {
         if (!alive()) throw TOUR_STOP;
         if (!shown(n)) return false;
         const vr = n.getBoundingClientRect();
         if (vr.top < 0 || vr.bottom > (window.innerHeight || 800)) await d.scrollTo(n);
-        await orbDemoGlide(run, d, n, !!on);
         if (!alive()) throw TOUR_STOP;
+        const ms = orbGlideMs(n, !!on);
         const rg = shown(ring) ? ring : n;      // the ring can go round the whole card the pointer is in
-        if (run.ringed && run.ringed !== rg) run.ringed.classList.remove("tour-ring");
+        d.unring();                             // the ring leaves with the pointer, never left behind
+        try { window.TailorPointer?.at(n, f ? OT(k, f) : "", { on: !!on, stay: true, now: true, glide: ms }); } catch { /* the words still say it */ }
+        if (ms) await d.wait(ms);               // it lands, then the ring
         rg.classList.add("tour-ring");
         run.ringed = rg;
-        try { window.TailorPointer?.at(n, f ? OT(k, f) : "", { on: !!on, stay: true, now: true }); } catch { /* the words still say it */ }
         return true;
       },
     };
@@ -21040,36 +21026,18 @@
       if (e !== TOUR_STOP) { console.warn("tour demo", step.nav, e); mark("done"); }
     });
   }
-  // The overlay's own move is a quick 0.2 s hop (it is Autofill's pointer, tuned for filling). For
-  // the tour the pointer travels: a few hops along the way, each one the same pointer, unlabelled,
-  // on a 1 px stand-in the overlay follows (so its scroll-follow never pulls it back mid-way).
-  async function orbDemoGlide(run, d, n, on) {
-    const P = window.TailorPointer;
-    const from = P && P.state && P.state();
-    if (!P || !from || d.still) return;
+  // (2026-12-18, the owner: the pointer "staggers") One continuous glide to the next target: the
+  // overlay's own transform transition, ease in and out, longer for a longer way (0.5 to 0.9 s).
+  // None when the pointer is not out yet, or under reduced motion (a jump).
+  function orbGlideMs(n, on) {
+    const P = window.TailorPointer, from = P && P.state && P.state();
+    if (!from || !n || tourStill()) return 0;
     const r = n.getBoundingClientRect();
-    const vw = window.innerWidth || 1200;
-    const to = on || vw - r.right - 10 < 44
-      ? { x: r.left + Math.min(18, r.width / 4), y: r.top + r.height / 2 - 4 }
-      : { x: r.right + 10, y: r.top + r.height / 2 - 6 };
+    const to = on ? { x: r.left + Math.min(18, r.width / 4), y: r.top + r.height / 2 } : { x: r.right + 10, y: r.top + r.height / 2 };
     const dist = Math.hypot(to.x - from.x, to.y - from.y);
-    const hops = Math.max(1, Math.min(6, Math.round(dist / 140)));
-    if (hops < 2) return;
-    if (!run.proxy) {
-      run.proxy = document.createElement("div");
-      run.proxy.setAttribute("data-sj-pointer", "");      // the overlay's own: never "covered", never pressable
-      run.proxy.setAttribute("aria-hidden", "true");
-      run.proxy.style.cssText = "position:fixed;width:1px;height:1px;pointer-events:none;opacity:0;";
-      document.body.appendChild(run.proxy);
-    }
-    for (let i = 1; i < hops; i++) {
-      const k = i / hops, e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;   // ease in and out
-      run.proxy.style.left = Math.round(from.x + (to.x - from.x) * e) + "px";
-      run.proxy.style.top = Math.round(from.y + (to.y - from.y) * e + 3.5) + "px";
-      try { P.at(run.proxy, "", { on: true, stay: true, now: true }); } catch { return; }
-      await d.wait(170);
-    }
+    return dist < 8 ? 0 : Math.round(Math.max(500, Math.min(900, 420 + dist * 0.45)));
   }
+
 
   // Home: the box where a job goes, a faint example line in it (the placeholder only: nothing is
   // typed), then Start tailoring.
@@ -21152,6 +21120,7 @@
       await d.go(rec, "orb.tour.ptr.record", "Its sponsor record, from government data", true);
       await d.wait(2200);
     }
+    d.unring();                              // the ring stays with what is on screen
     if (det && det.scrollTop > 4) {        // back to the top of the job, where its buttons are
       try { det.scrollTo({ top: 0, behavior: d.still ? "auto" : "smooth" }); } catch { det.scrollTop = 0; }
       await d.wait(d.still ? 150 : 650);
@@ -21159,13 +21128,12 @@
     const tailor = await d.find(() => $("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open], #feedDetail [data-fd-signup]"), 2000);
     if (tailor) await d.go(tailor, "orb.ptr.tailor", "Tailor & apply");
   }
-  // Tracker: three SAMPLE cards (shown only here, never saved, gone when the step ends), one moving
-  // from To apply to Applied, then one opened in the side panel and closed again.
-  const TRK_SAMPLE = [
-    { source_id: "sample:1", title: "Data Analyst", company: "Acme Analytics", stage: "saved" },
-    { source_id: "sample:2", title: "Software Engineer", company: "Northwind Labs", stage: "approved" },
-    { source_id: "sample:3", title: "Product Manager", company: "Globex", stage: "interviewing" },
-  ];
+  // Tracker: on an empty board, three SAMPLE cards (shown only here, never saved, gone when the step
+  // ends), one moving from To apply to Applied, then one opened in the side panel and closed again.
+  // (2026-12-18, the owner: "it must match the exact cards we have in the real app") they are the
+  // first three real jobs of the person's Jobs list on the real card: their title, company, logo,
+  // visa chip and a date. With no jobs loaded there are no samples: the pointer shows Find jobs.
+  const TRK_SAMPLE_STAGES = ["saved", "approved", "interviewing"];
   async function tourTracker(d) {
     const sel = (sid) => $(`#trkBoard .trk-card[data-sid="${sid}"]`);
     // (2026-12-18, the owner) the person's own cards are never moved or changed: with jobs on the
@@ -21185,7 +21153,15 @@
       await d.go(sel(card.dataset.sid) || $("#trkBoard .trk-card"), "orb.ptr.drag", "Drag a card along", true);
       return;
     }
-    TRK_SAMPLES = TRK_SAMPLE.map((x) => Object.assign({ sample: true, stage_at: new Date().toISOString().slice(0, 10) }, x));
+    const real = (LAST_JOBS || []).filter((j) => j && j.source_id && j.title && coName(j)).slice(0, 3);
+    if (real.length < 3) {
+      const find = await d.find(() => $("#trkEmptyFind"), 3000);
+      if (find) await d.go(find, "tracker.emptyFind", "Find jobs");
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    TRK_SAMPLES = real.map((j, i) => Object.assign({}, j, { source_id: "sample:" + (i + 1), sample: true,
+      stage: TRK_SAMPLE_STAGES[i], stage_at: today }));
     d.undo(() => {
       TRK_SAMPLES = null;
       if (String(TRK_OPEN || "").startsWith("sample:")) closeTrackerPanel();
@@ -21243,6 +21219,7 @@
     await d.go(x, "orb.tour.ptr.close", "Close");
     await d.wait(800);
     d.press(x);
+    d.unring();                              // no ring rides out on the closing panel
     closeTrackerPanel();
     ORB.bubbleShift = 0; orbPush();
     await d.wait(700);
