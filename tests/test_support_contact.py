@@ -34,7 +34,11 @@ def test_site_links_no_personal_address(page: Path):
 
 
 def test_footer_and_legal_pages_name_support():
-    assert f'href="mailto:{SUPPORT}"' in (ROOT / "scripts" / "site_partials" / "footer.html").read_text("utf-8")
+    # (2026-12-18) the footer's Support opens the help page's contact section, which shows the
+    # address; a bare mailto opened the visitor's mail app instead of a page
+    assert 'href="help.html#more">Support<' in (ROOT / "scripts" / "site_partials" / "footer.html").read_text("utf-8")
+    help_html = (SITE / "help.html").read_text("utf-8")
+    assert 'id="more"' in help_html and f'href="mailto:{SUPPORT}"' in help_html
     for name in ("privacy.html", "terms.html"):
         html = (SITE / name).read_text("utf-8")
         assert f'href="mailto:{SUPPORT}"' in html and "BlackOrigin, Inc." in html, name
