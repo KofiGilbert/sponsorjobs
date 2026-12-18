@@ -44,6 +44,14 @@
       {
         "from": "../extension/pointer_overlay.js",
         "to": "pointer_overlay.js"
+      },
+      {
+        "from": "../ui/static/icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "../ui/static/icon.png",
+        "to": "icon.png"
       }
     ],
     "icon": "../ui/static/icon.ico",
@@ -51,7 +59,7 @@
       "target": [
         "nsis"
       ],
-      "signAndEditExecutable": false
+      "signAndEditExecutable": true
     },
     "nsis": {
       "oneClick": false,

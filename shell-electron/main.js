@@ -620,7 +620,13 @@ async function createWindow() {
   // kiosk) so the green button, Mission Control and Cmd+Ctrl+F all behave as on any Mac app, and
   // the person can leave it. Remembered per machine: leaving full screen once sticks.
   const prefs = readPrefs();
-  const startFullscreen = prefs.fullscreen !== false;
+  // (2026-12-17, Kofi on Windows: the app covered the whole screen with no minimize or close and
+  // could only be left with Alt+Tab and a forced quit) Full screen and the hidden title bar are the
+  // Mac's Word-like look; Windows and Linux have no traffic lights or green button to get out of
+  // either. There the window keeps its normal title bar (minimize, maximize, close) and opens
+  // maximized the first time, then as the person left it.
+  const isMac = process.platform === "darwin";
+  const startFullscreen = isMac && prefs.fullscreen !== false;
   // (2026-12-16) the last size and place, fitted inside the screen's usable area (window_fit.js):
   // a fixed 1560 x 980 put the window's bottom under the Dock on a 1440 x 900 screen.
   const primary = screen.getPrimaryDisplay();
@@ -639,8 +645,10 @@ async function createWindow() {
     // page runs to the window's edge. In native full screen they hide altogether. The rail's
     // top strip is marked draggable in CSS (`-webkit-app-region: drag`) so the window can
     // still be moved when it is not full screen.
-    titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 14, y: 16 },
+    ...(isMac ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: 16 } } : {}),
+    // The window and taskbar icon on Windows and Linux (the Mac takes the app bundle's).
+    ...(isMac ? {} : { icon: path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, "..", "ui", "static"),
+                                       process.platform === "win32" ? "icon.ico" : "icon.png") }),
     backgroundColor: "#111111",
     title: "SponsorJobs",
     webPreferences: {
@@ -656,7 +664,7 @@ async function createWindow() {
   orbChatKeys(win.webContents);             // where the keys were, for the Orb's mini chat to give back
   win.on("leave-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: false }));
   win.on("enter-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: true }));
-  if (prefs.maximized && !startFullscreen) win.maximize();
+  if (!startFullscreen && (prefs.maximized || (!isMac && prefs.maximized === undefined))) win.maximize();
   // remember the size and place the person leaves it at (not full screen's, which fills the display)
   let boundsTimer = null;
   const keepBounds = () => {
