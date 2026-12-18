@@ -21,7 +21,44 @@
   // [data-img-fade] ones fade in once loaded.
   if (typeof document !== "undefined") {
     document.addEventListener("error", (e) => { const t = e.target; if (t && t.tagName === "IMG" && t.hasAttribute("data-img-gone")) t.remove(); }, true);
-    document.addEventListener("load", (e) => { const t = e.target; if (t && t.tagName === "IMG" && t.hasAttribute("data-img-fade")) t.style.opacity = 1; }, true);
+    document.addEventListener("load", (e) => {
+      const t = e.target;
+      if (!(t && t.tagName === "IMG")) return;
+      if (t.hasAttribute("data-img-fade")) t.style.opacity = 1;
+      if (t.classList.contains("av-img") && t.parentElement) logoSettle(t);
+    }, true);
+  }
+  // A company logo that fills its tile edge to edge (Gap's navy square, Payactiv's blue one)
+  // showed a thin light rim in dark mode: the pastel monogram and the white base underneath bled
+  // through the rounded corners (Kofi, 2026-12-18). Once a logo has painted, the tile drops the
+  // monogram and takes the logo's own edge colour, so the corners match the logo. The edge is read
+  // without its corners (many logos have rounded ones) and its usual colour must cover most of it;
+  // a see-through or busy edge (a logo on a clear background, a photo) keeps the white tile.
+  function logoEdge(img) {
+    try {
+      const n = 16, c = document.createElement("canvas");
+      c.width = c.height = n;
+      const x = c.getContext("2d", { willReadFrequently: true });
+      x.drawImage(img, 0, 0, n, n);
+      const d = x.getImageData(0, 0, n, n).data;
+      const px = [];
+      for (let i = 3; i < n - 3; i++) px.push([i, 0], [i, n - 1], [0, i], [n - 1, i]);
+      const solid = [];
+      for (const [cx, cy] of px) {
+        const o = (cy * n + cx) * 4;
+        if (d[o + 3] >= 200) solid.push([d[o], d[o + 1], d[o + 2]]);
+      }
+      if (solid.length < px.length * 0.8) return "#fff";
+      const mid = [0, 1, 2].map(k => solid.map(p => p[k]).sort((u, v) => u - v)[solid.length >> 1]);
+      const near = solid.filter(p => Math.abs(p[0] - mid[0]) + Math.abs(p[1] - mid[1]) + Math.abs(p[2] - mid[2]) <= 60);
+      return near.length >= px.length * 0.7 ? `rgb(${mid[0]},${mid[1]},${mid[2]})` : "#fff";
+    } catch (e) { return "#fff"; }
+  }
+  function logoSettle(img) {
+    const tile = img.parentElement;
+    if (!img.naturalWidth) return;
+    tile.style.setProperty("--logo-bg", logoEdge(img));
+    tile.classList.add("has-logo");
   }
 
   /* SponsorJobs is an ONLINE, real-model tool. When it can't reach the model we don't want a
