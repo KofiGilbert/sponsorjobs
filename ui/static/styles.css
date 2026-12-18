@@ -3343,9 +3343,24 @@ body.cv-dragging * { cursor: grabbing !important; }
 /* The quiet line drawing in each round's empty middle: very low contrast, brightens a little on
    hover. It fills the space between the description and the title, never pushes them. */
 .prep-tile-art { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0;
-  color: var(--ink); opacity: .08; pointer-events: none; transition: opacity var(--dur) var(--ease); }
+  color: var(--ink); pointer-events: none; }
 .prep-tile-art svg { width: min(46%, 280px); height: auto; max-height: 100%; }
-.prep-tile:hover .prep-tile-art { opacity: .16; }
+.prep-tile-art .art-base { opacity: .08; transition: opacity var(--dur) var(--ease); }
+.prep-tile:hover .prep-tile-art .art-base { opacity: .16; }
+/* On hover a line traces the drawing once, in ink (black, white in the dark theme): Kofi 2026-12-18.
+   pathLength="1" on each shape lets one dash cover any outline. */
+.prep-tile-art .art-draw { opacity: 0; transition: opacity .2s var(--ease); }
+.prep-tile-art .art-draw > * { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.prep-tile-art .art-draw > [stroke="none"] { opacity: 0; }
+.prep-tile:not(:disabled):not(.is-disabled):hover .prep-tile-art .art-draw { opacity: .85; }
+.prep-tile:not(:disabled):not(.is-disabled):hover .prep-tile-art .art-draw > * { animation: art-draw .6s var(--ease) forwards; }
+.prep-tile:not(:disabled):not(.is-disabled):hover .prep-tile-art .art-draw > [stroke="none"] { animation: art-dot .2s .45s var(--ease) forwards; }
+@keyframes art-draw { to { stroke-dashoffset: 0; } }
+@keyframes art-dot { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .prep-tile-art .art-draw > * { stroke-dashoffset: 0; }
+  .prep-tile:not(:disabled):not(.is-disabled):hover .prep-tile-art .art-draw > * { animation: none; opacity: 1; }
+}
 .prep-tile:disabled, .prep-tile.is-disabled { opacity: .45; cursor: not-allowed; box-shadow: none; transform: none; }
 .prep-tile-top { display: flex; align-items: center; justify-content: space-between;
   padding-bottom: 14px; border-bottom: 1px solid var(--border); }
