@@ -128,10 +128,10 @@ def applicant_from_record(record_data: dict, memory: dict | None = None) -> dict
     # (2026-12-03, Gartner on Workday: Address Line 1 got "5035 S East End Ave, Chicago, IL 60615"
     # beside its own City, State and Postal Code boxes) the street alone, for a form that asks for
     # the rest in boxes of their own (planner.plan_known)
-    if own.get("street"):
-        out["street"] = own["street"]
-    else:
-        out["street"] = ""
+    # (2026-12-18) the street the person confirmed (the onboarding's "Confirm where you live",
+    # Apply setup) first, with the apartment on the same line; else the one read from the line
+    typed = " ".join(x for x in (" ".join(str(identity.get(k) or "").split()) for k in ("street", "street2")) if x)
+    out["street"] = typed or own.get("street") or ""
     mem = memory or {}
     # Memory's address parts only when they are about the same place as the record's own line
     # (never a ZIP from another city mixed into this address).

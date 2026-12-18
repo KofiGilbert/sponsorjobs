@@ -1,7 +1,8 @@
 """The first-run onboarding (2026-12-17, the owner approved the mockups): a full-screen takeover
 (#onboard) that opens by itself once, right after sign-in, in place of the automatic Apply setup.
-Four questions (visa status, the jobs wanted, the resume, a few quick answers), a live preview, and
-a Done card with real numbers. Every step saves through the Apply setup savers and the sponsorship
+(2026-12-18, the approved redesign) Seven steps (visa status with the citizenship inside it, the jobs
+wanted, the resume or "Type it in", the contact details, the address, the background, the questions
+job forms ask), a live preview, and a Done card with real numbers. Every step saves through the Apply setup savers and the sponsorship
 answer the Jobs banner asks, so these tests drive the same calls the page makes.
 
 All offline, no model: RESUME_AGENT_DEV + RESUME_AGENT_FAKE_LLM, a fresh data folder per test."""
@@ -56,15 +57,27 @@ def _fn(name: str) -> str:
 
 
 # --------------------------------------------------------------------------- the markup
-def test_a_full_screen_takeover_with_four_steps_and_a_preview():
+def test_a_full_screen_takeover_with_seven_steps_and_a_preview():
     assert 'role="dialog" aria-modal="true"' in ONBOARD and " hidden>" in ONBOARD.split("\n")[0]
     for t in ("What is your visa status?", "So the jobs that can hire you come first.", "What jobs do you want?",
               "Add a few titles and cities. Change them any time.", "Add your resume",
               "SponsorJobs reads it and fills in your details.", "Drop your resume here", "Choose file", "PDF or Word",
-              "Is this right?", "From your resume. Fix anything that is off.", "A few quick answers",
-              "Job forms ask these the most. SponsorJobs fills them in for you.", "Remote jobs too",
-              "Gender, race, veteran and disability questions", "Decline to answer for me", "Skip"):
+              "No resume handy?", "Type it in instead.", "Try another file", "Type it in",
+              "Confirm your details", "We pulled these from your resume. Fix anything that is off.", "Add photo",
+              "Do this once. We reuse it for every application.", "Optional",
+              "Confirm where you live", "Job forms ask for your address. We use it only to fill them in.",
+              "Street address", "Apartment, suite or unit", "City", "State", "ZIP code", "Country",
+              "Review your background", "Your resume as we read it. Fix anything that is off.", "Edit resume",
+              "Questions job forms ask", "All optional. Only used for voluntary questions on forms.",
+              "I am 18 or older", "Gender", "Race or ethnicity", "I am a protected veteran", "I am a military spouse",
+              "I have or had a disability", "Decline to answer", "Remote jobs too", "Skip"):
         assert t in ONBOARD, t
+    assert [m for m in re.findall(r'data-ob-step="(\w+)"', ONBOARD)] == ["visa", "wants", "resume", "details", "address",
+                                                                       "background", "questions"]
+    # gone from the onboarding: the relatives questions and the one EEO decline choice (Autofill asks per form)
+    for t in ("A relative works at the company", "A relative is a public official", "Decline to answer for me",
+              "Ask me on each form", "Is this right?", "A few quick answers"):
+        assert t not in ONBOARD, t
     for opt in ("F-1 OPT", "F-1 STEM OPT", "F-1, still in school", "CPT or looking for an internship", "H-1B",
                 "Green card or US citizen", "Something else"):
         assert f">{opt}<" in ONBOARD, opt
@@ -86,18 +99,35 @@ def test_nothing_is_preselected_and_continue_waits_for_a_pick():
     assert 'visa: ""' in _fn("openOnboarding")                       # never a remembered pick either
 
 
-def test_no_is_always_first_on_every_yes_no_row():
-    rows = re.findall(r'<div class="ob-yn" role="group" data-ob-q="(\w+)">(.*?)</div>', ONBOARD)
-    assert [q for q, _ in rows] == ["over_18", "relatives", "gov_official", "military_spouse"]
+def test_the_questions_and_their_choices():
+    rows = re.findall(r'<div class="ob-yn" role="group"(?: aria-labelledby="\w+")? data-ob-q="(\w+)">(.*?)</div>', ONBOARD)
+    got = {}
     for q, body in rows:
-        first = re.findall(r'data-v="(\w+)"', body)
-        assert first[0] == "No", q
-    assert ">Ask me on each form<" in ONBOARD and ">I am 18 or older<" in ONBOARD
+        got.setdefault(q, []).extend(re.findall(r'data-v="(\w+)"[^>]*>([^<]+)<', body))
+    assert got["over_18"] == [("No", "No"), ("Yes", "Yes")]
+    assert got["military_spouse"] == [("No", "No"), ("Yes", "Yes")]
+    assert got["gender"] == [("male", "Male"), ("female", "Female"), ("nonbinary", "Non-binary"), ("decline", "Decline to answer")]
+    assert got["race"] == [("hispanic", "Hispanic or Latino"), ("white", "White"), ("black", "Black or African American"),
+                           ("asian", "Asian"), ("pacific", "Native Hawaiian or Other Pacific Islander"),
+                           ("two_or_more", "Two or more races"), ("american_indian", "American Indian or Alaska Native"),
+                           ("decline", "Decline to answer")]
+    assert got["veteran"] == [("not", "No"), ("protected", "Yes"), ("decline", "Decline to answer")]
+    assert got["disability"] == [("no", "No"), ("yes", "Yes"), ("decline", "Decline to answer")]
+    assert list(got) == ["over_18", "gender", "race", "veteran", "military_spouse", "disability"]
+    # every self-identification code is one basics.py saves (and Autofill matches)
+    from autoapply import basics
+    for f in ("gender", "veteran", "disability"):
+        assert {c for c, _ in got[f]} <= {c for c, _ in basics.CHOICES[f]}, f
+    assert {c for c, _ in got["race"]} - {"hispanic"} <= {c for c, _ in basics.CHOICES["race"]}
 
 
 def test_the_citizenship_list_is_the_apply_setup_one_and_not_for_a_citizen():
     assert 'id="obCit"' in ONBOARD and "d0.countries" in _fn("openOnboarding")
-    assert '$("#obCitWrap").hidden = !OB.visa || OB.visa === "gc";' in _fn("obPaintStep")
+    paint = _fn("obPaintStep")
+    assert 'OB.visa && OB.visa !== "gc"' in paint and '$("#obCitWrap").hidden = !box;' in paint
+    # inside the chosen status's own box, as the approved mockup
+    assert 'box.appendChild(citW)' in paint and 'class="ob-in ob-cit" id="obCitWrap"' in ONBOARD
+    assert ONBOARD.count('<div class="ob-optbox">') == 6
 
 
 def test_the_resume_uses_the_same_import_as_add_resume():
@@ -115,7 +145,7 @@ def test_the_preview_uses_the_jobs_page_rows_and_api():
     load = APP_JS[APP_JS.index("async function obJobsLoad"):APP_JS.index("// ---- the steps' answers")]
     assert '"/api/jobs?"' in load and 'scope: "sponsors"' in load
     assert "setTimeout(obJobsLoad, 400)" in _fn("obJobsSoon")             # debounced
-    pv = _fn("obPaintPv")
+    pv = _fn("obPaintPv") + _fn("obPhotoHTML")
     assert "OB_PERSON" in pv and "ACCT_HAS_PHOTO" in pv and "Sample person" not in APP_JS
 
 
@@ -203,34 +233,99 @@ def test_step_two_saves_titles_cities_and_remote(app):
     assert 'step: "wants", fields: { titles: OB.titles, locations: OB.cities, work_style: style }' in save
 
 
-def test_step_three_saves_the_checked_contact(app):
+def test_step_four_saves_the_checked_contact(app):
     _, c = app
     d = _save(c, "contact", {"name": "Daniel Osei", "email": "daniel.osei@example.com", "phone": "(312) 555 0148",
                              "linkedin": "https://www.linkedin.com/in/daniel-osei"})
     assert d["contact"]["name"] == "Daniel Osei" and d["contact"]["linkedin"].endswith("daniel-osei")
     assert d["has_profile"] is True
+    assert '{ step: "contact", fields }' in _fn("obSaveDetails")
 
 
-def test_step_four_saves_the_quick_answers_and_the_decline(app):
+def test_step_five_saves_the_address_where_autofill_reads_it(app):
     A, c = app
-    d = _save(c, "forms", {"over_18": "Yes", "relatives": "No", "gov_official": "No", "military_spouse": "No"})
-    assert d["forms"]["over_18"] == "Yes" and d["forms"]["relatives"] == "No"
-    assert d["forms"]["gov_official"] == "No" and d["forms"]["military_spouse"] == "No"
-    d = _save(c, "selfid", {"eeo_decline": True})
-    assert d["selfid"]["eeo_decline"] is True
+    _save(c, "contact", {"name": "Daniel Osei", "email": "daniel.osei@example.com"})
+    d = _save(c, "contact", {"street": "123 Main St", "street2": "Apt 4B", "city": "Chicago", "state": "Illinois",
+                             "postal_code": "60601", "country": "United States"})
+    ct = d["contact"]
+    assert (ct["street"], ct["street2"], ct["city"], ct["state"], ct["postal_code"], ct["country"]) == \
+        ("123 Main St", "Apt 4B", "Chicago", "Illinois", "60601", "United States")
+    ap = A._applicant_for(A._saved_full_profile() or {})          # what Autofill's planner fills from
+    assert ap["street"] == "123 Main St Apt 4B" and ap["city"] == "Chicago" and ap["state"] == "Illinois"
+    assert ap["postal_code"] == "60601" and ap["country"] == "United States"
+    save = _fn("obSaveAddress")
+    for k in ("street", "street2", "city", "state", "postal_code", "country"):
+        assert f"{k}: " in save, k
+
+
+def test_step_six_typed_background_is_a_usable_profile(app):
+    A, c = app
+    r = c.post("/api/onboarding/background", json={
+        "experience": [{"title": "Data Analyst", "company": "Northwind Health", "start": "2024-07", "end": "", "current": True},
+                       {"title": "Analyst Intern", "company": "Lakeview", "start": "2023-05", "end": "2023-08"}],
+        "education": [{"school": "University of Illinois Chicago", "degree": "MS", "field": "Business Analytics", "date": "2024-12"}],
+        "skills": ["SQL", "Python", "Tableau"]})
+    assert r.status_code == 200, r.get_json()
+    p = c.get("/api/profile").get_json()
+    assert p["experience"][0]["org"] == "Northwind Health"
+    assert p["experience"][0]["roles"][0] == {"title": "Data Analyst", "dates": "Jul 2024 - Present", "bullets": []}
+    assert p["experience"][1]["roles"][0]["dates"] == "May 2023 - Aug 2023"
+    assert p["education"][0]["degree"] == "MS in Business Analytics" and p["education"][0]["date"] == "Dec 2024"
+    assert p["skills"] == {"Skills": "SQL, Python, Tableau"}
+    ap = A._applicant_for(A._saved_full_profile() or {})
+    assert ap["current_company"] == "Northwind Health" and ap["current_title"] == "Data Analyst"
+    assert c.post("/api/onboarding/background", json={}).status_code == 400
+    assert '"/api/onboarding/background"' in _fn("obSaveBg")
+
+
+def test_step_seven_saves_each_answer_where_autofill_reads_it(app):
+    A, c = app
+    from autoapply import eeo
+    d = _save(c, "forms", {"over_18": "Yes", "military_spouse": "No"})
+    assert d["forms"]["over_18"] == "Yes" and d["forms"]["military_spouse"] == "No"
+    d = _save(c, "selfid", {"gender": "female", "hispanic": "no", "race": "asian", "veteran": "not", "disability": "decline"})
+    v = d["selfid"]["values"]
+    assert (v["gender"], v["race"], v["hispanic"], v["veteran"], v["disability"]) == ("female", "asian", "no", "not", "decline")
     lib = A._answer_lib()
     try:
-        assert (lib.best("@gov_official_relative") or {}).get("answer") == "No"
-        assert (lib.best("@military_spouse") or {}).get("answer") == "No"
-        assert (lib.best("@over_18") or {}).get("answer") == "Yes"
+        got = {k: (lib.best(k) or {}).get("answer") for k in ("@over_18", "@military_spouse", "@gender", "@race",
+                                                              "@hispanic_latino", "@veteran", "@disability")}
     finally:
         lib.close()
-    # "Ask me on each form" on the official row leaves it unanswered; on relatives it is "ask"
-    d = _save(c, "forms", {"gov_official": "", "relatives": "ask"})
-    assert d["forms"]["gov_official"] == "" and d["forms"]["relatives"] == "ask"
-    quick = _fn("obSaveQuick")
-    assert 'forms.gov_official = q.gov_official === "No" ? "No" : ""' in quick
-    assert '{ step: "selfid", fields: { eeo_decline: true } }' in quick
+    assert got["@over_18"] == "Yes" and got["@military_spouse"] == "No"
+    # Autofill picks the form's own option from them, the decline one for "Decline to answer"
+    race = ["Hispanic or Latino", "White (Not Hispanic or Latino)", "Asian (Not Hispanic or Latino)", "Decline To Self Identify"]
+    assert eeo.choose("@race", race, got, "Race") == "Asian (Not Hispanic or Latino)"
+    assert eeo.choose("@gender", ["Male", "Female", "Decline To Self Identify"], got, "Gender") == "Female"
+    assert eeo.choose("@disability", ["Yes, I have a disability", "No, I do not have a disability", "I do not want to answer"],
+                      got, "Disability Status") == "I do not want to answer"
+    _save(c, "selfid", {"gender": "decline", "race": "decline", "hispanic": "decline", "veteran": "decline"})
+    lib = A._answer_lib()
+    try:
+        dec = {k: (lib.best(k) or {}).get("answer") for k in ("@gender", "@race", "@hispanic_latino", "@veteran")}
+    finally:
+        lib.close()
+    assert eeo.choose("@gender", ["Male", "Female", "Decline To Self Identify"], dec, "Gender") == "Decline To Self Identify"
+    assert eeo.choose("@race", race, dec, "Race") == "Decline To Self Identify"
+    assert eeo.choose("@veteran", ["I am a protected veteran", "I am not a protected veteran", "I don't wish to answer"],
+                      dec, "Veteran Status") == "I don't wish to answer"
+    q = _fn("obSaveQuestions")
+    assert '{ step: "forms", fields: forms }' in q and '{ step: "selfid", fields: sel }' in q
+    assert 'Object.assign(sel, { hispanic: "yes", race: "" })' in q
+    assert 'Object.assign(sel, { hispanic: "decline", race: "decline" })' in q
+    assert 'Object.assign(sel, { hispanic: "no", race: q.race })' in q
+    assert "relatives" not in q and "gov_official" not in q and "eeo_decline" not in q
+
+
+def test_a_file_that_cant_be_read_offers_another_file_or_typing_it_in():
+    assert "No resume handy?" in ONBOARD and 'id="obTypeIn"' in ONBOARD
+    imp = APP_JS[APP_JS.index("const OB_IMP = {"):APP_JS.index("function obAnother()")]
+    assert "This file is a picture, so I can't read the words. Upload the Word or PDF version, or type it in." in imp
+    assert 'obT("ob.resume.another", "Try another file"), false, obAnother' in imp
+    assert 'obT("ob.resume.typeBtn", "Type it in"), false, obTypeIn' in imp
+    assert "ui.emptyLine ? ui.emptyLine(up)" in _fn("impThen")
+    assert "if (ui.extra) ui.extra(add);" in _fn("impNotResume")
+    assert 'add(OT("imp.anyway", "Use it anyway")' in _fn("impNotResume")      # kept
 
 
 def test_the_done_count_is_real_saved_answers(app):
@@ -239,8 +334,8 @@ def test_the_done_count_is_real_saved_answers(app):
     _save(c, "workauth", dict(_visa_status_fields("f1_opt"), citizenship="Ghana"))
     n1 = c.get("/api/apply-setup").get_json()["ready"]
     assert n1 == 3                                         # authorized, sponsorship, citizenship
-    d = _save(c, "forms", {"over_18": "Yes", "relatives": "No", "gov_official": "No", "military_spouse": "No"})
-    assert d["ready"] == n1 + 4
+    d = _save(c, "forms", {"over_18": "Yes", "military_spouse": "No"})
+    assert d["ready"] == n1 + 2
 
 
 def test_the_new_questions_have_their_own_keys():
