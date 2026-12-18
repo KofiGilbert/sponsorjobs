@@ -21513,7 +21513,7 @@ def _orb_public(n: dict | None) -> dict | None:
     return {"id": n.get("id"), "type": n["type"], "text": n["text"], "action": n.get("action") or None}
 
 
-def _orb_waiting(orb, now) -> tuple[list[dict], int]:
+def _orb_waiting(orb, now, keys: list | None = None) -> tuple[list[dict], int]:
     """(the top few things waiting, how many wait in all). The chat's opening and its "What's
     waiting on me?" answer both read this one list, straight from the data: a nudge the person
     already acted on or turned off still waits while its data says so (the interview is still
@@ -21527,7 +21527,17 @@ def _orb_waiting(orb, now) -> tuple[list[dict], int]:
     ids = {r["dedup_key"]: r["id"] for r in orb.nudges(statuses=None)}
     rows = R.rank([dict(c, id=ids.get(c["key"])) for c in cands if c.get("type") in R.KINDS])
     _ORB_ORDER["v"] = {c["key"]: i for i, c in enumerate(cands)}
+    if keys is not None:               # every waiting item's key, for the badge (_orb_badge)
+        keys.extend(r["key"] for r in rows if r.get("key"))
     return [_orb_public(r) for r in rows[:R.WAITING_TOP]], len(rows)
+
+
+def _orb_badge(orb, now, keys: list) -> int:
+    """(2026-12-17, Kofi) The number on Maud: only what started waiting after the person last
+    opened her chat (OrbStore.new_since_seen), never the whole list ("3" sat there for good). Her
+    own one-off lines (page intros, the daily message) are not waiting items and never count; the
+    team's unread replies are added by the page."""
+    return orb.new_since_seen(keys, now)
 
 
 _ORB_ORDER: dict = {}                  # today's list order (dedup key -> place), for the bubble pick
@@ -21545,7 +21555,9 @@ def orb_nudge():
     now = _orb_now()
     orb = _orb_store()
     try:
-        waiting, count = _orb_waiting(orb, now)
+        keys: list = []
+        waiting, count = _orb_waiting(orb, now, keys)
+        badge = _orb_badge(orb, now, keys)
         orb.prune(now)
         snoozed = orb.snoozed(now)
         nudge, why = None, "nudges_off"
@@ -21563,11 +21575,24 @@ def orb_nudge():
                     why = ""
                 else:
                     why = "none"
-        # the badge counts what is worth a look now: the few the chat opens with, never every row
-        return jsonify({"ok": True, "nudge": nudge, "waiting": waiting, "count": count, "badge": len(waiting),
+        # the badge: new since the chat was last opened (_orb_badge), never the standing list
+        return jsonify({"ok": True, "nudge": nudge, "waiting": waiting, "count": count, "badge": badge,
                         "more": max(0, count - len(waiting)), "why": why})
     finally:
         orb.close()
+
+
+@app.post("/api/orb/seen")
+@_guard
+def orb_seen():
+    """The person opened Maud's chat (the small chat, or the resume page's chat panel): what waits
+    now has been seen, so the number on Maud drops to 0 until something new starts waiting."""
+    orb = _orb_store()
+    try:
+        orb.mark_chat_seen(_orb_now())
+    finally:
+        orb.close()
+    return jsonify({"ok": True, "badge": 0})
 
 
 @app.post("/api/orb/nudge/<int:nid>")

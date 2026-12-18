@@ -109,6 +109,33 @@ class OrbStore:
                 out.add(kind)
         return out
 
+    # ------------------------------------------------------------------ the badge: new since last look
+    # (2026-12-17, Kofi) the number on Maud counts only what started waiting AFTER the person last
+    # opened her chat. "When it started waiting" is the time the item first appeared in her list:
+    # its row's created_at here (one row per item key, kept while the item lasts). An item's own
+    # date (a follow-up's due date) is not used: a job marked Applied today with an old applied date
+    # has a follow-up due in the past that only just appeared, and the person has not seen it yet.
+    def chat_seen_at(self, now: datetime) -> datetime:
+        """When the person last opened Maud's chat. The first time ever, now: a backlog that was
+        already waiting before this rule (65 things) never lights the badge."""
+        seen = rules.parse(self.pref("chat_seen_at"))
+        if seen is None:
+            seen = now.replace(microsecond=0)
+            self.set_pref("chat_seen_at", rules.iso(seen), now)
+        return seen
+
+    def mark_chat_seen(self, now: datetime) -> None:
+        """The person opened Maud's chat: everything waiting now has been seen."""
+        self.set_pref("chat_seen_at", rules.iso(now), now)
+
+    def new_since_seen(self, keys, now: datetime) -> int:
+        """How many of these waiting item keys first appeared after the chat was last opened."""
+        seen = self.chat_seen_at(now)
+        with self._lock:
+            first = {k: rules.parse(c) for k, c in
+                     self._conn.execute("SELECT dedup_key, created_at FROM orb_nudge").fetchall()}
+        return sum(1 for k in set(keys) if (first.get(k) or seen) > seen)
+
     # ------------------------------------------------------------------ events
     def log(self, kind: str, ref: str = "", now: datetime | None = None) -> None:
         """Append one event: ids and kinds only, never what was said."""
@@ -289,4 +316,6 @@ class OrbStore:
         with self._lock:
             for t in ("orb_nudge", "orb_event", "orb_usage", "orb_chat", "orb_memory"):
                 self._conn.execute(f"DELETE FROM {t}")
+            # the items' first-seen times went with orb_nudge: start the badge afresh, not at all-new
+            self._conn.execute("DELETE FROM orb_pref WHERE key='chat_seen_at'")
             self._conn.commit()
