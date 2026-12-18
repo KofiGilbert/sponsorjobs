@@ -726,8 +726,8 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .nowrap { white-space: nowrap; }
 
 /* ---------- Download in the logo blue (the one place the site spends it besides the logo) ---------- */
-.site-head a.btn[href="download.html"], .dlc-main, .dlc-pick { background: #1E5BFF; border-color: #1E5BFF; color: #fff; }
-.site-head a.btn[href="download.html"]:hover, .dlc-main:hover, .dlc-pick:hover { background: #1747CC; border-color: #1747CC; }
+.site-head a.btn[href="download.html"], #dl-primary, .dlc-main, .dlc-pick { background: #1E5BFF; border-color: #1E5BFF; color: #fff; }
+.site-head a.btn[href="download.html"]:hover, #dl-primary:hover, .dlc-main:hover, .dlc-pick:hover { background: #1747CC; border-color: #1747CC; }
 
 /* ---------- the app band: soft sky gradient with white rings, opened out by scroll-fx.js ----------
    The backdrop is its own full-width layer, clipped to the rounded card at rest. As the page scrolls,
