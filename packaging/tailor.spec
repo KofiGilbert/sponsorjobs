@@ -41,6 +41,9 @@ datas = [
     (str(ROOT / "orb" / "help_prompt.md"), "orb"),
     # Maud's daily message lines (orb/daily.py reads them; 2026-12-17)
     (str(ROOT / "orb" / "daily_messages.json"), "orb"),
+    # Maud's blue pointer, served to the app page at /ext/pointer_overlay.js for the first-run tour
+    # (2026-12-18); the shell keeps its own copy for the job site pane
+    (str(ROOT / "extension" / "pointer_overlay.js"), "extension"),
 ]
 
 # The visa-sponsor snapshot (public government data, vetted and staged by

@@ -148,6 +148,8 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-bubble .bb-fill .btn-primary { background: #ffffff; color: #1F48B8; box-shadow: none; }
 .orb-bubble .bb-fill .btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 .orb-bubble .bb-fill .bb-details { color: rgba(255, 255, 255, .82); margin-right: auto; }
+/* (2026-12-18) the tour's "2 of 6": plain words at the start of the button row, not a link */
+.orb-bubble .bb-fill .bb-count { color: rgba(255, 255, 255, .82); margin-right: auto; font-weight: 500; }
 .orb-bubble .bb-fill .bb-details-box { color: rgba(255, 255, 255, .9); white-space: pre-line; max-height: 140px; overflow: auto; }
 /* (2026-12-17) Maud's learning line above her result, and the fields left for the person: each by
    name, its reason right after it */

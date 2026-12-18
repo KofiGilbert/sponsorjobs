@@ -54,7 +54,7 @@ def test_a_greeting_or_who_are_you_gets_the_standard_welcome():
 
 def test_the_question_carries_the_person_and_a_few_turns_before_it():
     ctx = H.person_context({"access": "trial", "trial": {"state": "active"}}, "jobs")
-    assert ctx == "On the free trial. Page open: jobs."
+    assert ctx == "On the free trial. Page open: Jobs."
     assert H.person_context(None) == "none"
     assert H.person_context({"access": "preview"}).startswith("No plan")
     hist = [{"role": "assistant", "text": "hello"}, {"role": "you", "text": "a"},
@@ -62,7 +62,7 @@ def test_the_question_carries_the_person_and_a_few_turns_before_it():
     msgs = H.messages_for("  is there   a trial? ", ctx, hist)
     assert msgs[0]["role"] == "user"                                    # never starts with Maud
     assert [m["content"] for m in msgs[:-1]] == ["a", "b", "c", "d"]
-    assert msgs[-1] == {"role": "user", "content": "PERSON CONTEXT: On the free trial. Page open: jobs.\n\n"
+    assert msgs[-1] == {"role": "user", "content": "PERSON CONTEXT: On the free trial. Page open: Jobs.\n\n"
                                                     "QUESTION: is there a trial?"}
 
 
@@ -234,7 +234,7 @@ def test_help_ask_answers_with_the_contract(eng):
     assert set(d) >= {"message", "escalate", "escalate_reason", "sources", "source_titles", "model"}
     assert d["sources"] == ["free-trial"] and d["model"] == "fake" and d["source_titles"] == ["The free trial"]
     user = eng.fake.last_help["messages"][-1]["content"]
-    assert user.startswith("PERSON CONTEXT: No plan and no free trial running") and "Page open: jobs." in user
+    assert user.startswith("PERSON CONTEXT: No plan and no free trial running") and "Page open: Jobs." in user
     assert eng.post("/api/help/ask", json={}).status_code == 400
 
 

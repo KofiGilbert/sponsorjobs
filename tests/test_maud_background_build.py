@@ -69,7 +69,7 @@ def test_done_opens_only_if_they_stayed():
 
 def test_server_nudges_wait_while_a_build_talks():
     assert "if (!box || !n || BG_BUILD) return;" in _fn(APP, "orbShowNudge")
-    assert "ORB.nudge || BG_BUILD) q.set(\"peek\", \"1\")" in _fn(APP, "orbPoll")
+    assert "ORB.nudge || BG_BUILD || orbWelcomeBusy()) q.set(\"peek\", \"1\")" in _fn(APP, "orbPoll")
     assert "bgEnd();" in _fn(APP, "resetBuilder")
 
 

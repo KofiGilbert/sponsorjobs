@@ -122,9 +122,9 @@ def test_the_preview_uses_the_jobs_page_rows_and_api():
 # --------------------------------------------------------------------------- first run
 def test_it_opens_once_after_sign_in_in_place_of_apply_setup():
     assert "suMaybeFirstRun" not in APP_JS
-    assert APP_JS.count("obMaybeFirstRun();") == 2
+    assert APP_JS.count("obMaybeFirstRun();") == 1 and APP_JS.count("obMaybeFirstRun(first);") == 1
     first = _fn("obMaybeFirstRun")
-    assert "s.email" in first and "(d.onboarding || {}).seen || (d.onboarding || {}).done" in first
+    assert "s.email" in first and "const ob = d.onboarding || {};" in first and "!ob.seen && !ob.done" in first
     assert "openApplySetup" not in first
     assert 'api("/api/onboarding/state", { seen: true })' in _fn("openOnboarding")
 

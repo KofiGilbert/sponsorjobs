@@ -107,6 +107,13 @@ def app_language(code: str | None) -> str:
     return c if c in LANGUAGES else ""
 
 
+# The app's view names (the page= the app sends) as the left bar and the page titles say them.
+PAGE_NAMES = {"dashboard": "Home", "cvs": "Resumes", "jobs": "Jobs", "tracker": "Tracker",
+              "projects": "Projects", "prep": "Interview prep", "resume": "a resume's own page",
+              "builder": "the resume chat", "templates": "More templates", "profile": "My profile",
+              "setup": "Apply setup", "autoapply": "Applications"}
+
+
 def person_context(access: dict | None = None, page: str = "", lang: str = "") -> str:
     """One short line of what the app already shows the person: trial or plan, the page open, and
     the app's language."""
@@ -119,7 +126,10 @@ def person_context(access: dict | None = None, page: str = "", lang: str = "") -
         bits.append("Free trial has ended." if state == "ended" else "On the free trial.")
     elif acc == "preview":
         bits.append("No plan and no free trial running (the 10 job preview).")
-    page = re.sub(r"[^A-Za-z ]", "", str(page or ""))[:30].strip()
+    # (2026-12-18) the page by the name the person sees, so an answer can start where they are
+    page = str(page or "").strip()
+    page = PAGE_NAMES.get(page, page)
+    page = re.sub(r"[^A-Za-z ']", "", page)[:40].strip()
     if page:
         bits.append(f"Page open: {page}.")
     code = app_language(lang)

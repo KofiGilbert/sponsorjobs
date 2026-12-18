@@ -1,0 +1,227 @@
+"""The first run for a brand-new tester (Kofi, 2026-12-18, v0.1.2 fresh install).
+
+A. The first sign-in opens the full-screen onboarding (the first-launch branch of signedIn used to
+   return before obMaybeFirstRun, so it never opened).
+B. Maud says hello once, when the onboarding ends (or right after the first sign-in when it does
+   not open), and offers a six-step tour of the sidebar tabs that rings the tab and the page's
+   main thing. Maud never moves for it.
+C. Every page gets Maud's line on its first visit (no one-a-session limit), and the Resumes page's
+   "How it works" asks about the Resumes page, whose article teaches the page's own way first.
+D. The Resumes empty state puts its button under its line.
+"""
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+JS = (ROOT / "ui/static/app.js").read_text(encoding="utf-8")
+HTML = (ROOT / "ui/templates/index.html").read_text(encoding="utf-8")
+CSS = (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
+LOCALES = ROOT / "ui/static/locales"
+
+
+def _fn(name):
+    m = re.search(r"(?:async )?function " + name + r"\(([^)]*)\) \{(.*?)\n  \}\n", JS, re.S)
+    assert m, name
+    return m.group(2)
+
+
+# --------------------------------------------------------------------------- A. onboarding
+def test_first_sign_in_reaches_the_onboarding():
+    body = _fn("signedIn")
+    first_branch = body[body.index("if (first && ACCT_EMAIL) {"):body.index("else if (buy && (buy.kind")]
+    assert "return" not in first_branch          # the bug: it returned before the onboarding
+    call = "if (first || !buy) obMaybeFirstRun(first);"
+    assert call in body
+    # after every branch, so the first launch, the plain sign-in and Google all reach it
+    assert body.index(call) > body.rindex("toast(")
+    # and not over a checkout: a pending purchase that is not the first launch skips it
+    assert "await doCheckout(buy.id)" in body and body.index("await doCheckout(buy.id)") < body.index(call)
+
+
+def test_every_way_of_signing_in_ends_in_signed_in():
+    # the email code, the desktop Google poll, and the web build's ?signin=ok
+    assert "      await signedIn();\n    } catch (err) {" in JS
+    assert "if (s && s.email) { stopGooglePoll(); await signedIn(); }" in JS
+    assert 'if (v === "ok") signedIn();' in JS
+
+
+def test_onboarding_opens_once_and_says_when_it_did():
+    first = _fn("obMaybeFirstRun")
+    assert "s && s.email" in first and "!ob.seen && !ob.done" in first
+    assert "await openOnboarding(d);" in first and "opened = obShown();" in first
+    # the first sign-in with nothing to onboard still gets Maud's hello
+    assert 'if (!opened && first === true && typeof orbWelcomeQueue === "function") orbWelcomeQueue();' in first
+    assert "return opened;" in first
+    assert JS.count("obMaybeFirstRun();") == 1        # boot (no email yet on a first launch)
+
+
+# --------------------------------------------------------------------------- B. welcome and tour
+def test_the_welcome_comes_once_after_the_onboarding():
+    done = JS[JS.index('$("#obDoneGo")?.addEventListener("click", () => {'):][:300]
+    assert done.index("obClose();") < done.index("orbWelcomeQueue()")
+    q = _fn("orbWelcomeQueue")
+    assert "localStorage.getItem(ORB_WELCOME_KEY)" in q and "setInterval" in q
+    show = _fn("orbWelcomeShow")
+    assert 'localStorage.setItem(ORB_WELCOME_KEY, "1")' in show
+    # a calm moment only: Maud on, no build, nudge, Autofill, typing, pop-up or open chat
+    for guard in ("!ORB.on", "BG_BUILD", "ORB.nudge", "orbAutofillBar()", "orbFillingNow()", "orbTyping()",
+                  "ORB_OVERLAYS", "MINI.open"):
+        assert guard in show, guard
+    assert '"orb.welcomeGo", "Show me around"' in show and '"orb.notNow", "Not now"' in show
+    assert "orbTourStart()" in show
+
+
+def test_nothing_else_takes_the_bubble_while_the_welcome_or_tour_is_on():
+    assert "function orbWelcomeBusy() { return !!(ORB.welcomeDue || ORB.welcomeOn || ORB.tour); }" in JS
+    assert "orbWelcomeBusy()" in _fn("orbDaily")
+    assert "|| BG_BUILD || orbWelcomeBusy()) q.set(\"peek\", \"1\")" in JS      # nudges wait
+    hide = _fn("orbHideMsg")
+    assert "ORB.welcomeOn = false" in hide and "if (ORB.tour) orbTourClear();" in hide
+
+
+def test_the_tour_is_one_step_per_sidebar_tab():
+    block = re.search(r"const ORB_TOUR = \[(.*?)\n  \];", JS, re.S).group(1)
+    navs = re.findall(r'nav: "(\w+)"', block)
+    assert navs == ["dashboard", "cvs", "jobs", "tracker", "projects", "prep"]
+    for nav in navs:
+        assert f'class="nav-item' in HTML and f'data-nav="{nav}"' in HTML, nav
+    # every highlight target exists on that page
+    for nav, hl in re.findall(r'nav: "(\w+)".*?hl: \[([^\]]*)\]', block, re.S):
+        sels = re.findall(r'"([^"]+)"', hl)
+        assert sels, nav
+        assert all((f'id="{s[1:]}"' if s.startswith("#") else s[1:]) in HTML for s in sels), (nav, sels)
+    paint = _fn("orbTourPaint")
+    for words in ('"orb.tour.count", "{n} of {m}"', '"orb.tour.skip", "Skip tour"', '"orb.tour.back", "Back"',
+                  '"orb.tour.next", "Next"', '"orb.tour.done", "Done"'):
+        assert words in paint, words
+    assert "if (t.i > 0)" in paint                 # no Back on the first step
+    assert "navTo(step.nav)" in paint
+
+
+def test_the_tour_never_moves_or_draws_maud():
+    tour = JS[JS.index("const ORB_WELCOME_KEY"):JS.index("  function orbShowNudge(n) {")]
+    for banned in ("orbSet(", "ORB_SHELL", "orb:reset", "orb:move", "offset", "celebrate"):
+        assert banned not in tour, banned
+    # the ring is in the app page: an outline in Maud's blue, nothing moved
+    assert ".tour-ring { outline: 2px solid #1E5BFF" in CSS
+    assert "orbPoint(" in _fn("orbTourRing")
+
+
+def test_the_words_in_every_language():
+    keys = ("orb.welcome", "orb.welcomeGo", "orb.tour.homeN", "orb.tour.prepN", "orb.tour.home", "orb.tour.cvs",
+            "orb.tour.jobs", "orb.tour.tracker", "orb.tour.projects", "orb.tour.prep", "orb.tour.count",
+            "orb.tour.skip", "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.intro.cvsQ")
+    en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    assert en["orb.welcome"].startswith("Thank you for choosing SponsorJobs. I'm Maud")
+    for k in keys:
+        v = en[k]
+        assert "CV" not in v and "ésumé" not in v, k
+        assert not re.search(r"\b(she|her|hers|herself)\b", v, re.I), k      # no pronouns for Maud
+    for lang in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
+        for k in keys:
+            assert d.get(k), (lang, k)
+            assert "—" not in d[k] and "–" not in d[k], (lang, k)
+            assert "{n}" in d["orb.tour.count"] and "{m}" in d["orb.tour.count"], lang
+        # Maud's bubble: the welcome and each step stay short
+        assert len(d["orb.welcome"]) <= 110, lang
+        for k in keys[4:10]:
+            assert len(d[k]) <= 110, (lang, k)
+
+
+# --------------------------------------------------------------------------- C. page lines
+def test_every_page_gets_its_line_and_resumes_asks_about_resumes():
+    body = _fn("orbPageIntro")
+    assert "ORB.introSaid ||" not in body
+    assert 'cvs: { text: ["orb.intro.cvs"' in JS
+    assert 'ask: ["orb.intro.cvsQ", "How do I tailor a resume on the Resumes page?"]' in JS
+
+
+def test_the_resumes_article_teaches_the_page_first():
+    art = (ROOT / "orb/kb/resume-templates.md").read_text(encoding="utf-8")
+    here = art.index("To tailor a resume from the Resumes page:")
+    other = art.index("Other ways to start a resume.")
+    assert here < other
+    steps = art[here:other]
+    for words in ("Use this template", "Paste the job description or a link", "Start tailoring", "saved on the Resumes page"):
+        assert words in steps, words
+    rest = art[other:]
+    for words in ("New Resume, at the top right of Home", "box on Home", "On Jobs, open a job and click Tailor & apply"):
+        assert words in rest, words
+    assert "—" not in art and "–" not in art and " CV" not in art
+
+
+def test_help_answers_start_on_the_page_that_is_open():
+    from orb import help as H
+    prompt = H.system_prompt()
+    assert "answer for that page first" in prompt
+    assert H.person_context(None, "cvs") == "Page open: Resumes."
+    assert H.person_context(None, "prep") == "Page open: Interview prep."
+    assert H.person_context(None, "resume") == "Page open: a resume's own page."
+    assert H.person_context(None, "x<script>") == "Page open: xscript."
+    home = (ROOT / "orb/kb/home-paste-a-job.md").read_text(encoding="utf-8")
+    assert "(Tailor & apply)" in home and "(Tailor resume)" not in home
+
+
+# --------------------------------------------------------------------------- D. empty state
+def test_the_empty_resumes_button_sits_under_its_line():
+    rule = re.search(r"\.cvs-ex-foot \{([^}]*)\}", CSS).group(1)
+    assert "flex-direction: column" in rule and "align-items: center" in rule and "text-align: center" in rule
+    js = JS[JS.index('<div class="cvs-ex-foot">'):][:300]
+    assert js.index("cvs-ex-s") < js.index("cvsFirstTailor")
+
+
+# --------------------------------------------------------------------------- show, not tell
+def test_maud_points_with_the_autofill_pointer():
+    # the one drawn pointer, served from the extension's own file (never a copy)
+    assert '<script src="/ext/pointer_overlay.js"></script>' in HTML
+    app_py = (ROOT / "ui/app.py").read_text(encoding="utf-8")
+    assert '@app.get("/ext/pointer_overlay.js")' in app_py and 'ROOT / "extension" / "pointer_overlay.js"' in app_py
+    spec = (ROOT / "packaging/tailor.spec").read_text(encoding="utf-8")
+    assert '(str(ROOT / "extension" / "pointer_overlay.js"), "extension")' in spec
+    assert not list((ROOT / "ui/static").glob("pointer_overlay*.js"))
+    point = _fn("orbPoint")
+    assert 'classList.add("tour-ring")' in point and "orbPointGo(" in point
+    go = _fn("orbPointGo")
+    # beside a tab, chip or button (never over its name); on a wide card
+    assert "window.TailorPointer" in go and "{ on: wide, stay: true, now: true }" in go
+    clear = _fn("orbPointClear")
+    assert "TailorPointer.hide()" in clear
+    assert "orbPointClear();" in _fn("orbHideMsg")
+
+
+def test_the_tour_points_at_each_tab_and_esc_ends_it():
+    ring = _fn("orbTourRing")
+    assert 'document.querySelector(`.nav-item[data-nav="${step.nav}"]`)' in ring
+    assert "orbPoint([[tab, step.name[0], step.name[1]], [main, null]], true)" in ring
+    assert 'if (e.key !== "Escape" || !ORB.tour) return;' in JS
+    # after a click in the bubble the keys belong to Maud's own view: it hands Esc back
+    orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
+    assert 'S.event({ kind: "act", op: "esc" })' in orb
+    assert 'if (d.op === "esc") { if (ORB.tour) { orbHideMsg(); orbPush(); } return; }' in _fn("orbAct")
+
+
+def test_every_page_line_points_at_what_it_names():
+    block = re.search(r"const ORB_INTRO = \{(.*?)\n  \};", JS, re.S).group(1)
+    for page in ("jobs", "cvs", "resume", "tracker", "prep"):
+        part = block[block.index(f"    {page}: {{"):]
+        part = part[:part.index("\n    }") if "\n    }" in part else len(part)]
+        assert "point: () =>" in re.split(r"\n    \w+: \{", part[5:])[0], page
+    assert '"#jfVisaDD"' in block and "[data-fd-tailor]" in block and '"#rwApply"' in block and '"#prepFullMock"' in block
+    body = _fn("orbPageIntro")
+    assert "orbPoint(points);" in body and "await it.live()" in body
+
+
+def test_projects_line_follows_what_the_ideas_come_from():
+    block = re.search(r"const ORB_INTRO = \{(.*?)\n  \};", JS, re.S).group(1)
+    proj = block[block.index("    projects: {"):block.index("    jobs: {")]
+    assert 'IDEAS.source === "job" || IDEAS.source === "profile"' in proj
+    assert 'orbApi("/api/dashboard")).has_profile' in proj
+    assert '"orb.intro.projectsMine"' in proj and '"orb.ptr.target"' in proj
+    assert '"orb.intro.projectsNew"' in proj and '$("#acctBtn")' in proj and '"orb.ptr.targetPick"' in proj
+    assert '$("#projTargetChip")' in proj
+    for lang in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
+        for k in ("orb.intro.projectsMine", "orb.intro.projectsNew"):
+            assert d[k] and len(d[k]) <= 110 and "—" not in d[k], (lang, k)
