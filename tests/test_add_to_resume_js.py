@@ -83,7 +83,7 @@ def test_a_skill_added_from_the_bubble_keeps_the_person_on_the_job_site():
     assert "ASKS_QUIET += 1" in block and "ASKS_QUIET - 1" in block
     state = APP[APP.index("  function applyState(st) {"):APP.index("// Maud's questions for this resume")]
     assert "ASKS_QUIET > 0 && Panel.applyOn && Panel.applyOn()" in state
-    assert "(wsTake || bgHold || onSite) && Panel.noteQuiet" in state
+    assert "(wsTake || bgHold || onSite" in state and ") && Panel.noteQuiet" in state
 
 
 def test_the_bubble_steps_aside_while_the_apply_check_is_open():

@@ -145,13 +145,13 @@ def _https_selftest() -> int:
 
 
 def main() -> None:
+    _pin_ca_bundle()
     # (2026-12-17) A file attached in Maud's chat is read by the app running itself as a child
     # process with this flag (intake/doc_safety.py worker_cmd): text only, capped, and a crash or
     # a hang there never takes the app with it. Nothing else of the app starts in that process.
     if len(sys.argv) >= 2 and sys.argv[1] == "--parse-doc":
         from intake.doc_worker import main as parse_doc
         sys.exit(parse_doc(sys.argv[2:]))
-    _pin_ca_bundle()
     if "--selftest-https" in sys.argv[1:]:
         sys.exit(_https_selftest())
     bundle = _bundle_dir()
