@@ -78,6 +78,7 @@
   "jobs.crawling": "récupération d'autres offres",
   "jobs.crawlingFirst": "première récupération des offres, cela prend quelques minutes",
   "jobs.loading": "Chargement des offres",
+  "home.gettingReady": "Préparation de vos offres",
   "jobs.crawlError": "impossible de récupérer les offres, nouvel essai dans quelques minutes",
   "nav.prep": "Préparation d'entretien",
   "prep.title": "Préparation d'entretien",
