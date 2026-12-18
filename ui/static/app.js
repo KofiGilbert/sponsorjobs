@@ -20314,7 +20314,10 @@
       delete box.dataset.bg; delete box.dataset.ask;
       box.textContent = "";
       const text = el("span", "bb-fill-text is-whole");
-      text.textContent = m.text;
+      // Say what it is first (Kofi, 2026-12-18: "why didn't she label it Tip of The Day").
+      const lbl = el("strong", "orb-daily-lbl");
+      lbl.textContent = OT("orb.dailyTip", "Tip of the day") + ":";
+      text.append(lbl, " " + m.text);
       box.appendChild(text);
       const done = () => { orbHideMsg(); orbPush(); };
       if (m.action && m.action.label) {

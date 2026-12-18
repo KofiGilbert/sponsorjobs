@@ -2041,6 +2041,7 @@
   "orb.daily": "Message du jour",
   "orb.dailyDesc": "Une fois par jour, un conseil court ou un mot d'encouragement de Maud à l'ouverture de l'app.",
   "orb.dailyLater": "Pas aujourd'hui",
+  "orb.dailyTip": "Conseil du jour",
   "orb.dailyOff": "Désactiver",
   "orb.dailyOffToast": "Les messages du jour sont désactivés. Réactivez-les dans les Paramètres.",
   "orb.notNow": "Pas maintenant",
