@@ -249,30 +249,100 @@ def test_the_workflow_sets_the_cap_on_the_merge_and_the_code_default_asks_nothin
     assert cs.per_run_cap({"COMPANY_SITES_PER_RUN": "600"}) == 600
 
 
-def test_the_lookup_sends_no_key(monkeypatch):
-    seen = {}
+class _R:
+    status = 200
+    headers: dict = {}
 
-    class _R:
-        status = 200
-        headers = {}
+    def __enter__(self):
+        return self
 
-        def __enter__(self):
-            return self
+    def __exit__(self, *a):
+        return False
 
-        def __exit__(self, *a):
-            return False
+    def read(self, *a):
+        return b'{"data": []}'
 
-        def read(self, *a):
-            return b'{"data": []}'
+
+@pytest.fixture
+def keyless_after():
+    from sourcing import ats
+    yield ats
+    ats.disable_freehire_key()
+
+
+def test_the_lookup_carries_the_paid_key_as_the_other_freehire_calls_do(monkeypatch, keyless_after):
+    ats = keyless_after
+    seen: list = []
 
     def urlopen(req, timeout=None):
-        seen.update(dict(req.header_items()))
+        seen.append(dict(req.header_items()))
         return _R()
     import urllib.request
-    monkeypatch.setenv("FREEHIRE_API_KEY", "secret-not-to-send")
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    assert cs.http_get("https://freehire.me/api/v1/companies?q=x&limit=5")[0] == 200
-    assert "Authorization" not in seen and "User-agent" in seen
+    url = "https://freehire.me/api/v1/companies?q=x&limit=5"
+    assert ats.enable_freehire_key({"FREEHIRE_API_KEY": "test-key-123"})
+    assert cs.http_get(url)[0] == 200
+    assert seen[-1]["Authorization"] == ats.freehire_auth_headers(url)["Authorization"]
+    assert seen[-1]["Authorization"] == "Bearer test-key-123"
+    assert "test-key-123" not in url and "User-agent" in seen[-1]
+
+
+def test_without_the_key_the_build_asks_nothing_and_publishes_what_is_saved(
+        tmp_path, monkeypatch, keyless_after):
+    ats = keyless_after
+    _resolve(_rows(), tmp_path, FakeFreehire({"Toast": "toasttab.com"}))   # saved earlier
+    ats.disable_freehire_key()
+    import urllib.request
+
+    def urlopen(*a, **k):
+        raise AssertionError("asked freehire without the key")
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    logs: list = []
+    domains, stats = cs.resolve(_rows(), tmp_path, per_run=600, minutes=5, now=1e12,
+                                log=lambda *a: logs.append(" ".join(map(str, a))))
+    assert domains == {"toast": "toasttab.com"} and stats["asked"] == 0
+    assert stats["stopped"] == "no API key"
+    assert any("no freehire API key in use" in line for line in logs)
+
+
+def test_with_the_key_the_build_asks(tmp_path, monkeypatch, keyless_after):
+    ats = keyless_after
+    ats.enable_freehire_key({"FREEHIRE_API_KEY": "test-key-123"})
+    fh = FakeFreehire({"Toast": "toasttab.com"})
+    monkeypatch.setattr(cs, "http_get", fh)
+    calls = []
+    real = cs._Asker.ask
+
+    def ask(self, name):
+        calls.append(name)
+        return real(self, name)
+    monkeypatch.setattr(cs._Asker, "ask", ask)
+    domains, stats = cs.resolve(_rows(), tmp_path, per_run=600, minutes=5, sleep=lambda s: None,
+                                log=lambda *a: None)
+    assert calls == ["Toast", "Comagine Health", "Millwood"]
+    assert domains == {"toast": "toasttab.com"}
+
+
+def test_the_key_is_never_logged(tmp_path, monkeypatch, capsys, keyless_after):
+    ats = keyless_after
+    ats.enable_freehire_key({"FREEHIRE_API_KEY": "test-key-123"})
+    monkeypatch.setattr(cs, "http_get", FakeFreehire({}, script=[500, 500, 500]))
+    cs.resolve(_rows(), tmp_path, per_run=600, minutes=5, sleep=lambda s: None)
+    assert "test-key-123" not in capsys.readouterr().out
+
+
+def test_the_merge_job_gets_the_key_from_the_secret_and_the_app_never_reads_it():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    wf = (root / ".github" / "workflows" / "feed.yml").read_text()
+    merge = wf.split("- name: Merge the shards and build the feed", 1)[1].split("- name:", 1)[0]
+    assert "FREEHIRE_API_KEY: ${{ secrets.FREEHIRE_API_KEY }}" in merge
+    runtime = sorted((root / "ui").rglob("*.py")) + sorted((root / "ui").rglob("*.js")) \
+        + [root / "sourcing" / "feedclient.py", root / "sourcing" / "employer_domain.py"]
+    for f in runtime:
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        assert "FREEHIRE_API_KEY" not in text and "enable_freehire_key" not in text, f
+        assert "company_sites import" not in text and "import company_sites" not in text, f
 
 
 # --------------------------------------------------------------------------- the published map

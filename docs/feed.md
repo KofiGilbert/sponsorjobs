@@ -487,7 +487,8 @@ freehire and freehire's logo service, 61; with both, about 69. So:
 
 - **The merge job looks each company up once.** After the rows are final, `build_feed.py`
   (`company_sites_step`) asks freehire's public company search,
-  `GET https://freehire.me/api/v1/companies?q=<name>&limit=5`, keyless, for companies whose
+  `GET https://freehire.me/api/v1/companies?q=<name>&limit=5`, with the API plan key
+  (`FREEHIRE_API_KEY`, sent as the other freehire calls send it), for companies whose
   website is not known yet, most jobs first (the top 2,000 of ~21,000 companies hold 86% of the
   jobs). A result counts only when its name is the same words as ours (`company_key`: case,
   punctuation, a leading "The" and legal suffixes ignored); its `website` becomes a domain
@@ -499,7 +500,9 @@ freehire and freehire's logo service, 61; with both, about 69. So:
   gone from the feed is forgotten after 180 days. A failed request is not written down.
 - **Capped and polite.** `COMPANY_SITES_PER_RUN` lookups per run (code default 0; the workflow
   sets 600) inside `COMPANY_SITES_MINUTES` (6), one request every 0.5 s at most, the crawl's
-  User-Agent, no key. A 429 is waited out once and a second stops the step; so do 3 failures in a
+  User-Agent. Never keyless: freehire's terms limit keyless use to personal, non-commercial use,
+  so with no key in use the step asks nothing, logs "no freehire API key in use", and publishes
+  the saved websites. A 429 is waited out once and a second stops the step; so do 3 failures in a
   row, or the API reporting that it ignored `q`. Measured live (15 companies): about 0.5 s a
   lookup, so a run spends about 5 minutes, and the first full fill (~21,000 lookups) takes 4 to
   5 days at 8 runs a day; the top 2,000 companies (86% of the jobs) are done in the first 4

@@ -369,7 +369,8 @@ def freehire_sponsor_pass(w, data_dir, log=print, **kw) -> dict:
 def company_sites_step(rows: list[dict], data_dir, log=print) -> dict:
     """{company key: domain} for the feed's companies (sourcing/company_sites.py): the saved
     answers, plus up to COMPANY_SITES_PER_RUN new lookups (default 0: none; the workflow's merge
-    job sets it) asked of freehire's keyless company search, most jobs first. Never raises and
+    job sets it) asked of freehire's company search with the API plan key (none without the
+    key: the step then only publishes what is saved), most jobs first. Never raises and
     never stops the feed: a failure publishes the feed with what is already known."""
     try:
         from sourcing.company_sites import resolve

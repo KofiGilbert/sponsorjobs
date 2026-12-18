@@ -3,8 +3,9 @@
 The app used to guess an employer's website from its name ("Toast" -> toast.com), and most
 guesses had no logo behind them. A test on 100 real board companies (2026-12-18) found a
 picture for 23 that way, and for about 69 when the company's real website came first. So the
-feed build asks freehire's public company search once per company
-(`GET https://freehire.me/api/v1/companies?q=<name>&limit=5`, keyless), keeps the website of the
+feed build asks freehire's company search once per company
+(`GET https://freehire.me/api/v1/companies?q=<name>&limit=5`) with our paid API plan key,
+keeps the website of the
 result whose name is the same words as ours (sourcing/employer_domain.company_key), and
 publishes a small company -> domain map next to the list (sourcing/feedfile.write_companies).
 The app reads it and asks the logo services for that domain first (ui/app.py /api/logo).
@@ -17,9 +18,13 @@ Rules:
   (scripts/feed_state.py). "None" is asked again after NONE_RECHECK_DAYS, a website after
   SITE_RECHECK_DAYS. An entry for a company no longer in the feed is forgotten after
   FORGET_DAYS.
+* Paid key only: freehire's terms limit keyless use to personal, non-commercial use, so every
+  lookup carries the API plan key (FREEHIRE_API_KEY, switched on by scripts/build_feed.py main ->
+  sourcing.ats.enable_freehire_key, sent as sourcing.ats.freehire_auth_headers sends it). With
+  no key in use the step asks nothing (it says so in the log) and publishes the saved answers.
 * Capped and polite: at most COMPANY_SITES_PER_RUN lookups per run (code default 0 = no
   lookups, the workflow sets the real number) within COMPANY_SITES_MINUTES, one request every
-  INTERVAL seconds at most, the crawl's identifying User-Agent, no key. A 429 is waited out
+  INTERVAL seconds at most, the crawl's identifying User-Agent. A 429 is waited out
   once (Retry-After), a second one stops the step; so do MAX_ERRORS failures in a row.
 * Never in the way: `resolve` never raises; whatever it found is used and the feed publishes.
 """
@@ -57,8 +62,11 @@ def _ua() -> str:
 
 def http_get(url: str, timeout: float = TIMEOUT):
     """GET a JSON endpoint -> (status, headers, body). An HTTP error comes back as a status.
-    Keyless on purpose: no Authorization header, whatever the environment holds."""
-    req = urllib.request.Request(url, headers={"User-Agent": _ua(), "Accept": "application/json"})
+    Carries the freehire API plan key exactly as sourcing.ats sends it (Authorization: Bearer,
+    https://freehire.me only, never in the URL, never logged)."""
+    from .ats import freehire_auth_headers
+    req = urllib.request.Request(url, headers={"User-Agent": _ua(), "Accept": "application/json",
+                                               **freehire_auth_headers(url)})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, dict(resp.headers.items()), json.load(resp)
@@ -269,6 +277,14 @@ def _resolve(rows, data_dir, stats, *, per_run, minutes, http, sleep, clock, now
     stats["companies"] = len(groups)
     stats["jobs"] = sum(g["jobs"] for g in groups)
     cache = load_cache(data_dir)
+    if per_run > 0 and http is None:
+        from .ats import freehire_keyed
+        if not freehire_keyed():
+            # Never keyless in the build: the terms allow that for personal use only.
+            log("[company-sites] no freehire API key in use: no lookups this run "
+                "(the saved websites still publish)")
+            stats["stopped"] = "no API key"
+            per_run = 0
     asker = _Asker(per_run, clock() + minutes * 60, http=http or http_get, sleep=sleep,
                    clock=clock, log=log)
     changed = False
@@ -298,7 +314,7 @@ def _resolve(rows, data_dir, stats, *, per_run, minutes, http, sleep, clock, now
     stats["asked"] = asker.used
     stats["errors"] = asker.errors
     stats["rate_limited"] = asker.limited
-    stats["stopped"] = asker.stopped
+    stats["stopped"] = asker.stopped or stats["stopped"]
     keep = {k for g in groups for k in g["keys"]}
     stale = [k for k, v in cache.items() if k not in keep and now - v["at"] > FORGET_DAYS * DAY]
     for k in stale:
