@@ -5380,6 +5380,30 @@ _LOGO_CACHE: "OrderedDict[str, tuple]" = OrderedDict()   # domain -> (bytes, mim
 _LOGO_CACHE_MAX = 400          # the page caches each logo for a week, so this only spares refetches
 _LOGO_LOCK = threading.Lock()
 _LOGO_MISS_MAX = 1500          # a miss is a ~650B generated avatar; real logos are multi-kB
+# Speed (2026-12-17). Every lookup used to run on the page's own request, up to three network
+# calls of 6 s each, and the memory cache was empty after every restart, so the first minute after
+# a launch refetched every logo while the window's 6 connections to the engine sat in that queue
+# (logo requests of 10 to 15 s, and Home and the account read waiting behind them). Now: answers
+# are kept on disk (a found logo for 30 days, a real "no logo" for 3), a lookup runs once per
+# domain on a small pool, and a page waits at most _LOGO_WAIT for one it does not know yet (the
+# lookup finishes in the background, so the next ask is instant). When the sources cannot be
+# reached at all, nothing is written down: it is asked again after _LOGO_DOWN_TTL.
+_LOGO_DIR = _DATA / "logo_cache" / "v3"   # v3: answers made with the visibility check below
+_LOGO_HIT_TTL = 30 * 86400
+_LOGO_MISS_TTL = 3 * 86400
+_LOGO_DOWN_TTL = 120.0
+_LOGO_WAIT = 3.0               # under Home's own 4 s cap on its logo check (app.js HOME_LOGO_WAIT)
+_LOGO_TIMEOUT = 5              # each source's network timeout, inside the pool
+_LOGO_WORKERS = 8
+_LOGO_DISK_MAX = 4000          # files kept on disk; the oldest go first
+_LOGO_PENDING: dict = {}       # domain -> Future of the lookup running now
+_LOGO_DOWN: dict = {}          # domain -> time until which the sources are not asked again
+_LOGO_QUEUE: list = []         # the lookup queue, made with its daemon workers on first use
+_LOGO_WRITES = [0]
+_LOGO_INK_LEVEL = 208          # a pixel "shows" on white when a channel is at least ~48 below 255
+_LOGO_INK_SHARE = 0.015        # ...and a logo needs at least 1.5% of its area showing
+_LOGO_EXT = {"image/webp": "webp", "image/x-icon": "ico", "image/png": "png"}
+_LOGO_MIME = {v: k for k, v in _LOGO_EXT.items()}
 # Trailing words of a LEGAL filing name (sourcing/brands.py keeps the same idea for display).
 _CO_LEGAL = frozenset("""
 inc incorporated llc corp corporation co company ltd limited lp llp pllc plc pbc pc gmbh ag sa
@@ -5513,59 +5537,306 @@ def _domain_is_its_own_site(domain: str) -> bool:
                                         "domain may be for sale", "this domain is parked"))
 
 
+class _LogoDown(Exception):
+    """The logo sources could not be reached (offline, a timeout): not an answer about the logo."""
+
+
+def _logo_visible(raw: bytes) -> bool:
+    """Can this logo be seen on the white logo tile? False when it is blank, fully transparent,
+    or drawn only in white or near-white (a white-on-transparent favicon made for a dark header,
+    such as AHU Technologies', showed as an empty white tile, 2026-12-17). The image is laid on
+    white and counted: it needs some pixels with a channel clearly below white. A format this
+    cannot read (SVG) is kept, as before."""
+    try:
+        import io
+
+        from PIL import Image, ImageChops
+        with Image.open(io.BytesIO(raw)) as im:
+            im.load()
+            rgba = im.convert("RGBA")
+        rgba.thumbnail((64, 64))
+        tile = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        tile.alpha_composite(rgba)
+        r, g, b, _ = tile.split()
+        # each pixel's darkest channel: white stays 255, any colour or grey that shows is well below
+        hist = ImageChops.darker(ImageChops.darker(r, g), b).histogram()
+    except Exception:                                 # noqa: BLE001 - unreadable here: keep it
+        return True
+    ink = sum(hist[:_LOGO_INK_LEVEL])
+    return ink / max(1, tile.size[0] * tile.size[1]) >= _LOGO_INK_SHARE
+
+
 def _fetch_logo(domain: str):
     """A real logo for a domain, or (None, None) on a miss. Two keyless sources, best first:
     apistemic (clean multi-kB WebP logos, but returns a small generated placeholder on a miss, so
     we size-gate it), then DuckDuckGo's favicon service (broad coverage, smaller icons, a true 404
     on a miss so no gate needed). DuckDuckGo follows redirects, so for a guessed domain it is used
-    only when the domain is still its own site; a miss falls through to our own monogram."""
+    only when the domain is still its own site; a miss falls through to our own monogram.
+    A logo that cannot be seen on the white tile (_logo_visible) counts as a miss. Raises
+    _LogoDown when a source could not be reached and nothing usable came back, so an offline
+    moment is never remembered as "this company has no logo"."""
+    import urllib.error
     import urllib.parse
     import urllib.request
     ua = {"User-Agent": "resume-agent/1.0 (job board logos)"}
+    down = False
     try:
         req = urllib.request.Request(
             "https://logos-api.apistemic.com/domain:" + urllib.parse.quote(domain), headers=ua)
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with urllib.request.urlopen(req, timeout=_LOGO_TIMEOUT) as r:
             raw = r.read()
-        if raw and len(raw) >= _LOGO_MISS_MAX:        # big enough to be a real logo, not a placeholder
+        if raw and len(raw) >= _LOGO_MISS_MAX and _logo_visible(raw):   # a real, visible logo
             return raw, "image/webp"
-    except Exception:                                 # noqa: BLE001 - network blip / unknown domain
+    except urllib.error.HTTPError:                    # the source answered: no logo there
         pass
+    except Exception:                                 # noqa: BLE001 - network blip / timeout
+        down = True
     if domain not in _TRUSTED_LOGO_DOMAINS and not _domain_is_its_own_site(domain):
+        if down:
+            raise _LogoDown(domain)
         return None, None
     try:                                              # DuckDuckGo 404s on a genuine miss (raises here)
         req = urllib.request.Request(
             "https://icons.duckduckgo.com/ip3/" + domain + ".ico", headers=ua)
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with urllib.request.urlopen(req, timeout=_LOGO_TIMEOUT) as r:
             raw = r.read()
-        if raw and len(raw) > 100:                    # a real favicon, not an empty body
+        if raw and len(raw) > 100 and _logo_visible(raw):   # a real favicon that shows on white
             return raw, "image/x-icon"
-    except Exception:                                 # noqa: BLE001 - no favicon -> monogram
+    except urllib.error.HTTPError:                    # no favicon -> monogram
         pass
+    except Exception:                                 # noqa: BLE001 - network blip / timeout
+        down = True
+    if down:
+        raise _LogoDown(domain)
     return None, None
+
+
+def _logo_file(domain: str) -> str:
+    import hashlib
+    return hashlib.sha256(domain.encode("utf-8")).hexdigest()[:32]
+
+
+def _logo_disk_get(domain: str):
+    """The answer kept on disk: (bytes, mimetype), (None, None) for a known miss, or None when
+    there is no answer (or it is too old)."""
+    now = time.time()
+    name = _logo_file(domain)
+    for ext, ttl in (*((e, _LOGO_HIT_TTL) for e in _LOGO_MIME), ("miss", _LOGO_MISS_TTL)):
+        path = _LOGO_DIR / f"{name}.{ext}"
+        try:
+            age = now - path.stat().st_mtime
+        except OSError:
+            continue
+        if age > ttl:
+            continue
+        if ext == "miss":
+            return None, None
+        try:
+            return path.read_bytes(), _LOGO_MIME[ext]
+        except OSError:
+            return None
+    return None
+
+
+def _logo_disk_put(domain: str, hit) -> None:
+    """Keep this answer on disk (one file per domain; a miss is an empty .miss). Never raises."""
+    data, mime = hit or (None, None)
+    name = _logo_file(domain)
+    try:
+        _LOGO_DIR.mkdir(parents=True, exist_ok=True)
+        for old in _LOGO_DIR.glob(name + ".*"):
+            old.unlink(missing_ok=True)
+        ext = _LOGO_EXT.get(mime or "", "") if data else "miss"
+        if not ext:
+            return
+        tmp = _LOGO_DIR / f"{name}.{ext}.tmp"
+        tmp.write_bytes(data or b"")
+        os.replace(tmp, _LOGO_DIR / f"{name}.{ext}")
+        _LOGO_WRITES[0] += 1
+        if _LOGO_WRITES[0] % 200 == 0:
+            _logo_disk_prune()
+    except OSError:
+        pass
+
+
+def _logo_disk_prune() -> None:
+    """Keep the disk cache under _LOGO_DISK_MAX files, dropping the oldest. Never raises."""
+    try:
+        files = [(f.stat().st_mtime, f) for f in _LOGO_DIR.iterdir() if f.is_file()]
+    except OSError:
+        return
+    if len(files) <= _LOGO_DISK_MAX:
+        return
+    files.sort(key=lambda t: t[0])
+    for _, f in files[:len(files) - _LOGO_DISK_MAX]:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
+def _logo_remember(domain: str, hit) -> None:
+    with _LOGO_LOCK:
+        _LOGO_CACHE[domain] = hit
+        _LOGO_CACHE.move_to_end(domain)
+        while len(_LOGO_CACHE) > _LOGO_CACHE_MAX:
+            _LOGO_CACHE.popitem(last=False)
+
+
+def _logo_known(domain: str):
+    """The answer for this domain without any network: (bytes, mimetype), (None, None) for a known
+    miss, or None when it is not known yet."""
+    with _LOGO_LOCK:
+        hit = _LOGO_CACHE.get(domain)
+        if hit is not None:
+            _LOGO_CACHE.move_to_end(domain)
+            return hit
+    hit = _logo_disk_get(domain)
+    if hit is not None:
+        _logo_remember(domain, hit)
+    return hit
+
+
+def _logo_resolve(domain: str):
+    """Look the logo up (on the pool) and keep the answer, in memory and on disk."""
+    try:
+        hit = _fetch_logo(domain) or (None, None)     # (bytes, mimetype) or (None, None)
+    except _LogoDown:
+        with _LOGO_LOCK:
+            _LOGO_DOWN[domain] = time.time() + _LOGO_DOWN_TTL
+        return None, None
+    except Exception:                                 # noqa: BLE001 - treat as unreachable
+        traceback.print_exc()
+        with _LOGO_LOCK:
+            _LOGO_DOWN[domain] = time.time() + _LOGO_DOWN_TTL
+        return None, None
+    _logo_remember(domain, hit)
+    _logo_disk_put(domain, hit)
+    return hit
+
+
+def _logo_worker(q) -> None:
+    while True:
+        domain, fut = q.get()
+        if not fut.set_running_or_notify_cancel():
+            continue
+        try:
+            fut.set_result(_logo_resolve(domain))
+        except BaseException as exc:                  # noqa: BLE001 - handed to the waiting page
+            fut.set_exception(exc)
+
+
+def _logo_lookup(domain: str):
+    """The running (or a new) lookup for this domain: one per domain at a time. The workers are
+    daemon threads, so a lookup still on the network never holds up quitting the app."""
+    import queue
+    from concurrent.futures import Future
+    with _LOGO_LOCK:
+        fut = _LOGO_PENDING.get(domain)
+        if fut is not None:
+            return fut
+        if not _LOGO_QUEUE:
+            q = queue.Queue()
+            for i in range(_LOGO_WORKERS):
+                threading.Thread(target=_logo_worker, args=(q,), name=f"logo-{i}", daemon=True).start()
+            _LOGO_QUEUE.append(q)
+        fut = Future()
+        _LOGO_PENDING[domain] = fut
+        _LOGO_QUEUE[0].put((domain, fut))
+
+    def _done(_f, domain=domain):
+        with _LOGO_LOCK:
+            if _LOGO_PENDING.get(domain) is _f:
+                _LOGO_PENDING.pop(domain, None)
+    fut.add_done_callback(_done)
+    return fut
+
+
+def _logo_down(domain: str) -> bool:
+    with _LOGO_LOCK:
+        until = _LOGO_DOWN.get(domain)
+        if until is None:
+            return False
+        if until > time.time():
+            return True
+        _LOGO_DOWN.pop(domain, None)
+        return False
+
+
+def _logo_domain_of(j: dict) -> str:
+    """The domain /api/logo looks up for a job row: the same company and host app.js logoSrc()
+    sends (the display name, and the posting address's host)."""
+    from urllib.parse import urlsplit
+    co = (j.get("display_name") or j.get("company") or "?") if isinstance(j, dict) else "?"
+    link = (j.get("url") or j.get("posting_url") or j.get("apply_url") or j.get("job_url") or "") \
+        if isinstance(j, dict) else ""
+    try:
+        host = urlsplit(str(link)).hostname or ""
+    except ValueError:
+        host = ""
+    return _guess_company_domain(str(co), host)
+
+
+def _logo_known_missing(j: dict) -> bool:
+    """Is it already known that this row's company shows no logo (no confident domain, or a looked
+    up miss, which includes a logo that cannot be seen on the white tile)? Never touches the
+    network; a logo not looked up yet is not missing."""
+    domain = _logo_domain_of(j)
+    if not domain:
+        return True
+    hit = _logo_known(domain)
+    return hit is not None and not hit[0]
+
+
+def _home_with_logos(rows: list, need: int) -> list:
+    """Home shows only employers whose real logo loads (Kofi, 2026-12-16): the rows already known
+    to have none are left out here, in rank order, so the page never gets them; the page still
+    checks the rest. Walks only as far as `need` kept rows."""
+    out = []
+    for j in rows:
+        if not _logo_known_missing(j):
+            out.append(j)
+            if len(out) >= need:
+                break
+    return out
+
+
+def _home_logo_rows(rows: list, page, per_page) -> list:
+    """Home's ranked rows without the ones known to have no logo, as far as this page reaches."""
+    from sourcing.filters import paginate
+    _, _, page, per_page = paginate([], page, per_page)
+    return _home_with_logos(rows, page * per_page)
 
 
 @app.get("/api/logo")
 def company_logo():
     domain = _guess_company_domain(request.args.get("company", ""), request.args.get("host", ""))
     if not domain:
-        return ("", 404)
-    with _LOGO_LOCK:
-        hit = _LOGO_CACHE.get(domain)
-        if hit is not None:
-            _LOGO_CACHE.move_to_end(domain)
+        return _logo_none()
+    hit = _logo_known(domain)
     if hit is None:
-        hit = _fetch_logo(domain)                     # (bytes, mimetype) or (None, None)
-        with _LOGO_LOCK:
-            _LOGO_CACHE[domain] = hit
-            while len(_LOGO_CACHE) > _LOGO_CACHE_MAX:
-                _LOGO_CACHE.popitem(last=False)
+        if _logo_down(domain):                        # offline a moment ago: not asked again yet
+            return _logo_none()
+        from concurrent.futures import TimeoutError as _Timeout
+        try:
+            hit = _logo_lookup(domain).result(timeout=_LOGO_WAIT)
+        except _Timeout:                              # still looking: this page goes without
+            return _logo_none()
+        if not hit[0] and _logo_down(domain):
+            return _logo_none()
     data, mime = hit or (None, None)
     if not data:
-        return ("", 404)
+        return _logo_none()
     resp = app.response_class(data, mimetype=mime or "image/webp")
     resp.headers["Cache-Control"] = "public, max-age=604800"
     return resp
+
+
+def _logo_none():
+    """No logo: the page's image fails and it shows its no-logo look (Home leaves the job out).
+    Every reply carries no-store (_no_store), so a later page always asks again; answers already
+    known come from the memory or disk cache in milliseconds."""
+    return app.response_class("", status=404)
 
 
 # ------------------------------------------------------------------ sourcing (watchlist)
@@ -5845,6 +6116,7 @@ def jobs_list():
                 fit_ranked = False
                 if a.get("home") == "1":
                     filtered, fit_ranked = _home_fit_rank(filtered)
+                    filtered = _home_logo_rows(filtered, a.get("page", 1), a.get("per_page", 30))
                 page_jobs, count, page, per_page = paginate(filtered, a.get("page", 1),
                                                             a.get("per_page", 30))
                 page_jobs = _jobs_with_sessions(_jobs_mark([dict(j) for j in page_jobs]))   # never mutate the cached rows
@@ -5896,6 +6168,7 @@ def jobs_list():
         fit_ranked = False
         if a.get("home") == "1":
             filtered, fit_ranked = _home_fit_rank(filtered)
+            filtered = _home_logo_rows(filtered, a.get("page", 1), a.get("per_page", 30))
         page_jobs, count, page, per_page = paginate(filtered, a.get("page", 1), a.get("per_page", 30))
         page_jobs = _jobs_with_sessions(_jobs_mark([dict(j) for j in page_jobs]))
         refreshed = _sponsors().get_meta("jobs_refreshed_at")
@@ -5995,6 +6268,7 @@ def _jobs_search_view(jobs: list[dict], header: dict):
             filtered = [j for j in filtered if j.get("source_id") not in hidden]
         if home:
             filtered, fit_ranked = _home_fit_rank(filtered)
+            filtered = _home_logo_rows(filtered, page, per_page)
         page_jobs, count, page, per_page = paginate(filtered, page, per_page)
     page_jobs = _jobs_with_sessions(_jobs_mark([dict(j) for j in page_jobs]))   # never mutate cached rows
     saved = _saved_ids()                             # overlay the user's bookmarks
@@ -13944,8 +14218,41 @@ def _broker_post(path: str, body: dict):
         return r.status_code, None
 
 
+# Reads of the same broker address that overlap share one round trip (2026-12-17): at launch the
+# account read (/api/account/status) and the job list's access check (_access_state) both asked
+# /me/usage at the same moment. Only calls already in flight are shared; a call made after one
+# finishes always asks again, so nothing here can show an old plan or trial.
+_BROKER_INFLIGHT: dict = {}
+_BROKER_INFLIGHT_LOCK = threading.Lock()
+
+
 def _broker_get(path: str):
-    """GET against the broker with the account's auth. Returns (status_code, json_or_None)."""
+    """GET against the broker with the account's auth. Returns (status_code, json_or_None). A call
+    for the same path and account that is already running is joined instead of repeated."""
+    from concurrent.futures import Future
+    key = (path, _cred("TAILOR_ACCOUNT_TOKEN") or "")
+    with _BROKER_INFLIGHT_LOCK:
+        fut = _BROKER_INFLIGHT.get(key)
+        leader = fut is None
+        if leader:
+            fut = Future()
+            _BROKER_INFLIGHT[key] = fut
+    if not leader:
+        return fut.result()
+    try:
+        out = _broker_get_once(path)
+        fut.set_result(out)
+        return out
+    except BaseException as exc:                  # noqa: BLE001 - the joiners see the same error
+        fut.set_exception(exc)
+        raise
+    finally:
+        with _BROKER_INFLIGHT_LOCK:
+            if _BROKER_INFLIGHT.get(key) is fut:
+                _BROKER_INFLIGHT.pop(key, None)
+
+
+def _broker_get_once(path: str):
     import requests
     try:
         r = requests.get(f"{BROKER_URL}{path}", headers=_broker_headers(), timeout=15)
@@ -13966,8 +14273,14 @@ def account_status():
     "Get the pass" goes straight to Stripe only when there is one) and its tier with what is left (so the profile badge and the
     Upgrade panel show the pass, its end date, interviews and packages). Anonymous ->
     {email: null}."""
-    st, data = _broker_get("/account/me")
-    st2, usage = _broker_get("/me/usage")
+    # The two reads run side by side (they used to run one after the other, two round trips on
+    # every page that shows the plan).
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="acct") as ex:
+        f_me = ex.submit(_broker_get, "/account/me")
+        f_usage = ex.submit(_broker_get, "/me/usage")
+        st, data = f_me.result()
+        st2, usage = f_usage.result()
     u = usage if st2 == 200 and isinstance(usage, dict) else {}
     extra = {"plan": u.get("tier") or u.get("plan"), "pass_until": u.get("pass_until"),
              "interviews_left": u.get("interviews_left"), "packages_left": u.get("packages_left"),
