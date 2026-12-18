@@ -85,7 +85,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .feedfile import (FEED_VERSION, JD_DIR, JOBS_FILE, MANIFEST_FILE, PARTS_DIR, RowCompactor,
                        load_feed_file, loads_maybe_gz, read_removed, recency_key, shard_for,
-                       stable_block_ok)
+                       stable_block_ok, companies_block_ok)
 
 CHECK_EVERY = 3600          # a new list is looked for at most once an hour
 RETRY_AFTER = 300           # a failed download is not retried for 5 min, doubling per failure...
@@ -105,6 +105,7 @@ PART_WORKERS = 2            # list parts downloaded at once
 PART_TRIES = 4              # tries per part within one attempt (finished parts are never refetched)
 PART_PAUSE = 2              # seconds between a part's tries (doubling)
 STATE_FILE = "feed_state.json"
+COMPANIES_FILE = "companies.json.gz"   # the company -> website map (feedfile.write_companies)
 # The parsed list, kept beside jobs.json.gz so a launch loads it in well under a second instead of
 # re-reading the JSON (8.5 s for 351k rows on the owner's Mac, 2026-12-17, with the GIL held the
 # whole time, so every other request of the first seconds waited too). marshal keeps shared values
@@ -332,6 +333,7 @@ class StaticFeed:
         self._header: dict = {}
         self._loaded_mtime: float | None = None
         self._by_id: tuple[float | None, dict] | None = None
+        self._companies: tuple[str, dict] | None = None    # (sha256, {company key: domain})
 
     # -- persisted state ---------------------------------------------------------------- #
 
@@ -816,7 +818,9 @@ class StaticFeed:
         if self._parts:
             man = self._read_manifest()
             if man is not None:
-                return self._download_parts(man)
+                landed = self._download_parts(man)
+                self._sync_companies(man.get("companies"))
+                return landed
         return self._download_single()
 
     def _read_manifest(self) -> dict | None:
@@ -841,7 +845,8 @@ class StaticFeed:
         if not isinstance(man, dict):
             return None
         top = {"generated_at": man.get("generated_at"),
-               "feed_version": man.get("feed_version", FEED_VERSION)}
+               "feed_version": man.get("feed_version", FEED_VERSION),
+               "companies": man.get("companies")}
         if self._slice_only and stable_block_ok(man.get("slice")):
             return {**man["slice"], **top, "kind": "stable", "board_count": man.get("count")}
         stable = man.get("stable")
@@ -853,6 +858,77 @@ class StaticFeed:
                                            for f in parts["files"])):
             return None
         return {**parts, **top, "kind": "parts"}
+
+    # -- the company -> website map (2026-12-18, sourcing/company_sites.py) ---------------- #
+
+    @property
+    def companies_path(self) -> Path:
+        return self.cache_dir / COMPANIES_FILE
+
+    def _sync_companies(self, block) -> bool:
+        """Fetch the manifest's company -> website map when it changed (its sha256 names it), into
+        feed_cache/companies.json.gz. Only for logos, so it never fails the list's download: any
+        error leaves the copy already held (or none). Returns True when a new map landed."""
+        if not companies_block_ok(block):
+            return False
+        with self._lock:
+            if (self._state.get("companies_sha") == block["sha256"]
+                    and self.companies_path.exists()):
+                return False
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(self.cache_dir), prefix=COMPANIES_FILE + ".", suffix=".part")
+        try:
+            with os.fdopen(fd, "wb") as out:
+                def get(auth, out=out):
+                    out.seek(0)
+                    out.truncate()
+                    return self._stream(f"{self.base_url}/{block['url']}", dict(auth), out, None)
+                status, _ = self._authed(get)
+            if status != 200 or not _part_ok(Path(tmp), block):
+                return False
+            os.replace(tmp, self.companies_path)
+            with self._lock:
+                self._state["companies_sha"] = block["sha256"]
+                self._companies = None
+                self._save_state()
+            return True
+        except Exception as exc:                          # noqa: BLE001 - logos only: never fatal
+            print(f"[feed] company websites not updated: {type(exc).__name__}: {exc}"[:240], flush=True)
+            return False
+        finally:
+            _unlink(tmp)
+
+    def company_domains(self) -> dict:
+        """{company key: domain} from the cached map ({} when there is none). Read from disk once
+        per map version; no network."""
+        sha = str(self._state.get("companies_sha") or "")
+        cached = self._companies
+        if cached is not None and cached[0] == sha:
+            return cached[1]
+        domains: dict = {}
+        if sha:
+            try:
+                data = loads_maybe_gz(self.companies_path.read_bytes())
+                d = data.get("domains") if isinstance(data, dict) else None
+                if isinstance(d, dict):
+                    domains = {str(k): str(v) for k, v in d.items() if isinstance(v, str)}
+            except Exception:                             # noqa: BLE001 - missing / unreadable: none
+                domains = {}
+        self._companies = (sha, domains)
+        return domains
+
+    def company_domain(self, *names) -> str:
+        """The website domain the feed holds for the first of these company names that has one
+        (the name as shown, then its legal name), or ""."""
+        from .employer_domain import company_key
+        domains = self.company_domains()
+        if not domains:
+            return ""
+        for n in names:
+            k = company_key(str(n or ""))
+            if k and domains.get(k):
+                return domains[k]
+        return ""
 
     @property
     def parts_root(self) -> Path:

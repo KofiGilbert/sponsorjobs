@@ -366,6 +366,20 @@ def freehire_sponsor_pass(w, data_dir, log=print, **kw) -> dict:
     return s
 
 
+def company_sites_step(rows: list[dict], data_dir, log=print) -> dict:
+    """{company key: domain} for the feed's companies (sourcing/company_sites.py): the saved
+    answers, plus up to COMPANY_SITES_PER_RUN new lookups (default 0: none; the workflow's merge
+    job sets it) asked of freehire's keyless company search, most jobs first. Never raises and
+    never stops the feed: a failure publishes the feed with what is already known."""
+    try:
+        from sourcing.company_sites import resolve
+        domains, _ = resolve(rows, data_dir, log=log)
+        return domains
+    except Exception as exc:                             # noqa: BLE001 - never kill the build
+        log(f"[build_feed] company websites skipped: {type(exc).__name__}: {exc}")
+        return {}
+
+
 def workday_gate_line(summary: dict, index: int = 0, count: int = 1) -> str:
     """The log line for one crawl's Workday gate (sourcing/workday.py WorkdayRunGate): requests
     used against the run's budget, the instances closed after a persistent 429, and how many
@@ -540,8 +554,13 @@ def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = 
     # re-sends only the parts whose rows changed (sourcing/feedfile.write_stable).
     from sourcing.feedfile import STABLE_STATE_DIR, save_stable_state
     prev_dir = Path(data_dir) / STABLE_STATE_DIR
-    manifest = write_feed(out_dir, rows, jd_by_id, jobs_url=jobs_url, prev_dir=prev_dir)
+    companies = company_sites_step(rows, data_dir, log=log)
+    manifest = write_feed(out_dir, rows, jd_by_id, jobs_url=jobs_url, prev_dir=prev_dir,
+                          companies=companies)
     save_stable_state(out_dir, prev_dir)
+    cs = manifest.get("companies") or {}
+    log(f"[build_feed] company websites: {cs.get('count', 0)} names in {cs.get('url', 'no file')} "
+        f"({cs.get('bytes', 0)} bytes)")
     st = manifest.get("stable") or {}
     log(f"[build_feed] stable layout: {len(st.get('files') or [])} parts, "
         f"{(st.get('removed') or {}).get('count', 0)} removed rows, version {st.get('version')}")

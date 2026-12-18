@@ -5376,7 +5376,7 @@ def open_external_link_page():
 # only its LEGAL suffix dropped ("Taboola Inc" -> taboola.com). Descriptive words ("Labs",
 # "Systems", "Technologies", "Group") stay part of the name, and the favicon fallback first
 # checks that the guessed domain is still its own site (not a redirect to someone else's).
-_LOGO_CACHE: "OrderedDict[str, tuple]" = OrderedDict()   # domain -> (bytes, mimetype) | (None, None), LRU
+_LOGO_CACHE: "OrderedDict[str, tuple]" = OrderedDict()   # key -> (bytes, mimetype) | (None, None), LRU
 _LOGO_CACHE_MAX = 400          # the page caches each logo for a week, so this only spares refetches
 _LOGO_LOCK = threading.Lock()
 _LOGO_MISS_MAX = 1500          # a miss is a ~650B generated avatar; real logos are multi-kB
@@ -5388,7 +5388,28 @@ _LOGO_MISS_MAX = 1500          # a miss is a ~650B generated avatar; real logos 
 # domain on a small pool, and a page waits at most _LOGO_WAIT for one it does not know yet (the
 # lookup finishes in the background, so the next ask is instant). When the sources cannot be
 # reached at all, nothing is written down: it is asked again after _LOGO_DOWN_TTL.
-_LOGO_DIR = _DATA / "logo_cache" / "v3"   # v3: answers made with the visibility check below
+# Every cache below is keyed by a logo KEY: a guessed domain as itself ("toast.com"), the
+# company's real website from the feed (sourcing/company_sites.py) as "site:<domain>". The two are
+# looked up differently (a real website needs no own-site check), so neither answer stands in for
+# the other, and a "no logo" remembered for a guess never blocks the real website.
+_LOGO_DIR = _DATA / "logo_cache" / "v4"   # v4: logo.freehire.me first and the site: keys (2026-12-18)
+_LOGO_OLD_DIRS = ("v1", "v2", "v3")       # earlier layouts, removed once in the background
+_LOGO_SITE = "site:"
+# freehire's logo service (no key) answers every domain with 200 image/webp; for a domain it has
+# no logo for, a generic per-TLD placeholder (a green plus for .com, an "org" badge for .org...).
+# Those are misses. Known ones (measured 2026-12-18 for com org edu net io ai co us gov) and,
+# in case the art changes, the answer for a made-up domain in the same TLD, asked once a week.
+# It is asked only for a company's REAL website (from the feed): for a made-up name with hyphens
+# it answered with some other brand's logo ("qq-x.com" got Tencent QQ's), so a guessed domain
+# never goes there.
+_FH_LOGO = "https://logo.freehire.me/"
+_FH_PLACEHOLDERS = frozenset("""
+65beb4d7b9b330dcd74a31e86a36703a 6acfca27ada4f4ebf676d8a35b0d0cec 6fb5e1470ffc58146925c83672e1231d
+8175400ea426bb630260ec75ce992d4c 86c1e70f24d819786bfd7567ad00e6eb 9662711345983e266f839ff232f6286b
+b0a6e499a9e6b792f72cd82f9c2c6dea dad5b38449c5430a3ad1e23db200873f f42897b2ed320f6bcd552d9f2faf258a
+""".split())
+_FH_PROBE_TTL = 7 * 86400
+_FH_PROBED: dict = {}          # tld -> (md5 of its placeholder or "", time it expires)
 _LOGO_HIT_TTL = 30 * 86400
 _LOGO_MISS_TTL = 3 * 86400
 _LOGO_DOWN_TTL = 120.0
@@ -5396,19 +5417,20 @@ _LOGO_WAIT = 3.0               # under Home's own 4 s cap on its logo check (app
 _LOGO_TIMEOUT = 5              # each source's network timeout, inside the pool
 _LOGO_WORKERS = 8
 _LOGO_DISK_MAX = 4000          # files kept on disk; the oldest go first
-_LOGO_PENDING: dict = {}       # domain -> Future of the lookup running now
-_LOGO_DOWN: dict = {}          # domain -> time until which the sources are not asked again
+_LOGO_PENDING: dict = {}       # key -> Future of the lookup running now
+_LOGO_DOWN: dict = {}          # key -> time until which the sources are not asked again
 _LOGO_QUEUE: list = []         # the lookup queue, made with its daemon workers on first use
 _LOGO_WRITES = [0]
 _LOGO_INK_LEVEL = 208          # a pixel "shows" on white when a channel is at least ~48 below 255
 _LOGO_INK_SHARE = 0.015        # ...and a logo needs at least 1.5% of its area showing
 _LOGO_EXT = {"image/webp": "webp", "image/x-icon": "ico", "image/png": "png"}
 _LOGO_MIME = {v: k for k, v in _LOGO_EXT.items()}
-# Trailing words of a LEGAL filing name (sourcing/brands.py keeps the same idea for display).
-_CO_LEGAL = frozenset("""
-inc incorporated llc corp corporation co company ltd limited lp llp pllc plc pbc pc gmbh ag sa
-nv bv srl sas
-""".split())
+# A company name as words, a host's registrable domain, the shared job hosts: one reading of a
+# name for the app and the feed build (the feed's company -> website map is keyed the same way).
+from sourcing.employer_domain import SHARED_JOB_HOSTS as _SHARED_JOB_HOSTS  # noqa: E402
+from sourcing.employer_domain import clean_domain as _clean_domain  # noqa: E402
+from sourcing.employer_domain import company_words as _company_words  # noqa: E402
+from sourcing.employer_domain import registrable_domain as _registrable_domain  # noqa: E402
 # A school's name usually ENDS in "University" ("DePaul University" -> depaul.edu). Only that
 # word is dropped: "Northwestern College" is not northwestern.edu (Northwestern University).
 _UNI_TAIL = "university"
@@ -5429,34 +5451,6 @@ _KNOWN_BRANDS = {
 _BRAND_FAMILY = frozenset({("cisco",), ("amazon",), ("google",), ("microsoft",), ("oracle",),
                            ("qualcomm",), ("deloitte",), ("cognizant",), ("payward",)})
 _TRUSTED_LOGO_DOMAINS = frozenset(_KNOWN_BRANDS.values())
-# Hosts that carry MANY employers' jobs: their domain is never one employer's own.
-_SHARED_JOB_HOSTS = frozenset("""
-myworkdayjobs.com myworkdaysite.com workday.com greenhouse.io lever.co ashbyhq.com workable.com
-smartrecruiters.com recruitee.com icims.com taleo.net oraclecloud.com successfactors.com
-successfactors.eu jobvite.com bamboohr.com breezy.hr applytojob.com jazzhr.com eightfold.ai
-phenompeople.com dayforcehcm.com ultipro.com paylocity.com rippling.com rippling-ats.com gem.com
-teamtailor.com personio.de personio.com pinpointhq.com linkedin.com indeed.com glassdoor.com
-ziprecruiter.com monster.com dice.com remotive.com remoteok.com remoteok.io adzuna.com
-weworkremotely.com wellfound.com angel.co builtin.com ycombinator.com workatastartup.com
-""".split())
-_SECOND_LEVEL = frozenset("co com org net ac gov edu".split())
-
-
-def _company_words(company: str) -> list:
-    """A company name as plain lower-case words, legal suffixes and a leading 'The' dropped:
-    "Cisco Systems, Inc." -> ['cisco', 'systems']; "Amazon.com Services LLC" -> ['amazon',
-    'services']; "Ernst & Young LLP" -> ['ernst', 'young']."""
-    s = (company or "").strip().lower()
-    s = re.sub(r"\.(com|net|org|io|ai)\b", " ", s)     # "amazon.com services" -> "amazon services"
-    s = s.replace(".", "")                              # "l.l.c." -> "llc", "s.a." -> "sa"
-    words = re.sub(r"[^a-z0-9]+", " ", s).split()
-    if len(words) > 1 and words[0] == "the":
-        words = words[1:]
-    while len(words) > 1 and words[-1] in _CO_LEGAL:
-        words.pop()
-    if words and words[-1] in _CO_LEGAL:                # a name that is ALL suffix -> nothing
-        return []
-    return words
 
 
 def _known_brand_domain(words: list) -> str:
@@ -5468,16 +5462,6 @@ def _known_brand_domain(words: list) -> str:
         if key[:n] in _BRAND_FAMILY:
             return _KNOWN_BRANDS[key[:n]]
     return ""
-
-
-def _registrable_domain(host: str) -> str:
-    """'jobs.cisco.com' -> 'cisco.com', 'careers.bbc.co.uk' -> 'bbc.co.uk'."""
-    parts = [p for p in (host or "").strip().lower().rstrip(".").split(".") if p]
-    if len(parts) < 2:
-        return ""
-    if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in _SECOND_LEVEL:
-        return ".".join(parts[-3:])
-    return ".".join(parts[-2:])
 
 
 def _employer_host_domain(host: str, words: list) -> str:
@@ -5566,12 +5550,72 @@ def _logo_visible(raw: bytes) -> bool:
     return ink / max(1, tile.size[0] * tile.size[1]) >= _LOGO_INK_SHARE
 
 
-def _fetch_logo(domain: str):
-    """A real logo for a domain, or (None, None) on a miss. Two keyless sources, best first:
-    apistemic (clean multi-kB WebP logos, but returns a small generated placeholder on a miss, so
-    we size-gate it), then DuckDuckGo's favicon service (broad coverage, smaller icons, a true 404
-    on a miss so no gate needed). DuckDuckGo follows redirects, so for a guessed domain it is used
-    only when the domain is still its own site; a miss falls through to our own monogram.
+def _fh_placeholder_md5(tld: str) -> str:
+    """md5 of freehire's placeholder for this TLD now: the image it serves for a made-up domain,
+    asked at most once a week per TLD (kept on disk), "" when it could not be asked."""
+    import hashlib
+    import secrets as _secrets
+    import urllib.request
+    now = time.time()
+    with _LOGO_LOCK:
+        got = _FH_PROBED.get(tld)
+        if got and got[1] > now:
+            return got[0]
+    path = _LOGO_DIR / "fh_placeholders.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        md5, at = saved[tld]
+        if isinstance(md5, str) and now - float(at) < _FH_PROBE_TTL:
+            with _LOGO_LOCK:
+                _FH_PROBED[tld] = (md5, float(at) + _FH_PROBE_TTL)
+            return md5
+    except Exception:                                 # noqa: BLE001 - none saved yet
+        saved = None
+    # letters and digits only: a hyphenated made-up name can match another brand (see above)
+    made_up = f"zqxjnosuchcompany{100000 + _secrets.randbelow(900000)}.{tld}"
+    try:
+        req = urllib.request.Request(_FH_LOGO + made_up,
+                                     headers={"User-Agent": "resume-agent/1.0 (job board logos)"})
+        with urllib.request.urlopen(req, timeout=_LOGO_TIMEOUT) as r:
+            md5 = hashlib.md5(r.read()).hexdigest()
+    except Exception:                                 # noqa: BLE001 - not known now: ask again soon
+        with _LOGO_LOCK:
+            _FH_PROBED[tld] = ("", now + _LOGO_DOWN_TTL)
+        return ""
+    with _LOGO_LOCK:
+        _FH_PROBED[tld] = (md5, now + _FH_PROBE_TTL)
+    try:
+        if not isinstance(saved, dict):
+            saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        saved[tld] = [md5, now]
+        _LOGO_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(saved), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:                                 # noqa: BLE001 - kept in memory only
+        pass
+    return md5
+
+
+def _fh_is_placeholder(domain: str, raw: bytes) -> bool:
+    """Is this freehire answer its generic placeholder rather than the company's logo?"""
+    import hashlib
+    md5 = hashlib.md5(raw).hexdigest()
+    if md5 in _FH_PLACEHOLDERS:
+        return True
+    probe = _fh_placeholder_md5(domain.rsplit(".", 1)[-1])
+    return bool(probe) and md5 == probe
+
+
+def _fetch_logo(domain: str, trusted: bool = False):
+    """A real logo for a domain, or (None, None) on a miss. Three keyless sources, best first:
+    freehire's logo service, for a `trusted` domain only (clean WebP logos; a generic placeholder
+    on a miss, which _fh_is_placeholder spots), apistemic (clean multi-kB WebP logos, but
+    returns a small generated placeholder on a miss, so we size-gate it), then DuckDuckGo's
+    favicon service (broad coverage, smaller icons, a true 404 on a miss so no gate needed).
+    DuckDuckGo follows redirects, so for a GUESSED domain it is used only when the domain is
+    still its own site (a curated brand needs no check); a `trusted` domain, the company's real
+    website from the feed, skips that check.
     A logo that cannot be seen on the white tile (_logo_visible) counts as a miss. Raises
     _LogoDown when a source could not be reached and nothing usable came back, so an offline
     moment is never remembered as "this company has no logo"."""
@@ -5580,6 +5624,17 @@ def _fetch_logo(domain: str):
     import urllib.request
     ua = {"User-Agent": "resume-agent/1.0 (job board logos)"}
     down = False
+    try:
+        if trusted:
+            req = urllib.request.Request(_FH_LOGO + urllib.parse.quote(domain), headers=ua)
+            with urllib.request.urlopen(req, timeout=_LOGO_TIMEOUT) as r:
+                raw = r.read()
+            if raw and len(raw) > 100 and not _fh_is_placeholder(domain, raw) and _logo_visible(raw):
+                return raw, "image/webp"
+    except urllib.error.HTTPError:                    # the source answered: no logo there
+        pass
+    except Exception:                                 # noqa: BLE001 - network blip / timeout
+        down = True
     try:
         req = urllib.request.Request(
             "https://logos-api.apistemic.com/domain:" + urllib.parse.quote(domain), headers=ua)
@@ -5591,7 +5646,7 @@ def _fetch_logo(domain: str):
         pass
     except Exception:                                 # noqa: BLE001 - network blip / timeout
         down = True
-    if domain not in _TRUSTED_LOGO_DOMAINS and not _domain_is_its_own_site(domain):
+    if not trusted and domain not in _TRUSTED_LOGO_DOMAINS and not _domain_is_its_own_site(domain):
         if down:
             raise _LogoDown(domain)
         return None, None
@@ -5698,9 +5753,13 @@ def _logo_known(domain: str):
 
 
 def _logo_resolve(domain: str):
-    """Look the logo up (on the pool) and keep the answer, in memory and on disk."""
+    """Look the logo up (on the pool) and keep the answer, in memory and on disk. `domain` is a
+    logo key: a guessed domain, or "site:<domain>" for the company's real website."""
     try:
-        hit = _fetch_logo(domain) or (None, None)     # (bytes, mimetype) or (None, None)
+        if domain.startswith(_LOGO_SITE):
+            hit = _fetch_logo(domain[len(_LOGO_SITE):], trusted=True) or (None, None)
+        else:
+            hit = _fetch_logo(domain) or (None, None)     # (bytes, mimetype) or (None, None)
     except _LogoDown:
         with _LOGO_LOCK:
             _LOGO_DOWN[domain] = time.time() + _LOGO_DOWN_TTL
@@ -5726,6 +5785,13 @@ def _logo_worker(q) -> None:
             fut.set_exception(exc)
 
 
+def _logo_drop_old_dirs() -> None:
+    """Delete the logo caches of earlier layouts (their answers were made another way)."""
+    import shutil
+    for name in _LOGO_OLD_DIRS:
+        shutil.rmtree(_LOGO_DIR.parent / name, ignore_errors=True)
+
+
 def _logo_lookup(domain: str):
     """The running (or a new) lookup for this domain: one per domain at a time. The workers are
     daemon threads, so a lookup still on the network never holds up quitting the app."""
@@ -5736,6 +5802,7 @@ def _logo_lookup(domain: str):
         if fut is not None:
             return fut
         if not _LOGO_QUEUE:
+            threading.Thread(target=_logo_drop_old_dirs, name="logo-tidy", daemon=True).start()
             q = queue.Queue()
             for i in range(_LOGO_WORKERS):
                 threading.Thread(target=_logo_worker, args=(q,), name=f"logo-{i}", daemon=True).start()
@@ -5763,9 +5830,30 @@ def _logo_down(domain: str) -> bool:
         return False
 
 
+def _feed_company_domain(company: str) -> str:
+    """The company's real website domain from the feed's company -> website map
+    (sourcing/company_sites.py), or "". Never touches the network."""
+    if not company or not _feed_serving():
+        return ""
+    try:
+        return _static_feed().company_domain(company)
+    except Exception:                                 # noqa: BLE001 - no map: the guess stands
+        return ""
+
+
+def _logo_key(company: str, host: str = "", domain: str = "") -> str:
+    """What /api/logo looks up for a company: its real website when known ("site:<domain>", from
+    the row's own `domain` or the feed's map), else the guessed domain (_guess_company_domain),
+    else "" (no confident domain: no logo)."""
+    site = _clean_domain(domain) or _feed_company_domain(company)
+    if site:
+        return _LOGO_SITE + site
+    return _guess_company_domain(company, host)
+
+
 def _logo_domain_of(j: dict) -> str:
-    """The domain /api/logo looks up for a job row: the same company and host app.js logoSrc()
-    sends (the display name, and the posting address's host)."""
+    """The logo key /api/logo looks up for a job row: the same company, host and domain app.js
+    logoSrc() sends (the display name, the posting address's host, the row's `domain`)."""
     from urllib.parse import urlsplit
     co = (j.get("display_name") or j.get("company") or "?") if isinstance(j, dict) else "?"
     link = (j.get("url") or j.get("posting_url") or j.get("apply_url") or j.get("job_url") or "") \
@@ -5774,7 +5862,7 @@ def _logo_domain_of(j: dict) -> str:
         host = urlsplit(str(link)).hostname or ""
     except ValueError:
         host = ""
-    return _guess_company_domain(str(co), host)
+    return _logo_key(str(co), host, str(j.get("domain") or "") if isinstance(j, dict) else "")
 
 
 def _logo_known_missing(j: dict) -> bool:
@@ -5810,7 +5898,8 @@ def _home_logo_rows(rows: list, page, per_page) -> list:
 
 @app.get("/api/logo")
 def company_logo():
-    domain = _guess_company_domain(request.args.get("company", ""), request.args.get("host", ""))
+    domain = _logo_key(request.args.get("company", ""), request.args.get("host", ""),
+                       request.args.get("domain", ""))
     if not domain:
         return _logo_none()
     hit = _logo_known(domain)

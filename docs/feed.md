@@ -282,6 +282,7 @@ Desktop app               JOBS_FEED_URL=<broker>/v1/feed  (shell-electron/main.j
 | `parts/d-{sha}.json.gz` | the stable layout's removed rows: `{removed: {part url: [row indexes]}}`, the rows of kept parts that left the list or changed since that part was written | same |
 | `manifest.json` | tiny, uncompressed: `{generated_at, count, sponsor_count, jobs_url, jd_shard_count, jd_url_template, parts: {version, count, total_bytes, attribution, files: [{url, sha256, raw_sha256, bytes, count}]}, slice: {...the stable block's shape, for the slice...}, stable: {format: 1, version, count, order: "recent", total_bytes, attribution, files: [{url, sha256, raw_sha256, bytes, count, bucket}], removed: {url, sha256, raw_sha256, bytes, count}}}` (`removed` only when rows were removed) | `no-cache` |
 | `parts/r-{sha}.json.gz`, `parts/x-{sha}.json.gz` | the **slice** (2026-10-23, `feedfile.write_slice`): roles first seen in the 7 days before `generated_at`, at most 40,000 (the most recently first seen win), in the stable layout with its own prefixes and saved state. Listed in the manifest as `slice` (the stable block's shape plus `days`, `max_rows`), next to `parts`; left out when no role is that recent. Only an app with server search on (`JOBS_SEARCH=server`) reads it; older apps ignore the block. Measured on the live 184,552-row list (2026-10-24): 72,606 roles first seen in 7 days, so the cap applies: 40,000 rows, 4 parts, 3.3 MB gzipped, ~40 MB in memory | `max-age=31536000, immutable` (R2) |
+| `parts/c-{sha}.json.gz` | the **company websites** (2026-12-18, `feedfile.write_companies`): `{format: 1, domains: {company key: domain}}`, the real website of each feed company whose website is known (keys are `employer_domain.company_key` of the shown name and of the legal name). Listed in the manifest as `companies: {format, url, sha256, raw_sha256, bytes, count}`. About 150 KB gzipped for ~13,000 names. The rows themselves do not change, so no list part, slice part or search-index row is rewritten when a website arrives. See "Company websites" below | `max-age=31536000, immutable` (R2) |
 | `manifest-history.json` | R2 only, written by the uploader: the part lists of the last 3 manifests, `{manifests: [[url, ...], ...]}`; parts none of them name are deleted | `no-cache` |
 | `sponsors/{a..z,0..9,_}.json.gz` | the browser extension's sponsor index (`scripts/build_sponsor_index.py`, built in the same workflow run): `{index_version, version, shard, records: {norm_name: [display_name, h1b_approvals, h1b_last_fy, h1b_first_fy, perm_certs, e_verify, cap_exempt, naics2, state, h1b_5y, denial_pct, flags]}}` (the last three are the 2026-10 compact facts: approvals over the newest five fiscal years, denial rate in whole percent, bit set 1 = H-1B dependent / 2 = willful violator; trailing zeros dropped), ~8 MB in all. Lets the extension badge jobs with no app installed, without sending a company name anywhere | `max-age=86400` |
 | `sponsors/manifest.json` | `{index_version, version (content hash), generated_at, employers, stats, shards: {key: {file, bytes, records}}, total_bytes}`; the extension re-checks it at most daily | `no-cache` |
@@ -378,10 +379,16 @@ Auto-apply pool. Everything below describes the default, switch-off behaviour.
   An aggregator row has no board of its own, so it shows the text the feed carries; a cut-off
   description is flagged as a preview (`jd_preview`) and the role keeps its link to the original
   posting.
-- **The app never calls freehire.me** (2026-12-14). freehire's keyless API is for personal,
-  non-commercial use; our paid API plan's key lives only in the feed build, which carries
-  freehire's rows (employer links, full text) in the feed. So nothing on a user's machine asks
-  freehire anything: a keyword search that finds few jobs shows what the board holds (no live
+- **Company logos use the company's real website** (2026-12-18). The app fetches the manifest's
+  `companies` map when its sha256 changes (after the list, never failing it) into
+  `feed_cache/companies.json.gz`. `/api/logo` looks a company up there by name (or takes the row's
+  own `domain`, which the preview rows carry) and asks for that website's logo first; with no
+  website it falls back to the old guess from the name. Details under "Company websites".
+- **The app never calls freehire.me** (2026-12-14), except its logo image service
+  `logo.freehire.me` (2026-12-18, for a company's real website only). freehire's keyless API
+  is for personal, non-commercial use; our paid API plan's key lives only in the feed build,
+  which carries freehire's rows (employer links, full text) in the feed. So nothing on a user's
+  machine asks freehire's API anything: a keyword search that finds few jobs shows what the board holds (no live
   lookup), a cut-off description gets no full-text lookup, and the local crawl skips the freehire
   pulls (`refresh_watchlist(freehire=False)`, the default; `scripts/build_feed.py` passes
   `freehire=True`). Pinned by `tests/test_no_runtime_freehire.py`.
@@ -471,6 +478,44 @@ Jobs page prints a muted "via Remotive" / "via Remote OK" on each such row (and 
 when that opt-in source is on; its credit comes with its rows in `/api/jobs`'s `attribution`) (a fact on the card, a
 plain `rel="noopener"` link to the listing in the detail view, never `nofollow`; `VIA_SOURCES` in
 `ui/static/app.js`).
+
+### Company websites, for logos (`sourcing/company_sites.py`, 2026-12-18)
+
+The app used to guess an employer's website from its name ("Toast" -> toast.com). On 100 real
+board companies (2026-12-18) that showed a picture for 23; with the company's real website from
+freehire and freehire's logo service, 61; with both, about 69. So:
+
+- **The merge job looks each company up once.** After the rows are final, `build_feed.py`
+  (`company_sites_step`) asks freehire's public company search,
+  `GET https://freehire.me/api/v1/companies?q=<name>&limit=5`, keyless, for companies whose
+  website is not known yet, most jobs first (the top 2,000 of ~21,000 companies hold 86% of the
+  jobs). A result counts only when its name is the same words as ours (`company_key`: case,
+  punctuation, a leading "The" and legal suffixes ignored); its `website` becomes a domain
+  (`employer_domain.site_domain`: a job board, social profile or site builder is refused). The
+  shown name is asked first, then the legal name when it reads differently.
+- **Cached in the crawl state.** Every answer, a website or "none", goes into
+  `company_sites.json.gz` in the data dir, which the state save carries (full state only; the
+  shards do not need it). "None" is asked again after 30 days, a website after 180; a company
+  gone from the feed is forgotten after 180 days. A failed request is not written down.
+- **Capped and polite.** `COMPANY_SITES_PER_RUN` lookups per run (code default 0; the workflow
+  sets 600) inside `COMPANY_SITES_MINUTES` (6), one request every 0.5 s at most, the crawl's
+  User-Agent, no key. A 429 is waited out once and a second stops the step; so do 3 failures in a
+  row, or the API reporting that it ignored `q`. Measured live (15 companies): about 0.5 s a
+  lookup, so a run spends about 5 minutes, and the first full fill (~21,000 lookups) takes 4 to
+  5 days at 8 runs a day; the top 2,000 companies (86% of the jobs) are done in the first 4
+  runs, about 12 hours. After that a run asks only new companies and re-checks.
+- **Never in the way.** The step never raises; on any failure the feed publishes with what the
+  cache already knew. The map is published as `parts/c-{sha}.json.gz` (table above).
+- **The app's logo order** (`ui/app.py` `_fetch_logo`): for a real website, freehire's logo
+  service `logo.freehire.me/<domain>`, then apistemic, then DuckDuckGo's favicon (no own-site
+  check: the website is the company's own). freehire's service answers every domain with an
+  image; for a domain it has no logo for, a generic per-TLD placeholder (a green plus for .com),
+  which is spotted by its md5 (the known ones, plus the answer for a made-up domain of the same
+  TLD, asked once a week) and counts as no logo. For a guessed domain nothing changes (apistemic,
+  then the favicon when the domain is its own site): freehire's service answered a made-up
+  hyphenated name with another brand's logo, so a guess never goes there. Answers are cached on
+  disk under `logo_cache/v4`, a real website as `site:<domain>`, so a "no logo" kept for a guess
+  never blocks the real website.
 
 ### Hacker News "Who is hiring?" (`sourcing/hackernews.py`, 2026-10-30)
 

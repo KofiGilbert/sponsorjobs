@@ -284,6 +284,12 @@ jobs:
           # board that was read in full since goes; every row goes at JOBS_PRUNE_DAYS days unseen.
           JOBS_FAST_PRUNE_DAYS: ${{ vars.JOBS_FAST_PRUNE_DAYS || 7 }}
           JOBS_PRUNE_DAYS: ${{ vars.JOBS_PRUNE_DAYS || 21 }}
+          # Each company's real website, for its logo (sourcing/company_sites.py, docs/feed.md
+          # "Company websites"): at most this many keyless freehire company searches per run, most
+          # jobs first, 2 a second, inside COMPANY_SITES_MINUTES; answers are kept in the crawl
+          # state, so each company is asked once. 0 = no new lookups (the saved ones still publish).
+          COMPANY_SITES_PER_RUN: ${{ vars.COMPANY_SITES_PER_RUN || 600 }}
+          COMPANY_SITES_MINUTES: ${{ vars.COMPANY_SITES_MINUTES || 6 }}
         run: |
           python scripts/build_feed.py --data "$FEED_DATA_DIR" --out "$FEED_OUT_DIR" \
             --merge-dir .shards \

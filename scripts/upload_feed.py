@@ -12,7 +12,7 @@ so a client that reads the manifest never points at data that isn't there yet. H
                  just before the list parts
   jd/*.json.gz   same, Cache-Control max-age=86400
   parts/jobs-<version>-<nnn>.json.gz, parts/s-<sha>.json.gz, parts/d-<sha>.json.gz,
-  parts/r-<sha>.json.gz, parts/x-<sha>.json.gz (the slice)
+  parts/r-<sha>.json.gz, parts/x-<sha>.json.gz (the slice), parts/c-<sha>.json.gz (company websites)
                  same, Cache-Control max-age=31536000, immutable: the name carries the content hash,
                  so a part never changes, and a part already in the bucket is not sent again (the
                  stable layout keeps most parts across rebuilds). After the manifest is up, the
@@ -93,7 +93,8 @@ def plan(out_dir) -> list[tuple[Path, str]]:
 
 def _manifest_parts(body: bytes) -> list[str]:
     """The list-part paths a manifest names: the per-version parts, then the stable parts and the
-    stable layout's removed-rows file, then the slice's ([] for a manifest from before the parts)."""
+    stable layout's removed-rows file, then the slice's, then the company -> website map
+    ([] for a manifest from before the parts)."""
     try:
         man = json.loads(body.decode("utf-8"))
         files = list((man.get("parts") or {}).get("files") or [])
@@ -102,6 +103,8 @@ def _manifest_parts(body: bytes) -> list[str]:
             files += list(block.get("files") or [])
             if block.get("removed"):
                 files.append(block["removed"])
+        if isinstance(man.get("companies"), dict):        # sourcing/feedfile.write_companies
+            files.append(man["companies"])
         out: list[str] = []
         for f in files:
             url = str(f.get("url", ""))

@@ -1,4 +1,5 @@
-"""Nothing a user's machine runs calls freehire.me (owner decision, 2026-12-14).
+"""Nothing a user's machine runs calls freehire.me (owner decision, 2026-12-14), except its logo
+image service, logo.freehire.me (owner approved 2026-12-18, for company logos by domain).
 
 freehire's keyless API is for personal, non-commercial use only; showing its postings in a product
 needs its paid API plan, and that key lives only in the feed build (scripts/build_feed.py). The
@@ -24,9 +25,18 @@ from sourcing.watchlist import Watchlist
 ROOT = Path(__file__).resolve().parent.parent
 
 # What would reach freehire: its fetchers, the light refresh built on them, the build-only sponsor
-# pass, and its host.
+# pass and company-website step, and its host. One exception (2026-12-18): its logo IMAGE service,
+# logo.freehire.me, which the app asks for a company's logo by domain like any other logo source
+# (ui/app.py _fetch_logo). That is not the job API: no postings, no search, no key.
 FREEHIRE_CALLS = re.compile(
-    r"freehire_(jobs|fulltext|bulk)\b|refresh_freehire_only|freehire_sponsors|freehire\.me/")
+    r"freehire_(jobs|fulltext|bulk)\b|refresh_freehire_only|freehire_sponsors"
+    r"|company_sites import|import company_sites|(?<!logo\.)freehire\.me/")
+
+
+def test_only_the_logo_host_is_allowed():
+    assert FREEHIRE_CALLS.search('API = "https://freehire.me/api/v1/companies"')
+    assert FREEHIRE_CALLS.search("from sourcing.company_sites import resolve")
+    assert not FREEHIRE_CALLS.search('_FH_LOGO = "https://logo.freehire.me/"')
 
 
 def _runtime_sources() -> list[Path]:

@@ -3192,7 +3192,10 @@
     const co = coName(j) || "?";
     let host = "";
     try { host = new URL((j && (j.url || j.posting_url || j.apply_url || j.job_url)) || "").hostname; } catch (e) { host = ""; }
-    return `/api/logo?v=2&company=${encodeURIComponent(co)}${host ? `&host=${encodeURIComponent(host)}` : ""}`;
+    // The company's real website when the row carries it (the feed's company map, 2026-12-18);
+    // otherwise the engine finds it in that map by name, or guesses from the name.
+    const site = (j && typeof j.domain === "string") ? j.domain : "";
+    return `/api/logo?v=3&company=${encodeURIComponent(co)}${host ? `&host=${encodeURIComponent(host)}` : ""}${site ? `&domain=${encodeURIComponent(site)}` : ""}`;
   }
   function companyAvatar(j) {
     const co = coName(j) || "?";
