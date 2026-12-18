@@ -2815,5 +2815,12 @@
   "upl.savedJobH": "Ajouté au CV de cette offre :",
   "upl.savedProfileH": "Enregistré dans votre profil :",
   "upl.alreadyH": "Déjà dans votre profil :",
-  "upl.alreadyJobH": "Déjà sur ce CV :"
+  "upl.alreadyJobH": "Déjà sur ce CV :",
+  "imp.reading": "Lecture de ton CV...",
+  "imp.notResume": "On dirait {what}, pas un CV.",
+  "imp.notResumeOther": "Cela ne ressemble pas à un CV.",
+  "imp.notResumeTail": ", pas un CV.",
+  "imp.anyway": "L'utiliser quand même",
+  "imp.continue": "Continuer",
+  "ob.check.also": "Aussi tiré de ton CV, enregistré avec Enregistrer et continuer :"
 }

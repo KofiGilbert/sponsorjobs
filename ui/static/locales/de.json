@@ -2815,5 +2815,12 @@
   "upl.savedJobH": "Zum Lebenslauf für diese Stelle hinzugefügt:",
   "upl.savedProfileH": "In deinem Profil gespeichert:",
   "upl.alreadyH": "Schon in deinem Profil:",
-  "upl.alreadyJobH": "Schon in diesem Lebenslauf:"
+  "upl.alreadyJobH": "Schon in diesem Lebenslauf:",
+  "imp.reading": "Dein Lebenslauf wird gelesen...",
+  "imp.notResume": "Das sieht aus wie {what}, nicht wie ein Lebenslauf.",
+  "imp.notResumeOther": "Das sieht nicht wie ein Lebenslauf aus.",
+  "imp.notResumeTail": ", kein Lebenslauf.",
+  "imp.anyway": "Trotzdem verwenden",
+  "imp.continue": "Weiter",
+  "ob.check.also": "Außerdem aus deinem Lebenslauf, gespeichert mit Speichern und weiter:"
 }

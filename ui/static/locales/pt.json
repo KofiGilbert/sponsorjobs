@@ -2815,5 +2815,12 @@
   "upl.savedJobH": "Adicionado ao currículo desta vaga:",
   "upl.savedProfileH": "Salvo no seu perfil:",
   "upl.alreadyH": "Já está no seu perfil:",
-  "upl.alreadyJobH": "Já está neste currículo:"
+  "upl.alreadyJobH": "Já está neste currículo:",
+  "imp.reading": "Lendo seu currículo...",
+  "imp.notResume": "Parece {what}, não um currículo.",
+  "imp.notResumeOther": "Isto não parece um currículo.",
+  "imp.notResumeTail": ", não um currículo.",
+  "imp.anyway": "Usar mesmo assim",
+  "imp.continue": "Continuar",
+  "ob.check.also": "Também do seu currículo, salvo com Salvar e continuar:"
 }

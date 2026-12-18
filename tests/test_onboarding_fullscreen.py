@@ -101,11 +101,12 @@ def test_the_citizenship_list_is_the_apply_setup_one_and_not_for_a_citizen():
 
 
 def test_the_resume_uses_the_same_import_as_add_resume():
-    imp = _fn("resumeImport")
-    assert '"/api/profile/from_cv"' in imp
-    assert "await resumeImport(file)" in _fn("obUpload")
-    assert "from_cv" not in _fn("obUpload")                               # no upload path of its own
-    assert "await resumeImport(file)" in APP_JS[APP_JS.index('$("#wizCvFile")'):]   # Add resume's too
+    # (2026-12-17) the same SAFE import as Add resume: impUpload, POST /api/resume_import
+    imp = _fn("impUpload")
+    assert '"/api/resume_import"' in imp
+    assert "await impUpload(file, OB_IMP)" in _fn("obUpload")
+    assert "resume_import" not in _fn("obUpload")                         # no upload path of its own
+    assert "impUpload(file, WIZ_IMP)" in APP_JS[APP_JS.index('$("#wizCvFile")'):]   # Add resume's too
 
 
 def test_the_preview_uses_the_jobs_page_rows_and_api():

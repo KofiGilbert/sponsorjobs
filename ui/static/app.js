@@ -219,20 +219,22 @@
     // used): one line and a "See plans" button, shown once.
     const moment = r.headers.get("X-SJ-Moment");
     if (moment && window.__upgradeMoment) window.__upgradeMoment(moment);
-    if (!r.ok || data.error) {
-      if (data.reason === "locked") showLock();      // App Lock engaged mid-session
-      // No key yet: this is the moment it is needed, so ask for it right here (just in time),
-      // rather than at first launch or behind a "you have no key" screen.
-      else if (data.reason === "no_key" && window.__openAiKeyBox) window.__openAiKeyBox();
-      else if (data.reason === "out_of_credit" && window.__topup) window.__topup(data);   // pay as you go (2026-12-09)
-      else if (data.reason === "credit_tokens_used") creditTokensUsed(data);
-      else if (data.reason) showOutage(data.reason, data.limit);
-      const err = new Error(data.error || ("HTTP " + r.status));
-      err.reason = data.reason || "";
-      err.data = data;
-      throw err;
-    }
+    if (!r.ok || data.error) throw apiFailed(r, data);
     return data;
+  }
+  // A failed call: the pop-up its reason needs, and the Error to throw (also for multipart calls).
+  function apiFailed(r, data) {
+    if (data.reason === "locked") showLock();      // App Lock engaged mid-session
+    // No key yet: this is the moment it is needed, so ask for it right here (just in time),
+    // rather than at first launch or behind a "you have no key" screen.
+    else if (data.reason === "no_key" && window.__openAiKeyBox) window.__openAiKeyBox();
+    else if (data.reason === "out_of_credit" && window.__topup) window.__topup(data);   // pay as you go (2026-12-09)
+    else if (data.reason === "credit_tokens_used") creditTokensUsed(data);
+    else if (data.reason) showOutage(data.reason, data.limit);
+    const err = new Error(data.error || ("HTTP " + r.status));
+    err.reason = data.reason || "";
+    err.data = data;
+    return err;
   }
 
   /* ---------------------------------------------------------------- theme
@@ -8011,6 +8013,7 @@
     catch { return; }
     const d0 = OB.d, w = d0.wants || {}, f = d0.forms || {};
     Object.assign(OB, { step: "visa", visa: "", cit: (d0.workauth || {}).citizenship || "", file: "", jobs: [], jobsN: null,
+                        imp: null, saved: null, pendingName: "",
                         titles: (w.titles || []).slice(0, 8), cities: (w.locations || []).slice(0, 8),
                         remote: !(w.work_style || []).length || (w.work_style || []).includes("remote"),
                         quick: { over_18: f.over_18 || "", relatives: f.relatives || "", gov_official: f.gov_official ? "No" : "",
@@ -8238,6 +8241,16 @@
     OB.d = await api("/api/apply-setup/save", { step: "wants", fields: { titles: OB.titles, locations: OB.cities, work_style: style } });
   }
   async function obSaveCheck() {
+    if (OB.imp) {
+      // a brand-new profile: this screen was the review. Everything it listed is saved now; the
+      // contact fields as the person left them (next).
+      const keep = OB.imp.items.filter(i => !(i.field === "identity" && OB_CHECK_KEYS.has(i.key))).map(i => i.id);
+      if (keep.length) {
+        const r = await impSave(OB.imp, keep);
+        if (!r.ok) throw new Error(r.line);
+      }
+      OB.imp = null;
+    }
     const fields = { name: $("#obName").value.trim(), email: $("#obEmail").value.trim(), phone: $("#obPhone").value.trim() };
     const li = $("#obLinkedin").value.trim();
     if (li || (OB.d.contact || {}).linkedin) fields.linkedin = li;
@@ -8272,41 +8285,88 @@
       }
       OB.busy = false;
     }
+    if (!save && from === "check" && OB.imp) { impDrop(OB.imp); OB.imp = null; OB.file = ""; }   // Skip saves nothing
     const to = OB_NEXT[from];
     if (to === "done") { obDone(); return; }
     // A resume already on the profile: step 3 opens on "Is this right?"
     obShow(to === "resume" && OB.d.has_profile ? "check" : to);
   }
   function obFillCheck() {
-    const c = OB.d.contact || {};
+    const c = OB.imp ? obImpContact() : (OB.d.contact || {});
+    obPaintAlso();
     $("#obName").value = c.name || ""; $("#obEmail").value = c.email || "";
     $("#obPhone").value = c.phone || ""; $("#obLinkedin").value = c.linkedin || "";
     $("#obCheckErr").hidden = true;
   }
 
-  // ---- the resume: the same import as Add resume (resumeImport, POST /api/profile/from_cv)
+  // ---- the resume: the same safe import as Add resume (impUpload, POST /api/resume_import). On a
+  // brand-new profile the "Is this right?" screen is the review: it shows only what the file
+  // visibly holds and saves on "Save and continue". With a profile already saved, the field-by-field
+  // review shows on this step and Save saves; then "Is this right?" as before.
+  const OB_IMP = {
+    box: $("#obImp"),
+    say: (lines, cls) => impMsg($("#obResumeErr"), lines, cls),
+    busy: (on) => {
+      OB.busy = on;
+      $("#obRead").hidden = !on;
+      ["#obDropT", "#obChoose", "#obDropS"].forEach(s => { $(s).hidden = on; });
+      obPaintStep();
+    },
+    reviewing: (on) => { $("#obDrop").hidden = on; },
+    tailor: false,
+    first: (up, rev, notes) => {
+      OB.imp = { id: up.id, name: up.name, items: rev.items, notes };
+      OB.saved = null;
+      OB.file = OB.pendingName || up.name;
+      $("#obResumeErr").hidden = true;
+      obShow("check");
+    },
+    saved: async (r) => {
+      OB.file = OB.pendingName || "resume";
+      OB.saved = r.saved || [];
+      try { OB.d = await api("/api/apply-setup"); } catch { /* the check screen still shows */ }
+      $("#obResumeErr").hidden = true;
+      obShow("check");
+    },
+  };
   async function obUpload(file) {
     if (!file || OB.busy) return;
-    const err = $("#obResumeErr");
-    err.hidden = true;
-    OB.busy = true; obPaintStep();
-    $("#obRead").hidden = false;
-    ["#obDropT", "#obChoose", "#obDropS"].forEach(s => { $(s).hidden = true; });
-    try {
-      await resumeImport(file);
-      OB.file = file.name;
-      OB.d = await api("/api/apply-setup");
-      OB.busy = false;
-      obShow("check");
-    } catch (e) {
-      OB.busy = false; obPaintStep();
-      err.textContent = obT("ob.resume.fail", "Couldn't read that file.") + " " + (e.message || "");
-      err.hidden = false;
-    } finally {
-      $("#obRead").hidden = true;
-      ["#obDropT", "#obChoose", "#obDropS"].forEach(s => { $(s).hidden = false; });
-      $("#obFile").value = "";
+    OB.imp = null;
+    OB.file = "";
+    OB.pendingName = file.name;
+    await impUpload(file, OB_IMP);
+    $("#obFile").value = "";
+  }
+  // The check screen's contact fields, from the file's own review items (a brand-new profile)
+  function obImpContact() {
+    const c = {};
+    for (const it of (OB.imp && OB.imp.items) || []) if (it.field === "identity" && it.key) c[it.key] = it.value || "";
+    return c;
+  }
+  const OB_CHECK_KEYS = new Set(["name", "email", "phone", "linkedin"]);
+  // Under the fields: everything else "Save and continue" saves from the file (a brand-new
+  // profile), or what the review on the resume step saved, named one by one.
+  function obPaintAlso() {
+    const box = $("#obCheckAlso");
+    if (!box) return;
+    let head = "", groups = [], notes = [];
+    if (OB.imp) {
+      const rest = OB.imp.items.filter(i => !(i.field === "identity" && OB_CHECK_KEYS.has(i.key)));
+      for (const f of ["identity", "experience", "education", "projects", "skills", "certifications"]) {
+        const its = rest.filter(i => i.field === f).map(i => i.label);
+        if (its.length) groups.push([uplT(UPL_FIELD[f]), its]);
+      }
+      head = obT("ob.check.also", "Also from your resume, saved with Save and continue:");
+      notes = OB.imp.notes || [];
+    } else if ((OB.saved || []).length) {
+      head = OT("upl.savedProfileH", "Saved to your profile:");
+      groups = [["", OB.saved]];
     }
+    if (!head || (!groups.length && !notes.length)) { box.hidden = true; box.innerHTML = ""; return; }
+    box.innerHTML = notes.map(n => `<p class="ob-also-note">${esc(n)}</p>`).join("")
+      + (groups.length ? `<p class="ob-also-h">${esc(head)}</p><ul>${groups.map(([h, its]) =>
+        `<li>${h ? `<b>${esc(h)}</b> ` : ""}${esc(its.join("; "))}</li>`).join("")}</ul>` : "");
+    box.hidden = false;
   }
 
   // ---- the end: three real numbers, then Jobs searched for the first title in the first city
@@ -8638,35 +8698,23 @@
     btn.disabled = false;
   });
 
-  // Read a resume into memory (the empty state's primary, or "Read another resume" above).
-  async function memReadResume(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-    const msg = $("#profImportMsg"), btn = $("#profUploadBtn");
-    msg.hidden = false; msg.className = "prof-import-msg working";
-    msg.textContent = MT("mem.reading", "Reading your resume...");
-    if (btn) btn.textContent = MT("mem.readingBtn", "Reading...");
-    try {
-      const fd = new FormData(); fd.append("file", file);
-      const res = await fetch("/api/profile/from_cv", { method: "POST", body: fd });
-      const r = await res.json().catch(() => ({}));
-      if (!res.ok || r.error) throw new Error(r.error || ("HTTP " + res.status));
-      const s = r.summary || {};
-      const plur = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-      msg.className = "prof-import-msg ok";
-      msg.textContent = `Done${s.name ? ", " + s.name : ""}: I now know ${plur(s.roles || 0, "role")}, `
-        + `${plur(s.skills || 0, "skill group")} and ${plur(s.education || 0, "school")}. Everything is below.`;
+  // Read a resume into memory (the empty state's primary, or "Read another resume" above): the
+  // same safe import and review as Add resume (impUpload), shown under the page's own line.
+  const PROF_IMP = {
+    box: $("#profImp"),
+    say: (lines, cls) => impMsg($("#profImportMsg"), lines, cls),
+    busy: (on) => { const b = $("#profUploadBtn"); if (b) b.textContent = on ? MT("mem.readingBtn", "Reading...") : MT("mem.upload", "Upload resume"); },
+    reviewing: () => {},
+    close: () => {},
+    saved: async (r) => {
       await memLoad();
-      invalidateJobDetail();   // match now reflects the freshly-imported profile
-      if ($("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
-      if ((r.missing || []).length) openProfileDetails(r.missing);   // the same step as the wizard
-    } catch (err) {
-      msg.className = "prof-import-msg err";
-      msg.textContent = MT("mem.readFail", "Couldn't read that resume: ") + err.message;
-    } finally {
-      if (btn) btn.textContent = MT("mem.upload", "Upload resume");
-      e.target.value = "";   // allow re-uploading the same file
-    }
+      if ((r.missing || []).length) openProfileDetails(r.missing);   // the same step as Add resume
+    },
+  };
+  function memReadResume(e) {
+    const file = e.target.files[0];
+    e.target.value = "";   // allow re-uploading the same file
+    if (file) impUpload(file, PROF_IMP);
   }
   $("#profCvFile")?.addEventListener("change", memReadResume);
   $("#profCvFile0")?.addEventListener("change", memReadResume);
@@ -11725,7 +11773,9 @@
       const fd = new FormData(); fd.append("file", f);
       try {
         const r = await fetch("/api/preps/attach-cv", { method: "POST", body: fd });
-        const d = await r.json(); if (!r.ok) throw new Error(d.error || T("prep.cantRead", "Couldn't read that file."));
+        const d = await r.json();
+        if (d.refused) throw new Error(uplRefusal(d, f.name));
+        if (!r.ok) throw new Error(d.error || T("prep.cantRead", "Couldn't read that file."));
         PREP_APP.cv = d.text || ""; PREP_APP.cvName = (d.name || f.name) + (d.text ? "" : " " + T("prep.noText", "(no readable text found)"));
         renderPrepOpen();
       } catch (err) { if (nameEl) nameEl.textContent = err.message || T("prep.cantRead", "Couldn't read that file."); }
@@ -18928,7 +18978,11 @@
   // WIZ_SETUP: the person is going through setup (Upload resume, then the details, then the
   // answers every form asks). "Add the details" on Auto-apply opens the details step alone.
   let WIZ_SETUP = false;
-  function openResumeBox() { $("#wizCvMsg").hidden = true; WIZ_SETUP = true; showWizPanel("resume"); }
+  function openResumeBox() {
+    $("#wizCvMsg").hidden = true; WIZ_SETUP = true;
+    if (!IMP.busy) { const b = $("#wizImp"); if (b) { b.innerHTML = ""; b.hidden = true; } $("#wizDrop").hidden = false; $("#wizCvP").hidden = false; }
+    showWizPanel("resume");
+  }
   function closeResumeBox() { wizBasicsReturn(); WIZ_SETUP = false; $("#wizard").hidden = true; }
   // After the details step in setup: the answers every form asks, when any is still missing.
   function wizAfterDetails() { if (WIZ_SETUP) openBasicsStep(); else closeResumeBox(); }
@@ -19061,32 +19115,218 @@
     // Not now on the details step moves setup on to the last step; everywhere else it closes.
     if (b.closest('[data-panel="details"]')) wizAfterDetails(); else closeResumeBox();
   }));
-  // THE in-app resume import (Add resume, and the onboarding's step 3): read and fold the file
-  // into the saved profile (POST /api/profile/from_cv), then refresh what shows it.
-  async function resumeImport(file) {
-    const fd = new FormData(); fd.append("file", file);
-    const res = await fetch("/api/profile/from_cv", { method: "POST", body: fd });
-    const r = await res.json().catch(() => ({}));
-    if (!res.ok || r.error) throw new Error(r.error || ("HTTP " + res.status));
-    wizDone.resume = true;
-    await loadProfile();
-    invalidateJobDetail();   // match now reflects the freshly-imported profile
-    if ($("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
-    hideFirstBanner(true);
-    return r;
+  /* THE in-app resume import (2026-12-17): Add resume (this box), the onboarding's resume step and
+     My profile's upload all read the file the same safe way as Maud's chat (POST /api/resume_import,
+     ui/uploads.py import_resume, guard rails in intake/doc_safety.py). The button already says what
+     the file is for, so nothing is asked; a file that is clearly not a resume is said in one line,
+     with the action that fits it, "Use it anyway" or "Cancel". Nothing is saved until Save on the
+     review (each item on until turned off); then one line per thing saved, or "I found nothing I
+     can use in it." Each surface keeps its look: ``ui`` is where it shows.
+       ui.say(lines, cls)      the surface's own message line (cls: working | ok | err | note)
+       ui.box                  where the review or the choice buttons go
+       ui.busy(on)             the surface's upload control while a call runs
+       ui.reviewing(on)        the drop zone hides while a review or a choice is up
+       ui.first(up, rev, said) (onboarding) a brand-new profile's review: its own check screen
+       ui.saved(r)             after a profile save {saved, missing}
+       ui.tailor               false where tailoring would leave a setup flow */
+  const IMP = { busy: false };
+  const impT = (k, f, vars) => uplT([k, f], vars);
+  function impNotes(s) {
+    const out = [];
+    if (s.hidden) out.push(OT("upl.hidden", "This file has hidden text I ignored."));
+    if (s.instructions) out.push(OT("upl.instr", "It also has lines written as orders to an AI, which I ignored."));
+    if (s.masked && s.masked.length) out.push(uplT(["upl.masked", "I hid {what} in it before reading it, and I won't use it."],
+      { what: uplJoin(s.masked.map((k) => uplT(UPL_PII[k] || ["", k]))) }));
+    if (s.truncated) out.push(OT("upl.long", "It is long, so I read the first part only."));
+    return out;
   }
-  $("#wizCvFile")?.addEventListener("change", async e => {
-    const file = e.target.files[0]; if (!file) return;
-    const msg = $("#wizCvMsg");
-    wizMsg(msg, "Reading your resume and filling your profile…", "working");
+  function impMsg(el, lines, cls) {
+    if (!el) return;
+    el.hidden = false;
+    el.className = el.dataset.base + " " + cls;
+    el.innerHTML = (Array.isArray(lines) ? lines : [lines]).filter(Boolean).map((l) => esc(l)).join("<br>");
+  }
+  async function impPost(url, body) {
+    try { return await api(url, body); }
+    catch (e) { return { ok: false, failed: true, reason: e.reason || "", error: e.message || "" }; }
+  }
+  function impFailLine(r) {
+    if (r && (r.reason === "document_daily_limit" || r.reason === "document_too_long")) return uplFailLine(r);
+    return OT("upl.failed", "I couldn't do that just now. Nothing was changed. Try again in a moment.");
+  }
+  function impClear(ui) { if (ui.box) { ui.box.innerHTML = ""; ui.box.hidden = true; } ui.reviewing && ui.reviewing(false); }
+  async function impDrop(up) { if (up && up.id) impPost(`/api/uploads/${up.id}/delete`, {}); }
+  async function impUpload(file, ui) {
+    if (!file || IMP.busy) return;
+    impClear(ui);
+    if (file.size > UPL_MAX) { ui.say(uplRefusal({ refused: "too_big", limit_mb: 10 }, file.name), "err"); return; }
+    ui.say(OT("imp.reading", "Reading your resume..."), "working");
+    IMP.busy = true; ui.busy && ui.busy(true);
+    let r;
     try {
-      const r = await resumeImport(file);
-      wizMsg(msg, `Got it${(r.summary || {}).name ? ", " + r.summary.name : ""}, your profile is filled.`, "ok");
-      // Gaps the import could not read (a project's dates) are asked now, not at the first build.
-      if ((r.missing || []).length) openProfileDetails(r.missing);
-      else setTimeout(wizAfterDetails, 900);
-    } catch (err) { wizMsg(msg, "Couldn't read that file, " + err.message, "err"); }
-    finally { e.target.value = ""; }
+      const fd = new FormData(); fd.append("file", file); fd.append("lang", uplLang());
+      const res = await fetch("/api/resume_import", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      r = data.refused ? data : (!res.ok || data.error ? { ok: false, failed: true, ...data } : data);
+      if (r.failed && r.reason) apiFailed(res, data);
+    } catch { r = { ok: false, failed: true }; }
+    finally { IMP.busy = false; ui.busy && ui.busy(false); }
+    if (r.refused) { ui.say(uplRefusal(r, file.name), "err"); return; }
+    if (!r.ok) { ui.say(impFailLine(r), "err"); return; }
+    impThen(r.upload, r, ui, impNotes(r.said || {}));
+  }
+  function impThen(up, r, ui, notes) {
+    const s = r.said || {};
+    if (s.empty) { ui.say([OT("upl.empty", "I found nothing I can use in it: it has no text I can read.")], "err"); return; }
+    if (r.not_resume) { impNotResume(up, r, ui, notes); return; }
+    impReview(up, r.review || {}, ui, notes, !!r.first);
+  }
+  // "This looks like a lease agreement, not a resume." and what the person may do with it
+  function impNotResume(up, r, ui, notes) {
+    const s = r.said || {};
+    // the model's own words for it ("a lease agreement") in English; elsewhere the kind's line
+    const line = s.what && uplLang() === "en" ? impT("imp.notResume", "This looks like {what}, not a resume.", { what: s.what })
+      : s.kind === "other" ? OT("imp.notResumeOther", "This doesn't look like a resume.")
+      : uplT(UPL_KIND[s.kind] || UPL_KIND.other).replace(/\.$/, "") + OT("imp.notResumeTail", ", not a resume.");
+    ui.say([line].concat(notes), "note");
+    ui.reviewing && ui.reviewing(true);
+    const acts = el("div", "imp-acts");
+    const offer = r.offer && (r.offer !== "tailor" || ui.tailor !== false) ? r.offer : "";
+    const add = (label, cls, fn) => {
+      const b = el("button", cls); b.type = "button"; b.textContent = label;
+      b.addEventListener("click", fn); acts.appendChild(b); return b;
+    };
+    const go = async (choice) => {
+      if (IMP.busy) return;
+      acts.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      ui.say(OT("imp.reading", "Reading your resume..."), "working");
+      IMP.busy = true;
+      let a;
+      try { a = await impPost(`/api/resume_import/${up.id}/act`, { choice }); } finally { IMP.busy = false; }
+      if (a.gone) { impClear(ui); ui.say(OT("upl.gone", "That file is deleted, so I can't use it."), "err"); return; }
+      if (!a.ok) { acts.querySelectorAll("button").forEach((b) => { b.disabled = false; }); ui.say(impFailLine(a), "err"); return; }
+      if (a.choice === "tailor") { impClear(ui); ui.close && ui.close(); uplTailorFromImport(a.jd); return; }
+      impReview(up, a.review || {}, ui, [], !!a.first && choice === "profile");
+    };
+    if (offer) add(uplT(UPL_CHOICE[offer]), "btn btn-primary btn-sm", () => go(offer));
+    add(OT("imp.anyway", "Use it anyway"), "btn btn-ghost btn-sm", () => go("profile"));
+    add(OT("upl.cancel", "Cancel"), "btn-link imp-cancel", () => {
+      impDrop(up); impClear(ui); ui.say(OT("upl.cancelled", "OK, I saved nothing from it."), "ok");
+    });
+    ui.box.innerHTML = ""; ui.box.appendChild(acts); ui.box.hidden = false;
+  }
+  // A posting picked from "this is not a resume": the same start as a posting pasted on Home.
+  function uplTailorFromImport(jd) {
+    openBuilder();
+    $("#jdInput").value = String(jd || "");
+    $("#jdStart").click();
+  }
+  // The review, field by field (Maud's markup): Save saves only what is on, Cancel saves nothing.
+  function impReview(up, rev, ui, notes, first) {
+    if (rev.empty || !(rev.items || []).length) {
+      const lines = [OT("upl.nothing", "I found nothing I can use in it.")];
+      if ((rev.already || []).length) lines.push(uplT(["upl.already", "Already in your profile: {list}."], { list: uplJoin(rev.already) }));
+      impDrop(up); impClear(ui);
+      ui.say(lines.concat(notes), "err");
+      return;
+    }
+    if (first && ui.first) { ui.first(up, rev, notes); return; }
+    ui.say([OT("upl.revProfile", "Here is exactly what I'd add to your profile. Turn off anything you don't want, then Save. Nothing changes until you do.")].concat(notes), "note");
+    ui.reviewing && ui.reviewing(true);
+    const box = ui.box;
+    box.innerHTML = ""; box.hidden = false;
+    const on = new Set(rev.items.map((i) => i.id));
+    if ((rev.already || []).length) {
+      const a = el("div", "upl-already");
+      a.innerHTML = `<p>${esc(OT("upl.alreadyH", "Already in your profile:"))}</p><ul>${rev.already.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+      box.appendChild(a);
+    }
+    const save = el("button", "btn btn-primary btn-sm");
+    for (const f of ["identity", "experience", "education", "projects", "skills", "certifications", "gpa", "courses"]) {
+      const its = rev.items.filter((i) => i.field === f);
+      if (!its.length) continue;
+      const g = el("div", "upl-group");
+      g.innerHTML = `<div class="upl-group-h">${esc(uplT(UPL_FIELD[f]))}</div>`;
+      const row = el("div", "agent-acts upl-items");
+      for (const it of its) {
+        const b = el("button", "btn btn-sm btn-ghost upl-item is-on");
+        b.type = "button"; b.textContent = it.label; b.setAttribute("aria-pressed", "true");
+        b.addEventListener("click", () => {
+          const now = !on.has(it.id);
+          if (now) on.add(it.id); else on.delete(it.id);
+          b.classList.toggle("is-on", now); b.setAttribute("aria-pressed", now ? "true" : "false");
+          save.disabled = !on.size;
+        });
+        row.appendChild(b);
+      }
+      g.appendChild(row);
+      box.appendChild(g);
+    }
+    const acts = el("div", "imp-acts");
+    save.type = "button"; save.textContent = OT("upl.save", "Save");
+    const cancel = el("button", "btn-link imp-cancel");
+    cancel.type = "button"; cancel.textContent = OT("upl.cancel", "Cancel");
+    cancel.addEventListener("click", () => {
+      impDrop(up); impClear(ui); ui.say(OT("upl.cancelled", "OK, I saved nothing from it."), "ok");
+    });
+    save.addEventListener("click", async () => {
+      if (IMP.busy || !on.size) return;
+      box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      ui.say(OT("upl.saving", "Saving..."), "working");
+      const r = await impSave(up, [...on]);
+      if (!r.ok) { box.querySelectorAll("button").forEach((b) => { b.disabled = false; }); ui.say(r.line, "err"); return; }
+      impClear(ui);
+      ui.say(r.lines, r.saved.length ? "ok" : "err");
+      if (r.saved.length && ui.saved) ui.saved(r);
+    });
+    acts.appendChild(save); acts.appendChild(cancel);
+    box.appendChild(acts);
+  }
+  // Save the items left on: {ok, saved, missing, lines (what to say)} or {ok: false, line}.
+  async function impSave(up, keep) {
+    IMP.busy = true;
+    let r;
+    try { r = await impPost(`/api/resume_import/${up.id}/save`, { keep }); } finally { IMP.busy = false; }
+    if (!r.ok) return { ok: false, line: r.gone ? OT("upl.gone", "That file is deleted, so I can't use it.") : impFailLine(r) };
+    const saved = r.saved || [];
+    if (saved.length) await impAfterSave(r);
+    return { ok: true, saved, missing: r.missing || [],
+             lines: saved.length ? [OT("upl.savedProfileH", "Saved to your profile:")].concat(saved.map((x) => "- " + x))
+               : [OT("upl.nothing", "I found nothing I can use in it.")] };
+  }
+  async function impAfterSave() {
+    wizDone.resume = true;
+    hideFirstBanner(true);
+    try { await loadProfile(); } catch { /* the page catches up later */ }
+    invalidateJobDetail();   // match now reflects what was saved
+    if ($("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
+  }
+  // Add resume (the box every "Add resume" button opens)
+  const WIZ_IMP = {
+    box: $("#wizImp"),
+    say: (lines, cls) => impMsg($("#wizCvMsg"), lines, cls),
+    busy: (on) => $("#wizDrop")?.classList.toggle("is-busy", on),
+    reviewing: (on) => {
+      $("#wizDrop").hidden = on; $("#wizCvP").hidden = on;
+      $("#wizard .wiz-card")?.classList.toggle("is-wide", on);
+    },
+    close: () => closeResumeBox(),
+    saved: (r) => {
+      // Gaps the import could not read (a project's dates) are asked next, after the person has
+      // read what was saved.
+      const acts = el("div", "imp-acts");
+      const b = el("button", "btn btn-primary btn-sm"); b.type = "button";
+      b.textContent = OT("imp.continue", "Continue");
+      b.addEventListener("click", () => { if ((r.missing || []).length) openProfileDetails(r.missing); else wizAfterDetails(); });
+      acts.appendChild(b);
+      WIZ_IMP.box.innerHTML = ""; WIZ_IMP.box.appendChild(acts); WIZ_IMP.box.hidden = false;
+      b.focus();
+    },
+  };
+  $("#wizCvFile")?.addEventListener("change", e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file) impUpload(file, WIZ_IMP);
   });
 
   /* boot, runs only once the app is unlocked (see the App Lock gate below) */
