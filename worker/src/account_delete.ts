@@ -129,6 +129,8 @@ export async function deleteAccount(env: Env, accountId: string, now: number,
       .bind(now, by.who, accountId, cancelled ? `plan cancelled (${cancelled})` : "", (by.reason ?? "").slice(0, 300)),
   ];
   for (const k of school) stmts.push(db.prepare("DELETE FROM send_limits WHERE key = ?").bind(k));
+  // the day's document count (src/documents.ts): a number, but it names the account
+  stmts.push(db.prepare("DELETE FROM limit_counts WHERE key = ?").bind(`doc:${accountId}`));
   if (email) {
     stmts.push(
       db.prepare("DELETE FROM signin_codes WHERE email = ?").bind(email),

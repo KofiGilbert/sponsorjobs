@@ -5,6 +5,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIP = {"packaging"}          # build-time scripts, one thread
+# The document reader runs alone in its own child process (one thread), so no lock is needed there.
+SKIP_FILES = {"intake/doc_worker.py"}
 
 
 def test_every_pdfium_user_holds_the_lock():
@@ -14,6 +16,8 @@ def test_every_pdfium_user_holds_the_lock():
         if rel.parts[0] in SKIP | {"tests", ".venv", "node_modules"} or ".claude" in rel.parts:
             continue
         src = p.read_text(encoding="utf-8", errors="ignore")
+        if rel.as_posix() in SKIP_FILES:
+            continue
         if "PdfDocument(" in src and "PDFIUM_LOCK" not in src:
             bad.append(str(rel))
     assert not bad, f"pypdfium2 used without PDFIUM_LOCK in: {bad}"

@@ -6564,3 +6564,23 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob2-done { position: fixed; inset: 0; z-index: 160; display: grid; place-items: center; padding: 16px; background: var(--bg); }
 .ob2-done .welcome-pass { box-shadow: none; }
 .ob2-done .welcome-pass-stats span { white-space: nowrap; }
+
+/* Files in the chat (2026-12-17, ui/uploads.py): Maud's choices, the review (one button per item,
+   on until the person turns it off), and "Delete file" as a quiet link. */
+.msg-bubble .upl-acts, .msg-bubble .upl-save { margin: 8px 0 0; }
+.upl-group { margin: 10px 0 0; }
+.upl-group-h { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+.upl-items { margin: 0; gap: 6px; }
+.upl-item { position: relative; padding-left: 26px; text-align: left; white-space: normal; max-width: 100%; }
+.upl-item::before { content: ""; position: absolute; left: 9px; top: 50%; width: 10px; height: 10px; margin-top: -6px;
+  border: 1.5px solid var(--muted); border-radius: 3px; }
+.upl-item.is-on { border-color: var(--accent); font-weight: 600; }
+.upl-item.is-on::before { background: var(--accent); border-color: var(--accent); }
+.upl-item:not(.is-on) { color: var(--muted); text-decoration: line-through; }
+.upl-already { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.msg-file .upl-name { font-weight: 600; }
+.msg-bubble .btn-link { background: none; border: 0; padding: 0 2px; font: inherit; font-size: 13px; color: var(--muted);
+  cursor: pointer; text-decoration: underline; text-underline-offset: 2px; align-self: center; }
+.msg-bubble .btn-link:hover { color: var(--ink); }
+.upl-already p { margin: 0; }
+.upl-already ul { margin: 4px 0 0; padding-left: 18px; }

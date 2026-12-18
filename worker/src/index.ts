@@ -14,6 +14,7 @@
 
 import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
 import { networkKey } from "./limits";
+import { checkDocuments } from "./documents";
 import { DeleteBlocked, deleteAccount, wasDeleted } from "./account_delete";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
@@ -186,8 +187,14 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   const period = periodOf(nowMs);
   const day = dayOf(nowMs);
   const b = await body(req);
+  // (2026-12-17) A file attached in Maud's chat (src/documents.ts): size per call and per day, never
+  // with tools, never on help answers. Checked before anything else is counted or sent.
+  const purposeIn = String(b.purpose ?? "").trim().toLowerCase();
+  const docRefusal = await checkDocuments(env.DB, env, user, now, b, {
+    help: purposeIn === HELP_PURPOSE, tools: Array.isArray(b.tools) && b.tools.length > 0, purpose: purposeIn });
+  if (docRefusal) return json(docRefusal.body, docRefusal.status);
   // Maud's help answers: free for every account, counted per Chicago day, never metered here.
-  if (String(b.purpose ?? "").trim().toLowerCase() === HELP_PURPOSE) return helpComplete(env, user, b, now, nowMs);
+  if (purposeIn === HELP_PURPOSE) return helpComplete(env, user, b, now, nowMs);
   const prompt = b.prompt == null ? "" : String(b.prompt);
   const messages = Array.isArray(b.messages) ? b.messages : null;
   // Tool use (src/tools.ts): the app's own tools, a tool_choice and a system prompt as cached

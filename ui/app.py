@@ -4569,6 +4569,108 @@ def upload_transcript():
     return jsonify(session.ingest_transcript(text, name))
 
 
+# ------------------------------------------------------------------ files in Maud's chat (2026-12-17)
+# Owner rules (ui/uploads.py): any file; Maud says what it is and asks what to do; nothing is saved
+# until the person confirms a review; no pane opens because of an upload. The guard rails are in
+# intake/doc_safety.py. The legacy /api/session/upload* routes above stay for their tests; the page
+# no longer calls them.
+class _UploadCtx:
+    def llm(self):
+        return _llm_for("chat")
+
+    def saved(self):
+        return _memory().load("default") or {}
+
+    def save(self, profile: dict, essentials: dict):
+        saved = _memory().load("default") or {}
+        _memory().save("default", profile, essentials, saved.get("history") or [])
+
+    def session(self):
+        _restore_latest_once()
+        return _SESSION.get("s")
+
+    def gpa(self) -> str:
+        from autoapply import setup as S
+        lib = _answer_lib()
+        try:
+            row = lib.best(S.KEYS["gpa"])
+            return str(row["answer"] or "").strip() if row else ""
+        finally:
+            lib.close()
+
+    def save_gpa(self, gpa: str):
+        from autoapply import setup as S
+        lib = _answer_lib()
+        try:
+            _setup_answer(lib, "gpa", S.gpa_text(gpa, "4.0"))
+        finally:
+            lib.close()
+
+    def brain(self, before: dict, after: dict):
+        _pbrain_do(_brain_details, before, after, "upload")
+
+
+def _uploads_root() -> Path:
+    return UPLOADS_DIR
+
+
+def _upload_refusal(out: dict):
+    return jsonify(out), (413 if out.get("refused") == "too_big" else 200)
+
+
+@app.post("/api/uploads")
+@_guard
+def uploads_receive():
+    """A file from Maud's chat (multipart: file, note, lang). Reads it and says what it is;
+    changes nothing else. {ok, upload, said, choices, then?} or {ok: false, refused, ...}."""
+    from ui import uploads as U
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return jsonify({"ok": False, "refused": "no_file"}), 400
+    out = U.receive(_uploads_root(), f.stream, f.filename, request.form.get("note", ""),
+                    request.form.get("lang", "en"), _UploadCtx())
+    if not out.get("ok"):
+        return _upload_refusal(out)
+    return jsonify(out)
+
+
+@app.post("/api/uploads/<uid>/act")
+@_guard
+def uploads_act(uid):
+    """{choice, question?, lang?}: the person's button (or words) for a file."""
+    from ui import uploads as U
+    b = request.get_json(silent=True) or {}
+    return jsonify(U.act(_uploads_root(), uid, str(b.get("choice") or ""), _UploadCtx(),
+                         question=str(b.get("question") or ""), lang=str(b.get("lang") or "en")))
+
+
+@app.post("/api/uploads/<uid>/save")
+@_guard
+def uploads_save(uid):
+    """{keep: [item ids]}: save what the person left ticked in the review. Additive only."""
+    from ui import uploads as U
+    b = request.get_json(silent=True) or {}
+    return jsonify(U.save(_uploads_root(), uid, list(b.get("keep") or []), _UploadCtx()))
+
+
+@app.post("/api/uploads/<uid>/ask")
+@_guard
+def uploads_ask(uid):
+    """{question, lang}: a question about the file, answered from the file alone (no tools)."""
+    from ui import uploads as U
+    b = request.get_json(silent=True) or {}
+    return jsonify(U.ask(_uploads_root(), uid, str(b.get("question") or ""), str(b.get("lang") or "en"),
+                         _UploadCtx()))
+
+
+@app.post("/api/uploads/<uid>/delete")
+@_guard
+def uploads_delete(uid):
+    """Delete the file and what was kept about it from this computer."""
+    from ui import uploads as U
+    return jsonify(U.remove(_uploads_root(), uid))
+
+
 @app.post("/api/session/remove_suggested")
 @_guard
 def remove_suggested():
@@ -20924,14 +21026,7 @@ def support_send():
     if len(req) < 3:
         return jsonify({"ok": False, **_support_line("short"), "reason": "too_short", "support": S.public(state)}), 400
     reason = S.asking(state, time.time()) or (b.get("reason") if b.get("reason") in S.REASONS else "human_requested")
-    orb = _orb_store()
-    try:
-        lines = S.context_lines(orb.turns())
-    finally:
-        orb.close()
-    st, data = _broker_post("/support/cases", {
-        "reason": reason, "summary": req, "messages": lines, "os": S.os_label(),
-        "app_version": str(b.get("app_version") or "")[:40]})
+    st, data = _broker_post("/support/cases", _support_payload(b, req, reason))
     if st == 429:
         state["asking"] = None             # the day's 3 cases: typing goes to Maud again
         _support_save(state)
@@ -20954,6 +21049,37 @@ def support_send():
         orb.close()
     return jsonify({"ok": True, "ref": case["ref"], "added": bool(data.get("added")), "team_online": online, **said,
                     "support": S.public(state)})
+
+
+def _support_payload(b: dict, req: str, reason: str) -> dict:
+    """Exactly what a new case sends to the team: the request, the last few chat lines (unless the
+    person chose to leave them out), the OS and the app version. /api/support/preview shows this
+    same object before anything goes (2026-12-17: nothing leaves without a click)."""
+    S = _support()
+    lines = []
+    if b.get("chat", True) is not False:
+        orb = _orb_store()
+        try:
+            lines = S.context_lines(orb.turns())
+        finally:
+            orb.close()
+    return {"reason": reason, "summary": req, "messages": lines, "os": S.os_label(),
+            "app_version": str(b.get("app_version") or "")[:40]}
+
+
+@app.post("/api/support/preview")
+@_guard
+def support_preview():
+    """{request, app_version} -> {ok, send: the exact case /api/support/send would send}. Nothing
+    is sent; the page shows it and the person presses Send (or Cancel)."""
+    S = _support()
+    b = request.get_json(silent=True) or {}
+    req = S.request_summary(b.get("request"))
+    state = _support_state()
+    if len(req) < 3:
+        return jsonify({"ok": False, **_support_line("short"), "reason": "too_short", "support": S.public(state)}), 400
+    reason = S.asking(state, time.time()) or (b.get("reason") if b.get("reason") in S.REASONS else "human_requested")
+    return jsonify({"ok": True, "send": _support_payload(b, req, reason)})
 
 
 @app.post("/api/support/message")

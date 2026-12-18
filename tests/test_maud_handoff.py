@@ -367,3 +367,30 @@ def test_the_days_limit_offers_the_button_with_no_ai_spent(eng, monkeypatch):
     r = request(eng, "I need my resume as a PDF today for an application.").get_json()
     assert r["ok"] and cases_sent(eng)[0]["summary"] == "I need my resume as a PDF today for an application."
     assert len(calls) == 1                                       # the help question only, never anything after
+
+
+# (2026-12-17) Nothing leaves without a click: the page shows exactly what a case sends first.
+def test_the_preview_shows_exactly_what_send_sends_and_sends_nothing(eng):
+    ask(eng, "How do I tailor my resume?")
+    connect(eng)
+    pv = eng.post("/api/support/preview", json={"request": "My resume will not save", "app_version": "0.4.2"}).get_json()
+    assert pv["ok"] and not cases_sent(eng)                              # a preview sends nothing
+    assert request(eng, "My resume will not save").get_json()["ok"]
+    assert cases_sent(eng)[-1] == pv["send"]                             # what was shown is what went
+
+
+def test_the_person_can_send_without_the_chat_lines(eng):
+    ask(eng, "How do I tailor my resume?")
+    connect(eng)
+    pv = eng.post("/api/support/preview", json={"request": "Billing question", "chat": False}).get_json()
+    assert pv["send"]["messages"] == []
+    eng.post("/api/support/send", json={"request": "Billing question", "chat": False})
+    assert cases_sent(eng)[-1]["messages"] == []
+
+
+def test_the_page_previews_before_it_sends():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    start = js.index("async function supportRequest(")
+    body = js[start:js.index("function supportPreview(", start)]
+    assert "/api/support/preview" in body and "/api/support/send" not in body
