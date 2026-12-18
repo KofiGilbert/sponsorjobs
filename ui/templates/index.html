@@ -604,7 +604,7 @@
             <input type="file" id="acctPhotoFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
             <button class="btn btn-ghost" id="memSetup" type="button" data-i18n="setup.title">Apply setup</button>
             <label class="btn btn-ghost" id="memAddResume" hidden>
-              <input type="file" id="profCvFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp" hidden />
+              <input type="file" id="profCvFile" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" hidden />
               <span id="memAddResumeLbl" data-i18n="mem.addResume">Read another resume</span>
             </label>
           </div>
@@ -618,12 +618,13 @@
               <div class="prof-import-p" data-i18n="mem.startP">I read it once and remember it all: your contact details, roles, schools and skills.</div>
             </div>
             <label class="prof-import-drop" id="profDrop">
-              <input type="file" id="profCvFile0" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp" hidden />
+              <input type="file" id="profCvFile0" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" hidden />
               <span class="btn btn-primary" id="profUploadBtn" data-i18n="mem.upload">Upload resume</span>
               <span class="prof-import-hint" data-i18n="mem.uploadHint">PDF, Word, or an image</span>
             </label>
           </div>
-          <div class="prof-import-msg" id="profImportMsg" hidden></div>
+          <div class="prof-import-msg" id="profImportMsg" data-base="prof-import-msg" role="status" hidden></div>
+          <div class="imp prof-imp" id="profImp" hidden></div>
 
           <nav class="mem-jump" id="memJump" aria-label="Sections"></nav>
 
@@ -1775,9 +1776,10 @@
             <button class="btn" type="button" id="obChoose" data-i18n="ob.resume.choose">Choose file</button>
             <small id="obDropS" data-i18n="ob.resume.types">PDF or Word</small>
             <div class="ob-read" id="obRead" hidden><div class="ob-read-bar"><i></i></div><span id="obReadT" data-i18n="ob.resume.reading">Reading your resume</span></div>
-            <input type="file" id="obFile" accept=".pdf,.doc,.docx" hidden>
+            <input type="file" id="obFile" accept=".pdf,.docx" hidden>
           </div>
-          <p class="ob-err" id="obResumeErr" role="alert" hidden></p>
+          <p class="ob-err" id="obResumeErr" data-base="ob-err" role="alert" hidden></p>
+          <div class="imp" id="obImp" hidden></div>
         </section>
         <section class="ob-step" data-ob-step="check" hidden>
           <h1 class="ob2-h" id="obH3b" data-i18n="ob.check.h">Is this right?</h1>
@@ -1786,6 +1788,7 @@
           <label class="ob-field"><span data-i18n="mem.f.email">Email</span><input class="fld" id="obEmail" type="email" maxlength="200" autocomplete="off" spellcheck="false"></label>
           <label class="ob-field"><span data-i18n="mem.f.phone">Phone</span><input class="fld" id="obPhone" type="tel" maxlength="200" autocomplete="off" spellcheck="false"></label>
           <label class="ob-field"><span>LinkedIn</span><input class="fld" id="obLinkedin" type="url" maxlength="200" autocomplete="off" spellcheck="false"></label>
+          <div class="ob-also" id="obCheckAlso" hidden></div>
           <p class="ob-err" id="obCheckErr" role="alert" hidden></p>
         </section>
         <section class="ob-step" data-ob-step="quick" hidden>
@@ -2212,14 +2215,18 @@
     <div class="wiz-card">
       <div class="wiz-panel" data-panel="resume">
         <h2 class="wiz-h" id="wizH">Add your resume</h2>
-        <p class="wiz-p">PDF, Word, or an image.</p>
+        <p class="wiz-p" id="wizCvP">PDF, Word, or an image.</p>
         <label class="wiz-drop" id="wizDrop">
-          <input type="file" id="wizCvFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp" hidden />
+          <input type="file" id="wizCvFile" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" hidden />
           <span class="btn btn-primary">Upload resume</span>
         </label>
-        <div class="ai-msg" id="wizCvMsg" hidden></div>
+        <div class="ai-msg" id="wizCvMsg" data-base="ai-msg" role="status" hidden></div>
+        <!-- the review of what the file holds (or, for a file that is not a resume, the choices) -->
+        <div class="imp" id="wizImp" hidden></div>
         <div class="wiz-foot">
           <button class="btn btn-ghost" data-wiz="close" type="button">Not now</button>
+          <!-- the review's or the choice's own buttons, beside the box's one way out -->
+          <div class="imp-acts wiz-imp-acts" id="wizImpActs" hidden></div>
         </div>
       </div>
       <!-- The details step: one input per critical field the import could not read (the gate's

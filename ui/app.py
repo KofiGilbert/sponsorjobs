@@ -4722,6 +4722,58 @@ def uploads_delete(uid):
     return jsonify(U.remove(_uploads_root(), uid))
 
 
+# ------------------------------------------------------------------ "Add your resume" (2026-12-17)
+# Every resume import (the Add resume buttons, the onboarding's resume step, My profile's upload)
+# reads the file the same safe way as Maud's chat (ui/uploads.py import_resume): nothing is saved
+# until the person presses Save on the review; a file that is not a resume is said, never imported
+# silently. /api/profile/from_cv stays for its tests; the page no longer calls it.
+class _ImportCtx(_UploadCtx):
+    def llm(self):
+        return _make_llm()              # the resume import is not a paid-only part (from_cv's model)
+
+
+@app.post("/api/resume_import")
+@_guard
+def resume_import():
+    """A file from an Add resume button (multipart: file, lang). Reads it and builds the review;
+    saves nothing. {ok, upload, said, first, review} or {ok, upload, said, not_resume, offer}
+    or {ok: false, refused, ...}."""
+    from ui import uploads as U
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return jsonify({"ok": False, "refused": "no_file"}), 400
+    out = U.import_resume(_uploads_root(), f.stream, f.filename, request.form.get("lang", "en"), _ImportCtx())
+    if not out.get("ok"):
+        return _upload_refusal(out)
+    return jsonify(out)
+
+
+@app.post("/api/resume_import/<uid>/act")
+@_guard
+def resume_import_act(uid):
+    """{choice}: "profile" (Use it anyway) or the action that fits a file that is not a resume."""
+    from ui import uploads as U
+    b = request.get_json(silent=True) or {}
+    return jsonify(U.import_act(_uploads_root(), uid, str(b.get("choice") or ""), _ImportCtx()))
+
+
+@app.post("/api/resume_import/<uid>/save")
+@_guard
+def resume_import_save(uid):
+    """{keep: [item ids]}: save what the person left on in the review. Additive only. Adds what
+    the details step still needs ({missing}), as the old import did."""
+    from ui import uploads as U
+    b = request.get_json(silent=True) or {}
+    out = U.save(_uploads_root(), uid, list(b.get("keep") or []), _ImportCtx())
+    if out.get("ok") and out.get("saved") and out.get("target") == "profile":
+        try:
+            _autofill_saved_project_dates()     # a linked repo's dates, before asking for them
+        except Exception:                       # noqa: BLE001 - never blocks the save
+            traceback.print_exc()
+        out["missing"] = _profile_missing_slots()
+    return jsonify(out)
+
+
 @app.post("/api/session/remove_suggested")
 @_guard
 def remove_suggested():
@@ -12394,23 +12446,26 @@ def preps_attach_cv():
     """Extract the text of an uploaded resume (PDF/DOCX/image/...) locally, so a prep for a role
     you applied to ELSEWHERE can be grounded in the exact CV you used. The file is read and then
     deleted, never stored or uploaded (local-first). Body: multipart form field 'file'."""
-    from intake.cv_import import SUPPORTED_EXTS, extract_text
+    # (2026-12-17) read like every other resume file: type from the bytes, a child process with
+    # limits, hidden text and instruction lines out, private numbers masked (intake/doc_safety.py)
+    from intake import doc_safety as D
+    from ui import uploads as U
     f = request.files.get("file")
     if not f or not f.filename:
         return jsonify({"error": "No file."}), 400
-    ext = os.path.splitext(f.filename)[1].lower()
-    if ext not in SUPPORTED_EXTS:
-        return jsonify({"error": "Use a PDF, Word doc, text file, or image."}), 400
-    dest = WORKDIR / f"prepcv{ext}"
-    f.save(dest)
+    WORKDIR.mkdir(parents=True, exist_ok=True)
     try:
-        text = extract_text(dest)
+        meta, dest = U.save_stream(WORKDIR / "prepcv", f.stream, f.filename)
+    except D.Refused as r:
+        return jsonify({"ok": False, "refused": r.code, **r.info, "name": U._clean_name(f.filename)}), 200
+    try:
+        info = D.read_file(dest)
+    except D.Refused as r:
+        return jsonify({"ok": False, "refused": r.code, **r.info, "name": meta["name"]}), 200
     finally:
-        try:
-            dest.unlink()
-        except OSError:
-            pass
-    return jsonify({"name": f.filename, "text": (text or "").strip()[:20000]})
+        dest.unlink(missing_ok=True)
+    return jsonify({"name": f.filename, "text": info["text"].strip()[:20000], "hidden": info["hidden"],
+                    "masked": info["masked"]})
 
 
 @app.get("/api/preps/<pid>/cheatsheet.docx")

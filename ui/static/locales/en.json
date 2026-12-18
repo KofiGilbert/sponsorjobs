@@ -2819,5 +2819,12 @@
   "upl.savedJobH": "Added to this job's resume:",
   "upl.savedProfileH": "Saved to your profile:",
   "upl.alreadyH": "Already in your profile:",
-  "upl.alreadyJobH": "Already on this resume:"
+  "upl.alreadyJobH": "Already on this resume:",
+  "imp.reading": "Reading your resume...",
+  "imp.notResume": "This looks like {what}, not a resume.",
+  "imp.notResumeOther": "This doesn't look like a resume.",
+  "imp.notResumeTail": ", not a resume.",
+  "imp.anyway": "Use it anyway",
+  "imp.continue": "Continue",
+  "ob.check.also": "Also from your resume, saved with Save and continue:"
 }

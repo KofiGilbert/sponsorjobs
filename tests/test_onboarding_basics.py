@@ -132,8 +132,9 @@ def test_the_step_follows_the_details_step_with_one_primary_and_a_skip():
 
 
 def test_setup_moves_from_details_to_the_step_and_skip_never_blocks():
-    assert "setTimeout(wizAfterDetails, 900)" in APP_JS                        # import with no gaps, details done
-    assert APP_JS.count("setTimeout(wizAfterDetails, 900)") == 2
+    assert "setTimeout(wizAfterDetails, 900)" in APP_JS                        # details done
+    # (2026-12-17) after an import's Save, its Continue: the details step when gaps are left, else on
+    assert "if ((r.missing || []).length) openProfileDetails(r.missing); else wizAfterDetails();" in APP_JS
     assert "if (b.closest('[data-panel=\"details\"]')) wizAfterDetails();" in APP_JS   # Not now moves on
     assert "function wizAfterDetails() { if (WIZ_SETUP) openBasicsStep(); else closeResumeBox(); }" in APP_JS
     assert '$("#wizBasSkip")?.addEventListener("click", closeResumeBox);' in APP_JS

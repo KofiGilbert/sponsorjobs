@@ -6587,3 +6587,23 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .msg-bubble .btn-link:hover { color: var(--ink); }
 .upl-already p { margin: 0; }
 .upl-already ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* The safe resume import (2026-12-17): Add resume, the onboarding's resume step, My profile. The
+   review reuses Maud's item buttons (.upl-group, .upl-item); this is only its frame on a page. */
+.imp { margin: 0 0 14px; }
+.imp .upl-group:first-child, .imp .upl-already:first-child { margin-top: 0; }
+.imp-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 14px 0 0; }
+.imp-acts:first-child { margin-top: 0; }
+.wiz-foot .wiz-imp-acts { margin: 0; }
+.ai-msg.note, .prof-import-msg.note { color: var(--ink); background: var(--surface-2); }
+.ob2 .ob-err.note, .ob2 .ob-err.ok, .ob2 .ob-err.working { color: var(--ink); }
+.ob2 .ob-err.working { color: var(--accent); }
+.ob2 .imp { margin: 14px 0 0; }
+.prof-imp { margin: -6px 0 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
+.wiz-drop.is-busy { opacity: .6; pointer-events: none; }
+.ob-also { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+.ob-also p { margin: 0 0 4px; }
+.ob-also .ob-also-note { color: var(--ink); }
+.ob-also ul { margin: 4px 0 0; padding-left: 18px; }
+.ob-also li { margin: 2px 0; }
+.ob-also b { font-weight: 600; color: var(--ink); }
