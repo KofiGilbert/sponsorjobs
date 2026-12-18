@@ -4028,6 +4028,10 @@
   // "2026-11-08" -> "Nov 8" (a local date, see trkDay).
   function sessDay(iso) {
     if (!iso) return "";
+    // (2026-12-17) A timestamp is UTC: show the person's own calendar day. Kofi applied at 6:11 PM
+    // Chicago on Dec 17, stored as 00:11 UTC Dec 18, and the card said "Applied Dec 18".
+    const ts = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(String(iso)) ? new Date(String(iso).trim().replace(" ", "T") + (/[Zz]|[+-]\d{2}:?\d{2}$/.test(String(iso).trim()) ? "" : "Z")) : null;
+    if (ts && !isNaN(ts.getTime())) return ts.toLocaleDateString(undefined, { month: "short", day: "numeric" });
     const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
     if (!y || !m || !d) return String(iso).slice(0, 10);
     return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -9008,6 +9012,10 @@
   // midnight, which renders as the day before anywhere west of Greenwich.
   function trkDay(iso) {
     if (!iso) return "";
+    // (2026-12-17) A timestamp is UTC: show the person's own calendar day. Kofi applied at 6:11 PM
+    // Chicago on Dec 17, stored as 00:11 UTC Dec 18, and the card said "Applied Dec 18".
+    const ts = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(String(iso)) ? new Date(String(iso).trim().replace(" ", "T") + (/[Zz]|[+-]\d{2}:?\d{2}$/.test(String(iso).trim()) ? "" : "Z")) : null;
+    if (ts && !isNaN(ts.getTime())) return ts.toLocaleDateString(undefined, { month: "short", day: "numeric" });
     const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
     if (!y || !m || !d) return String(iso).slice(0, 10);
     return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
