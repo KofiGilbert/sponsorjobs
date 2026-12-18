@@ -302,8 +302,6 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .dlc-pill.is-split .dlc-main { border-radius: 22px 0 0 22px; }
 .dlc-pill.is-split .dlc-pick { border-radius: 0 22px 22px 0; border-left: 1px solid var(--bg); }
 .dlc-pill:not(.is-split) .dlc-main { display: none; }
-.dlc-pill.is-single .dlc-main { display: inline-flex; }
-.dlc-pill.is-single .dlc-pick { display: none; }
 .dlc-chev { width: 24px; height: 24px; flex: none; transition: transform var(--dur) var(--ease); }
 .dlc-pick[aria-expanded="true"] .dlc-chev { transform: rotate(180deg); }
 .dlc-main:focus-visible, .dlc-pick:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }

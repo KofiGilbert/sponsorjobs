@@ -240,8 +240,10 @@ const DL_URLS = {
 const DL_MENU = {
   win: { split: false, hint: 'Windows 10 or later, 64-bit. <a href="download.html">Install steps</a>',
     items: [{ key: "win-x64", label: ".exe installer (64-bit)" }] },
-  mac: { split: false, hint: 'Macs with Apple silicon (M1 or later). <a href="download.html">Install steps</a>',
-    items: [{ key: "mac-arm64", label: ".dmg (Apple Silicon)" }] },
+  mac: { split: true,
+    items: [
+      { key: "mac-arm64", label: ".dmg (Apple Silicon)", hint: 'Apple Silicon installer. <a href="download.html">Install steps</a>' },
+    ] },
 };
 // (2026-12-18, Kofi) The site offers installers only, never the source code: people pay for the
 // app rather than copy it. The code stays public on GitHub (AGPL), linked from the footer.
@@ -288,9 +290,6 @@ function wireOneDownloadControl(root, n) {
       t.tabIndex = on ? 0 : -1;
     });
     pill.classList.toggle("is-split", spec.split);
-    // One file for this system: the pill downloads it straight away, no menu of one.
-    const single = !spec.split && spec.items.length === 1;
-    pill.classList.toggle("is-single", single);
     menu.textContent = "";
     if (spec.split) {
       const picked = spec.items.find((i) => i.key === dlState.picked[os]) || spec.items[0];
@@ -307,12 +306,6 @@ function wireOneDownloadControl(root, n) {
         b.addEventListener("click", () => { dlState.picked[os] = item.key; closeMenu(); render(); pick.focus(); });
         menu.append(b);
       });
-    } else if (single) {
-      label.textContent = "Download";
-      main.textContent = "Download";
-      main.href = DL_URLS[spec.items[0].key];
-      main.setAttribute("aria-label", "Download " + spec.items[0].label);
-      hint.innerHTML = spec.hint || "";
     } else {
       label.textContent = "Download";
       main.removeAttribute("aria-label");
