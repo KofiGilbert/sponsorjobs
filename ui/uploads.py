@@ -199,16 +199,29 @@ def act(root: Path, uid: str, choice: str, ctx, question: str = "", lang: str = 
     if choice == "job" and ctx.session() is None:
         return {"ok": False, "error": "no_resume_open"}
     try:
-        items, already = _review_items(meta, choice, ctx)
+        review = _review(root, meta, choice, ctx)
     except Exception as exc:                             # noqa: BLE001 - say it, change nothing
         return {"ok": False, "error": "model", "reason": getattr(exc, "reason", ""), "message": str(exc)[:200]}
+    return {"ok": True, "choice": choice, "review": review}
+
+
+def _review(root: Path, meta: dict, choice: str, ctx) -> dict:
+    """Build and keep the review for ``choice`` (nothing saved). A model failure raises."""
+    items, already = _review_items(meta, choice, ctx)
+    meta["choice"] = choice
     meta["review"] = {"choice": choice, "items": items}
     meta["state"] = "review"
     _store(root, meta)
-    return {"ok": True, "choice": choice,
-            "review": {"target": "job" if choice == "job" else "profile",
-                       "items": [{"id": it["id"], "field": it["field"], "label": it["label"]} for it in items],
-                       "already": already[:12], "empty": not items}}
+    return {"target": "job" if choice == "job" else "profile",
+            "items": [_pub_item(it) for it in items], "already": already[:12], "empty": not items}
+
+
+def _pub_item(it: dict) -> dict:
+    out = {"id": it["id"], "field": it["field"], "label": it["label"]}
+    if it["field"] == "identity":
+        out["key"] = it["data"].get("key", "")       # the onboarding's check screen fills its fields
+        out["value"] = it["data"].get("value", "")
+    return out
 
 
 def _review_items(meta: dict, choice: str, ctx) -> tuple[list, list]:
@@ -284,7 +297,14 @@ def _resume_items(parsed: dict, text: str, links: list, have: dict) -> tuple[lis
             n += 1
             items.append({"id": f"i{n}", "field": field, "label": label[:140], "data": data})
 
-    ident = parsed.get("identity") if isinstance(parsed.get("identity"), dict) else {}
+    ident = dict(parsed.get("identity")) if isinstance(parsed.get("identity"), dict) else {}
+    if links:
+        # a PDF's LinkedIn or GitHub address sits behind visible anchor text ("LinkedIn"): the
+        # link itself, read from the file on this computer, never the model's guess
+        from intake.links import resume_links
+        for key, url in (resume_links(links).get("identity") or {}).items():
+            if key in ("linkedin", "github") and url in urls and not str(ident.get(key) or "").strip():
+                ident[key] = url
     for key in ("name", "email", "phone", "address", "linkedin", "github", "blog"):
         val = " ".join(str(ident.get(key) or "").split())
         if not val:
@@ -392,6 +412,68 @@ def _credential_items(text: str, ctx) -> tuple[list, list]:
     if D._norm(name) in have:
         return [], [name]
     return [{"id": "i1", "field": "certifications", "label": name, "data": {"name": name}}], []
+
+
+# ----------------------------------------------------------------------------- "Add your resume"
+# (2026-12-17, the owner extended the rules above to every resume import: the Add resume buttons,
+# the onboarding's resume step, My profile's upload.) The same reading and guard rails, with no
+# "what is it for" question: the button already says. A file that is clearly not a resume is said
+# in one line, with the action that fits it (if any), "Use it anyway" or "Cancel"; nothing is ever
+# imported silently. A resume goes straight to the same review, and only Save saves.
+OFFERS = ("courses", "credential", "project", "tailor")
+
+
+def profile_empty(saved: dict | None) -> bool:
+    """Nothing saved yet: no contact details, roles, schools, projects or skills."""
+    prof = (saved or {}).get("profile") or {}
+    ident = prof.get("identity") if isinstance(prof.get("identity"), dict) else {}
+    if any(str(v or "").strip() for v in ident.values()):
+        return False
+    if any(prof.get(k) for k in ("experience", "education", "projects")):
+        return False
+    sk = prof.get("skills")
+    return not (isinstance(sk, dict) and any(str(v or "").strip() for v in sk.values()))
+
+
+def import_resume(root: Path, stream, filename: str, lang: str, ctx) -> dict:
+    """A file from an "Add your resume" button. {ok, upload, said, first, review} for a resume
+    (``first``: nothing is saved yet), {ok, upload, said, not_resume, offer} for anything else,
+    or a refusal like ``receive``. Saves nothing; a model failure building the review raises."""
+    out = receive(root, stream, filename, "", lang, ctx)
+    if not out.get("ok"):
+        return out
+    out.pop("choices", None)
+    out.pop("then", None)
+    up, said = out["upload"], out["said"]
+    out["first"] = profile_empty(ctx.saved())
+    if said["empty"]:
+        remove(root, up["id"])                        # nothing usable: nothing kept
+        out["review"] = {"target": "profile", "items": [], "already": [], "empty": True}
+        return out
+    if said["kind"] != "resume":
+        out["not_resume"] = True
+        out["offer"] = next((c for c in D.CHOICES.get(said["kind"], []) if c in OFFERS), "")
+        return out
+    out["review"] = _review(root, _load(root, up["id"]), "profile", ctx)
+    return out
+
+
+def import_act(root: Path, uid: str, choice: str, ctx) -> dict:
+    """The person's answer to "this is not a resume": "profile" (Use it anyway) builds the resume
+    review all the same; the action that fits the file builds its review, or hands back a
+    posting's text to tailor. Saves nothing; a model failure raises."""
+    meta = _load(root, uid)
+    if meta is None:
+        return {"ok": False, "gone": True}
+    kind = meta.get("kind", "other")
+    if choice != "profile" and not (choice in OFFERS and choice in D.CHOICES.get(kind, [])):
+        return {"ok": False, "error": "not_for_this_file"}
+    if choice == "tailor":
+        meta["choice"], meta["state"] = "tailor", "done"
+        _store(root, meta)
+        return {"ok": True, "choice": "tailor", "jd": meta.get("text", "")[:20000]}
+    return {"ok": True, "choice": choice, "first": profile_empty(ctx.saved()),
+            "review": _review(root, meta, choice, ctx)}
 
 
 # ----------------------------------------------------------------------------- save
