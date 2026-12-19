@@ -316,7 +316,12 @@
     const ms = glide && shown && !reduced() ? Math.max(120, Math.min(1500, Math.round(glide))) : 0;
     wrap.style.transition = ms ? `transform ${ms}ms cubic-bezier(.45,.05,.3,1), opacity 160ms ease` : "";
     glideUntil = ms ? Date.now() + ms : 0;
-    if (ms) glideEnd = setTimeout(() => { if (wrap) wrap.style.transition = ""; glideUntil = 0; follow(); }, ms + 30);
+    if (ms) glideEnd = setTimeout(() => {
+      glideUntil = 0;
+      if (wrap) wrap.style.transition = "";
+      if (tag) tag.style.visibility = cur && cur.touched ? "hidden" : "";
+      follow();
+    }, ms + 30);
     tag.textContent = String(m.label || "").slice(0, 100);
     tag.style.display = m.bare || !tag.textContent ? "none" : "";
     tag.style.visibility = "";
@@ -324,6 +329,8 @@
     tag.style.marginLeft = m.shift ? Math.max(0, m.shift) + "px" : "";
     tag.style.marginTop = m.side === "on" ? (m.shift ? "-6px" : Math.max(24, 24 + (m.drop || 0)) + "px") : "";
     fit(m);
+    // a glide carries no words: the new label shows when the pointer lands on what it names
+    if (glideUntil) tag.style.visibility = "hidden";
     wrap.style.transform = "translate(" + m.x + "px, " + m.y + "px)";
     wrap.classList.add("on");
     shown = { x: m.x, y: m.y, label: tag.textContent, side: m.side };

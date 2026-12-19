@@ -59,7 +59,7 @@ const prelude = `
   let TRK_CARDS = [];
   const TRK_FILTER = { q: "", due: false, ready: false };
   let TRK_OPEN = null;
-  let TRK_LOADED = false, TRK_SAMPLES = null;
+  let TRK_LOADED = false, TRK_SAMPLES = null, TRK_TOUR_HOLD = false;
   const MOVES = [];
   const trkMove = (sid, stage) => MOVES.push([sid, stage]);
   const $ = (sel) => HOSTS[sel] || null;

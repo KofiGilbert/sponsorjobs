@@ -6730,10 +6730,10 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 
 /* (2026-12-18) Maud's tour: a ring on the step's sidebar tab and on its page's main thing, in
    Maud's blue (the tour is Maud's). Nothing moves, nothing is covered: an outline only.
-   (2026-12-18, the owner: the ring's top edge "is getting lost under the top" of the Tracker
-   column) it is drawn INSIDE the element's own edge, so no scrolling list or clipped column can
-   cut any side of it; nothing outside the element is painted. */
-.tour-ring { outline: 2px solid #1E5BFF !important; outline-offset: -2px; box-shadow: inset 0 0 0 5px rgba(30, 91, 255, .14); }
-@media (prefers-reduced-motion: no-preference) {
-  .tour-ring { transition: outline-color .2s ease, box-shadow .2s ease; }
-}
+   (2026-12-18, the owner: rings were clipped by the Tracker column and bigger than what they
+   named) the ring is a box of its own over the page (app.js ringPaint): 2px outside the target,
+   the target's corner radius plus 2px, outside every clipping container. */
+#tourRings { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147483645; pointer-events: none; }
+#tourRings .tour-ring-box { position: fixed; left: 0; top: 0; box-sizing: border-box; border: 2px solid #1E5BFF;
+  box-shadow: inset 0 0 0 3px rgba(30, 91, 255, .12); pointer-events: none; }
+

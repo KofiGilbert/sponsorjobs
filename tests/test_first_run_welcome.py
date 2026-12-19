@@ -112,8 +112,10 @@ def test_the_tour_never_moves_or_draws_maud():
     tour = JS[JS.index("const ORB_WELCOME_KEY"):JS.index("  function orbShowNudge(n) {")]
     for banned in ("orbSet(", "ORB_SHELL", "orb:reset", "orb:move", "offset", "celebrate"):
         assert banned not in tour, banned
-    # the ring is in the app page: an outline in Maud's blue, nothing moved
-    assert ".tour-ring { outline: 2px solid #1E5BFF" in CSS
+    # the ring is in the app page: one box in Maud's blue drawn over the page (never clipped by a
+    # scrolling column), hugging the one thing it rings, nothing moved
+    assert "#tourRings .tour-ring-box" in CSS and "border: 2px solid #1E5BFF" in CSS
+    assert "const RING_GAP = 2" in JS and "function ringOn(" in JS and "function ringOff(" in JS
     assert "orbPoint(" in _fn("orbTourRing")
     # the demos move the Autofill pointer only, never Maud, and say "stop" on every way out
     demo = JS[JS.index("  const TOUR_STOP"):JS.index("  function orbShowNudge(n) {")]
@@ -200,7 +202,7 @@ def test_maud_points_with_the_autofill_pointer():
     assert '(str(ROOT / "extension" / "pointer_overlay.js"), "extension")' in spec
     assert not list((ROOT / "ui/static").glob("pointer_overlay*.js"))
     point = _fn("orbPoint")
-    assert 'classList.add("tour-ring")' in point and "orbPointGo(" in point
+    assert "ringOn(" in point and "orbPointGo(" in point
     go = _fn("orbPointGo")
     # beside a tab, chip or button (never over its name); on a wide card
     assert "window.TailorPointer" in go and "{ on: wide, stay: true, now: true, glide: orbGlideMs(n, wide) }" in go
@@ -320,3 +322,40 @@ def test_maud_setting_says_what_off_means():
 
 def test_an_answer_ends_the_chat_with_no_suggestions_under_it():
     assert "orbSuggest(true" not in _fn("agentReply")
+
+
+def test_each_step_starts_clean_and_the_label_rides_with_its_target():
+    paint = _fn("orbTourPaint")
+    # nothing of the last step stays: its ring, and a focus ring on a sidebar tab
+    assert paint.index("orbDemoStop();") < paint.index("ringOff();") < paint.index("navTo(step.nav)")
+    assert '.closest(".nav-item, .sidebar")' in paint
+    # no label shows while the pointer glides to its next target (it changes with the target)
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert 'if (glideUntil) tag.style.visibility = "hidden";' in ov
+    # the bubble gives focus back only to a box being typed in, never to Back or Next
+    orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
+    assert "/^(INPUT|TEXTAREA)$/.test(act.tagName)" in orb
+    # the Resumes step waits for the template pictures on screen (8 s at most)
+    cvs = _fn("tourCvs")
+    assert "naturalWidth > 0" in cvs and "i < 40" in cvs
+
+
+def test_the_tour_shows_real_jobs_never_invented_ones():
+    tour = JS[JS.index("const ORB_WELCOME_KEY"):JS.index("  function orbShowNudge(n) {")]
+    for banned in ("Acme", "Northwind", "Example:"):
+        assert banned not in tour, banned
+    assert "orb.tour.homeEx" not in JS
+    assert "/api/jobs/detail" in _fn("tourRealJob") and "400" in _fn("tourRealJob")
+
+
+def test_the_tours_tracker_never_flashes_the_empty_card():
+    # the hold is set before the page is opened, and the board gets the samples in the same paint
+    paint = _fn("orbTourPaint")
+    assert paint.index('trkTourHold(ORB_TOUR[t.i].nav === "tracker")') < paint.index("navTo(step.nav)")
+    assert "trkTourHold(false);" in _fn("orbTourClear")
+    assert "!TRK_TOUR_HOLD" in _fn("trkEmptyCard")
+    assert "TRK_SAMPLES = trkTourSamples();" in _fn("renderTrackerBoard")
+    # outside the tour, only the engine's answer says the board is empty (never the local copy)
+    load = _fn("loadTracker")
+    assert "TRK_LOADED = true" not in load
+    assert 'if (!$("#view-tracker")?.classList.contains("is-active")) TRK_LOADED = false;' in load

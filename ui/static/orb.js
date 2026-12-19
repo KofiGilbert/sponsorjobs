@@ -43,7 +43,10 @@
     if (key === treeKey) return;
     // keep the person's place: a box they are typing in keeps its words, caret and focus
     const act = document.activeElement;
-    const keep = act && bubble.contains(act) && act.dataset ? { p: act.dataset.p, v: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
+    // (2026-12-18, the owner saw Back ringed after Next) only a box being typed in keeps the focus;
+    // a pressed button never hands it to whatever button takes its place
+    const typing = act && /^(INPUT|TEXTAREA)$/.test(act.tagName);
+    const keep = typing && bubble.contains(act) && act.dataset ? { p: act.dataset.p, v: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
     const before = bubble.textContent;
     treeKey = key;
     bubble.textContent = "";

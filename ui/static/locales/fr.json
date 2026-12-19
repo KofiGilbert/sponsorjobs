@@ -2899,7 +2899,7 @@
   "orb.tour.back": "Retour",
   "orb.tour.next": "Suivant",
   "orb.tour.done": "Terminé",
-  "orb.tour.homeEx": "Exemple : Data Analyst chez Acme. SQL, Python et tableaux de bord...",
+  "orb.tour.homeJob": "{title} chez {company}.",
   "orb.tour.ptr.paste": "Collez une offre ou un lien",
   "orb.tour.ptr.start": "Puis appuyez sur Commencer l'adaptation",
   "orb.tour.ptr.recents": "Chaque CV créé est gardé ici",

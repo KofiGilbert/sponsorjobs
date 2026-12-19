@@ -2899,7 +2899,7 @@
   "orb.tour.back": "Voltar",
   "orb.tour.next": "Próximo",
   "orb.tour.done": "Concluir",
-  "orb.tour.homeEx": "Exemplo: Data Analyst na Acme. SQL, Python e painéis...",
+  "orb.tour.homeJob": "{title} na {company}.",
   "orb.tour.ptr.paste": "Cole uma descrição ou um link",
   "orb.tour.ptr.start": "Depois toque em Começar a adaptar",
   "orb.tour.ptr.recents": "Cada currículo que você faz fica aqui",
