@@ -21656,7 +21656,7 @@
      page ... then click apply and continue with the auto fill just flying through a form you drew")
      Tailor & apply is pressed for real (its click, which the tour takes: nothing is tailored, no
      model is asked, no credit is spent, no record is made); Maud writes for a moment; the real resume
-     page opens with the person's own resume (tourResumeSrc); its Apply is pressed (taken the same
+     page opens with the Classic template's full sample page (tourResumeSrc); its Apply is pressed (taken the same
      way) and opens the app's real Apply mode on a practice form the app ships
      (/static/tour/apply-form.html, never the internet), which the real Autofill fills quickly from the
      saved profile. It ends with the pointer on the form's Submit, which is never pressed. Every part
@@ -21670,26 +21670,20 @@
   // she gets her computer out as the form opens and types before its first field
   const TOUR_WRITE_SEEN_MS = 2500, TOUR_WRITE_CAP_MS = 7000, TOUR_WRITE_END_EARLY_MS = 400;
   const TOUR_APPLY_LEAD_MS = 900, TOUR_APPLY_HOLD_MAX_MS = 3000;
-  const TOUR_RESUME_FALLBACK = "/api/templates/shetty/thumb.png?w=1600";   // the Classic template's own sample
+  // (2026-12-19, the owner: "we should put our best foot forward in a tour, not half page resume ...
+  // A full page John Doe is always the same and never glitches") the resume page always shows the
+  // Classic template's own full sample page, never the person's resume or profile
+  const TOUR_RESUME = "/api/templates/shetty/thumb.png?w=1600";
   function tourFillQuiet() { return !!ORB.tourFill || Date.now() < (ORB.tourFillUntil || 0); }
-  // the resume page's picture, real data first (GET /api/tour/resume: the newest resume made, else the
-  // saved profile in the Classic template, else that template's sample), loaded once per tour
+  // the resume page's picture, loaded ahead (once per tour) so the cut is instant
   function tourResumeSrc() {
     const t = ORB.tour || null;
     if (ORB.tourResume && ORB.tourResume.t === t) return ORB.tourResume.p;
-    const load = (src) => new Promise((res) => {
+    const p = new Promise((res) => {
       const im = new Image();
-      im.onload = () => res(true); im.onerror = () => res(false);
-      im.src = src;
+      im.onload = () => res(TOUR_RESUME); im.onerror = () => res(null);
+      im.src = TOUR_RESUME;
     });
-    const p = (async () => {
-      let r = null;
-      try { r = await api("/api/tour/resume"); } catch { r = null; }
-      let src = (r && typeof r.src === "string" && r.src.startsWith("/api/")) ? r.src : TOUR_RESUME_FALLBACK;
-      if (/^\/api\/(cv|tour\/resume)\.png/.test(src) && !/[?&]dpi=/.test(src)) src += (src.includes("?") ? "&" : "?") + "dpi=216";
-      if (await load(src)) return src;
-      return src !== TOUR_RESUME_FALLBACK && await load(TOUR_RESUME_FALLBACK) ? TOUR_RESUME_FALLBACK : null;
-    })();
     ORB.tourResume = { t, p };
     p.then((src) => { if (!src && ORB.tourResume && ORB.tourResume.p === p) ORB.tourResume = null; });
     return p;

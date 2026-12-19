@@ -1951,8 +1951,7 @@
 
   /* (2026-12-19, the owner: "go straight to the resume created page ... then click apply") The
      first-run tour's cut to this page after Tailor & apply: the real resume page with its Apply,
-     showing a picture of the person's own resume (app.js tourResumeSrc: the newest one made, else the
-     saved profile in the Classic template, else that template's own sample). Nothing is built,
+     showing a picture of the Classic template's full sample page (app.js tourResumeSrc). Nothing is built,
      saved or sent; tourEnd puts back what the page held before. */
   let TOUR_SAVED = null;
   function tourShow(o) {

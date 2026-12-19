@@ -6,8 +6,8 @@ apply and continue with the auto fill just flying through a form you drew"
 
 1. The Jobs step presses Tailor & apply for real; the click is the tour's (no tailoring, no model,
    no credit, no record); Maud writes for a moment; the cut is the real resume page.
-2. The resume page shows the person's own resume: the newest one made, else the saved profile in
-   the Classic template (no model), else the Classic template's own picture.
+2. The resume page always shows the Classic template's full sample page, never the person's own
+   resume or profile ("A full page John Doe is always the same and never glitches").
 3. Its Apply opens the real Apply mode on a practice form the app ships, never the internet; the
    real Autofill fills it from saved answers only (no model call) and never presses its Submit.
 4. Everything goes back when the step ends.
@@ -107,10 +107,16 @@ def test_the_tours_resume_page_is_put_back_and_followed():
     assert "tourApply: () => {" in JS
 
 
-def test_the_tours_resume_picture_is_real_data_first():
+def test_the_tours_resume_picture_is_always_the_full_sample():
+    # (2026-12-19, the owner: "we should put our best foot forward in a tour, not half page resume
+    # ... A full page John Doe is always the same and never glitches")
     body = _fn(JS, "tourResumeSrc")
-    assert 'api("/api/tour/resume")' in body and "TOUR_RESUME_FALLBACK" in body
-    assert 'const TOUR_RESUME_FALLBACK = "/api/templates/shetty/thumb.png?w=1600";' in JS
+    assert 'const TOUR_RESUME = "/api/templates/shetty/thumb.png?w=1600";' in JS
+    assert "im.src = TOUR_RESUME;" in body
+    assert "api(" not in body and "/api/tour/resume" not in JS     # never the person's resume
+    # loaded ahead of the step, so the cut is instant
+    assert "tourResumeSrc();" in _fn(JS, "orbTourPaint")
+    assert "const pic = tourResumeSrc();" in _fn(JS, "tourTailorApply")
 
 
 # --------------------------------------------------------------------------- the shell side
@@ -185,22 +191,28 @@ def test_is_tour_form_is_the_engines_own_page_only(eng):
     assert not A._is_tour_form("")
 
 
-def test_tour_resume_without_a_profile_is_the_classic_template(eng):
+def test_the_engine_has_no_personal_tour_resume_picture(eng):
     _, c = eng
-    d = c.get("/api/tour/resume").get_json()
-    assert d == {"kind": "template", "src": "/api/templates/shetty/thumb.png?w=1600"}
+    assert c.get("/api/tour/resume").status_code == 404
+    assert c.get("/api/tour/resume.png").status_code == 404
 
 
-def test_tour_resume_prefers_the_newest_resume_made(eng):
-    A, c = eng
+def test_nothing_personal_is_rendered_for_the_tour(eng):
+    """No profile render and no picture route: the page never depends on what the person saved."""
+    A, _ = eng
+    assert not hasattr(A, "_tour_profile_pdf") and not hasattr(A, "tour_resume")
+    assert not hasattr(A, "tour_resume_png")
+
+
+def test_the_practice_forms_upload_is_the_newest_resume_made(eng):
+    A, _ = eng
     from ui.records import CVRecords
     recs = CVRecords(A.DB_PATH)
     rid = recs.add("Engineer", "Acme", 70, "", data={})
     recs.close()
     A.WORKDIR.mkdir(parents=True, exist_ok=True)
     (A.WORKDIR / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 test resume")
-    d = c.get("/api/tour/resume").get_json()
-    assert d == {"kind": "record", "src": f"/api/cv.png?job=cv-{rid}"}
+    assert A._tour_resume_file().lower().endswith(".pdf")
 
 
 def test_the_practice_forms_plan_asks_no_model(eng, monkeypatch):
