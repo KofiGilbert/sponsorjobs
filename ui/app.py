@@ -16865,6 +16865,164 @@ def browser_job_latest():
     return jsonify({"ok": True, "record_id": rid, "cv_path": _resume_upload_path(rec)})
 
 
+# ------------------------------------------------------------- the first-run tour's apply demo
+# (2026-12-19, the owner: "the tour can do them for real when you get to tailor and apply, don't add
+# the whole wait when Maud makes the resume, just cut it out and go straight to the resume created
+# page ... then click apply and continue with the auto fill just flying through a form you drew")
+# The tour's Jobs step ends on the resume page and the real Autofill on a practice form the app
+# ships (ui/static/tour/apply-form.html, served from here, never from the internet). Nothing is
+# tailored, no model is asked, no credit is spent and no record is made.
+_TOUR_FORM_PATH = "/static/tour/apply-form.html"
+_TOUR_TEMPLATE = "shetty"                   # Classic
+
+
+def _is_tour_form(url: str) -> bool:
+    """True for the tour's practice form on this engine (any loopback name), nothing else."""
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(str(url or "").strip())
+    except ValueError:
+        return False
+    return (u.scheme == "http" and (u.hostname or "") in ("127.0.0.1", "localhost", "::1")
+            and u.path == _TOUR_FORM_PATH)
+
+
+def _tour_record_pdf():
+    """(record, path) of the person's newest tailored resume that has its PDF, else (None, None)."""
+    recs = _records()
+    try:
+        rows = recs.list(limit=20)
+    finally:
+        recs.close()
+    for r in rows:
+        pdf = WORKDIR / f"cv-{int(r['id'])}.pdf"
+        if pdf.exists():
+            return r, pdf
+    return None, None
+
+
+def _tour_profile_pdf():
+    """The person's saved profile in the Classic template, rendered as is (no model, no tailoring,
+    the same one-page fitting a build uses), cached by its content. None without a saved profile or
+    when it cannot be rendered."""
+    import hashlib
+    import json as _json
+    mem = _memory().load("default") or {}
+    prof = mem.get("profile") or {}
+    if not (prof.get("experience") or (prof.get("identity") or {}).get("name")):
+        return None
+    profile = _saved_full_profile() or {}
+    from intake.template_manifest import headings, load_manifest, sections
+    from tailoring import assembler as _asm
+    tex, tname = _load_template(_TOUR_TEMPLATE)
+    man = load_manifest(tname)
+    secs, heads = sections(man), headings(man)
+    key = hashlib.sha1((tex + _json.dumps(profile, sort_keys=True, default=str) + repr(secs)
+                        + repr(sorted(heads.items()))).encode("utf-8") + _module_fingerprint(_asm)).hexdigest()[:10]
+    work = WORKDIR / "tour"
+    out = work / f"tour-resume-{key}.pdf"
+    if out.exists():
+        return out
+    with _preview_lock("tour-resume"):
+        if not out.exists():
+            try:
+                work.mkdir(parents=True, exist_ok=True)
+                _asm.assemble_cv(tex, profile, "", None, work, jobname=out.stem, tailor=False,
+                                 sections=secs, headings=heads)
+            except Exception:      # noqa: BLE001 - the template's own picture is shown instead
+                traceback.print_exc()
+    return out if out.exists() else None
+
+
+@app.get("/api/tour/resume")
+@_guard
+def tour_resume():
+    """What the tour's resume page shows, real data first: the person's newest tailored resume, else
+    their saved profile in the Classic template, else the Classic template's own picture. Read-only
+    (a profile picture is rendered once into the build folder's cache)."""
+    rec, pdf = _tour_record_pdf()
+    if pdf is not None:
+        return _nostore(jsonify({"kind": "record", "src": f"/api/cv.png?job=cv-{int(rec['id'])}"}))
+    try:
+        out = _tour_profile_pdf()
+    except Exception:          # noqa: BLE001
+        traceback.print_exc()
+        out = None
+    if out is not None:
+        return _nostore(jsonify({"kind": "profile", "src": f"/api/tour/resume.png?k={out.stem[-10:]}"}))
+    return _nostore(jsonify({"kind": "template", "src": f"/api/templates/{_TOUR_TEMPLATE}/thumb.png?w=1600"}))
+
+
+@app.get("/api/tour/resume.png")
+@_guard
+def tour_resume_png():
+    """Page 1 of the tour's profile resume (``/api/tour/resume`` says when there is one)."""
+    import io
+    out = _tour_profile_pdf()
+    if out is None:
+        return ("", 404)
+    try:
+        dpi = max(36, min(300, int(float(request.args.get("dpi", 144)))))
+    except (TypeError, ValueError):
+        dpi = 144
+    resp = send_file(io.BytesIO(_pdf_page_png(out, dpi)), mimetype="image/png", max_age=0)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _tour_resume_file() -> str:
+    """The resume file the practice form's upload box takes: the newest tailored resume, else the
+    profile's tour picture, else the newest resume the person uploaded. "" when there is none."""
+    rec, pdf = _tour_record_pdf()
+    if rec is not None:
+        return _resume_upload_path(rec)
+    try:
+        out = _tour_profile_pdf()
+    except Exception:          # noqa: BLE001
+        out = None
+    if out is not None:
+        try:
+            return str(upload_copy(out, WORKDIR / "tour" / "upload",
+                                   export_filename(_person_name(None), "resume")))
+        except Exception:      # noqa: BLE001
+            return str(out)
+    if UPLOADS_DIR.is_dir():
+        files = sorted(f for f in UPLOADS_DIR.iterdir() if f.is_file() and f.suffix.lower() in {".pdf", ".docx", ".doc"})
+        if files:
+            return str(files[-1])
+    return ""
+
+
+def _tour_plan(fields):
+    """The practice form's plan: the person's saved answers and profile only (the same
+    deterministic pass every fill runs first). No model call, no credit, nothing saved: a field
+    those do not settle is left for the person, as on any form."""
+    from autoapply import KnownContext, plan_known, resolve_plan
+    prof = _saved_full_profile() or {}
+    applicant = _applicant_for(prof)
+    resume = _tour_resume_file()
+    lib = _answer_lib()
+    try:
+        cs = _common_sense("", None)
+        ctx = KnownContext(work_auth=_work_auth(), library=lib, drafted=[], cover_letter="", cover_letter_path="",
+                           applicant=applicant, resume_path=resume, job_country="US", company="",
+                           eeo_decline=_eeo_decline(), accept_notices=_accept_notices(),
+                           adult=bool(cs.get("adult")), education=str(cs.get("education") or ""))
+        res = plan_known(fields, ctx)
+    finally:
+        lib.close()
+    ops = resolve_plan(res.actions, applicant, resume_path=resume, letter_path="")
+    left = [{"ref": f.ref, "label": f.label} for f in res.left + [f for f in res.rest if f.ref not in {o.ref for o in ops}]]
+    if not ops:
+        return jsonify({"ok": False, "needs_assist": True, "cost": 0, "left": left, "reasons": {},
+                        "reason": "Nothing saved fills this form yet."})
+    return jsonify({"ok": True, "filled": len(ops), "wants_letter": False, "cost": 0,
+                    "ops": [{"ref": o.ref, "op": o.op, "text": o.text, "path": o.path, "sensitive": o.is_sensitive,
+                             "from": o.origin, **({"meant": o.meant} if o.meant else {}), **({"when": o.when} if o.when else {})}
+                            for o in ops],
+                    "left": left, "reasons": {}})
+
+
 @app.post("/api/autoapply/plan")
 @_guard
 def autoapply_plan():
@@ -16907,6 +17065,8 @@ def autoapply_plan():
                 held_elsewhere=elsewhere))
     if not fields:
         return jsonify({"ok": False, "needs_assist": True, "reason": "No form fields found."})
+    if _is_tour_form(url):                            # the tour's practice form: saved answers only
+        return _tour_plan(fields)
     role = (rec.get("role") if rec else "") or ""
     company = (rec.get("company") if rec else "") or ""
     jd = data.get("jd_text") or data.get("jd") or ""
