@@ -144,6 +144,33 @@ def _https_selftest() -> int:
     return 0
 
 
+def _prerender_previews(args) -> int:
+    """`SponsorJobs --prerender-previews [--check]`: the release build runs the FROZEN engine with
+    this after the bundled LaTeX is in place, so every template's preview ships inside the app and
+    a new account never sees blank template cards (2026-12-18). It writes into the bundle's own
+    dist-data/template-previews, named by the installed engine's own cache key. `--check` renders
+    nothing and fails when any template has no shipped preview. 0 = every template is there."""
+    import tempfile
+    bundle = _bundle_dir()
+    os.chdir(bundle)
+    sys.path.insert(0, str(bundle))
+    # A throwaway data dir: the build must never read or write a person's data.
+    tmp = Path(tempfile.mkdtemp(prefix="sj-prerender-"))
+    os.environ["RESUME_AGENT_DATA_DIR"] = str(tmp)
+    os.environ["RESUME_AGENT_CRED_FILE"] = str(tmp / "credentials.env")
+    try:
+        from ui.app import _shipped_previews, prerender_template_previews
+        failed = prerender_template_previews(check="--check" in args)
+        out = _shipped_previews()
+        done = len(list(out.glob("preview-*.pdf"))) if out.is_dir() else 0
+        print(f"prerender-previews: {done} previews in {out}", flush=True)
+        if failed:
+            print("prerender-previews: missing " + ", ".join(failed), flush=True)
+        return 1 if failed else 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main() -> None:
     _pin_ca_bundle()
     # (2026-12-17) A file attached in Maud's chat is read by the app running itself as a child
@@ -154,6 +181,8 @@ def main() -> None:
         sys.exit(parse_doc(sys.argv[2:]))
     if "--selftest-https" in sys.argv[1:]:
         sys.exit(_https_selftest())
+    if len(sys.argv) >= 2 and sys.argv[1] == "--prerender-previews":
+        sys.exit(_prerender_previews(sys.argv[2:]))
     bundle = _bundle_dir()
     data = _user_data_dir()
     # Run from the bundle so every relative `config/...` read resolves, and point the app's

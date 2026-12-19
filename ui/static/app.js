@@ -20,10 +20,22 @@
   // allows no inline script): [data-img-gone] images remove themselves when they fail,
   // [data-img-fade] ones fade in once loaded.
   if (typeof document !== "undefined") {
-    document.addEventListener("error", (e) => { const t = e.target; if (t && t.tagName === "IMG" && t.hasAttribute("data-img-gone")) t.remove(); }, true);
+    // A template card's paper shows faint grey lines while its picture loads ([data-img-wait] on the
+    // image, .is-loading on its frame); they go once it paints, or stop pulsing if it never comes.
+    const imgSettled = (t, ok) => {
+      const f = t.hasAttribute("data-img-wait") && t.parentElement;
+      if (f && f.classList.contains("is-loading")) { f.classList.remove("is-loading"); if (!ok) f.classList.add("is-failed"); }
+    };
+    document.addEventListener("error", (e) => {
+      const t = e.target;
+      if (!(t && t.tagName === "IMG")) return;
+      imgSettled(t, false);
+      if (t.hasAttribute("data-img-gone")) t.remove();
+    }, true);
     document.addEventListener("load", (e) => {
       const t = e.target;
       if (!(t && t.tagName === "IMG")) return;
+      imgSettled(t, true);
       if (t.hasAttribute("data-img-fade")) t.style.opacity = 1;
       if (t.classList.contains("av-img") && t.parentElement) logoSettle(t);
     }, true);
@@ -404,8 +416,8 @@
   const cvSortKey = (r) => (typeof r.sort === "number" ? r.sort : -r.id);
 
   const cvsTplCard = (t) => `<button class="cvs-tpl" data-use="${esc(t.name)}" type="button" title="${esc(t.best_for || t.display_name)}">
-      <div class="cvs-tpl-prev"><img class="cvs-tpl-img" loading="lazy" alt="" draggable="false"
-        src="/api/templates/${esc(t.name)}/thumb.png" data-img-gone></div>
+      <div class="cvs-tpl-prev is-loading"><img class="cvs-tpl-img" alt="" draggable="false"
+        src="/api/templates/${esc(t.name)}/thumb.png" data-img-wait data-img-gone></div>
       <div class="cvs-tpl-name">${esc(t.display_name)}</div>
     </button>`;
 
@@ -6209,6 +6221,9 @@
       const img = $("#tplModalFrame");
       if ($("#tplModal").hidden || CV_TEMPLATES[TPL_IDX] !== t || !img) return;
       const w = Math.ceil((img.clientWidth || 600) * Math.min(2, window.devicePixelRatio || 1) / 100) * 100;
+      // The card's own picture (shipped with the app) sits underneath until the sharp one paints,
+      // so the paper is never blank or the previous template while this width renders.
+      img.style.backgroundImage = `url("/api/templates/${encodeURIComponent(t.name)}/thumb.png?w=600")`;
       img.src = `/api/templates/${encodeURIComponent(t.name)}/thumb.png?w=${w}`;
     }));
     $("#tplModalPos").textContent = CV_TEMPLATES.length > 1
@@ -6290,7 +6305,7 @@
   // (progressive disclosure: it stays available in "Open preview"). best_for earns its
   // place because it says who the template is for, which the preview cannot show.
   const tplCard = (t) => `<div class="tpl-card" role="button" tabindex="0" data-use="${esc(t.name)}" title="${esc(t.best_for || t.display_name)}">
-      <div class="tpl-prev"><img class="tpl-preview" loading="lazy" draggable="false"
+      <div class="tpl-prev is-loading"><img class="tpl-preview" draggable="false" data-img-wait
         alt="${esc(t.display_name)} layout" src="/api/templates/${encodeURIComponent(t.name)}/thumb.png?w=600"></div>
       <div class="tpl-name">${esc(t.display_name)}</div>
     </div>`;

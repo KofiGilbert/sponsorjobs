@@ -2837,6 +2837,7 @@ body.cv-dragging * { cursor: grabbing !important; }
   background: #fff; border-radius: 4px; overflow: hidden;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.30); }
 .tpl-modal-frame { width: 100%; height: 100%; border: 0; background: #fff; display: block; object-fit: contain; }
+.tpl-modal-frame { background-repeat: no-repeat; background-position: top center; background-size: 100% auto; }
 .tpl-arrow { flex: none; width: 44px; height: 44px; display: grid; place-items: center;
   border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.10); color: #fff;
   border-radius: 50%; transition: background var(--dur) var(--ease); }
@@ -2939,6 +2940,26 @@ body.cv-dragging * { cursor: grabbing !important; }
 /* Template preview is an image now (fills edge-to-edge, no PDF-viewer grey gutter) */
 .cvs-tpl-prev { overflow: hidden; }
 .cvs-tpl-img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
+/* (2026-12-18) While a template's picture loads, its paper shows faint lines (the .cv-thumb
+   paper's greys, pulsing like the Projects skeleton), never a bare white box. They go when the
+   picture paints; if it never comes they stay still. */
+.cvs-tpl-prev.is-loading::before, .cvs-tpl-prev.is-failed::before,
+.tpl-prev.is-loading::before, .tpl-prev.is-failed::before {
+  content: ""; position: absolute; inset: 9% 11% 0; pointer-events: none;
+  background:
+    linear-gradient(#a9adb8, #a9adb8) 50% 0 / 46% 4.5% no-repeat,
+    linear-gradient(#c9ccd6, #c9ccd6) 50% 6.5% / 62% 1.6% no-repeat,
+    linear-gradient(var(--paper-rule), var(--paper-rule)) 0 13% / 100% 0.7% no-repeat,
+    repeating-linear-gradient(to bottom, #c9ccd6 0 1.6%, transparent 1.6% 4.2%) 0 17% / 92% 22% no-repeat,
+    linear-gradient(var(--paper-rule), var(--paper-rule)) 0 43% / 100% 0.7% no-repeat,
+    repeating-linear-gradient(to bottom, #c9ccd6 0 1.6%, transparent 1.6% 4.2%) 0 47% / 86% 30% no-repeat;
+  opacity: .6;
+}
+.tpl-prev { position: relative; }
+.cvs-tpl-prev.is-loading::before, .tpl-prev.is-loading::before { animation: proj-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .cvs-tpl-prev.is-loading::before, .tpl-prev.is-loading::before { animation: none; }
+}
 
 /* ============ Language picker ============ */
 .acct-item-chev { width: 12px; height: 12px; margin-left: auto; color: var(--faint); flex: none; }
