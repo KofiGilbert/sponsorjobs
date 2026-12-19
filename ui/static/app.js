@@ -21865,15 +21865,18 @@
       PREP_APP.company = coName(real.job) || "";
     }
     const cv = await cvP, attach = $("#view-prep .prep-open-attach");
-    if (cv && attach) {
-      // pressed, never clicked: the file window never opens; the field takes the newest resume
+    if (attach) {
+      // (2026-12-19, the owner) the step always shows attaching the resume, even with none made yet.
+      // Pressed, never clicked: the file window never opens; the field takes the newest resume
       await d.go(attach, "orb.tour.ptr.attach", "Attach the resume you used", true);
       await d.wait(500);
       await d.press(attach);
-      PREP_APP.cvName = cv;
-      renderPrepOpen();                              // the field drawn again, with the name in it
-      const again = $("#view-prep .prep-open-attach");
-      if (again) await d.go(again, "orb.tour.ptr.attach", "Attach the resume you used", true);
+      if (cv) {
+        PREP_APP.cvName = cv;
+        renderPrepOpen();                            // the field drawn again, with the name in it
+        const again = $("#view-prep .prep-open-attach");
+        if (again) await d.go(again, "orb.tour.ptr.attach", "Attach the resume you used", true);
+      }
       await d.wait(900);
     }
     const start = $("#prepStart");
