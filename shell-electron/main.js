@@ -2012,8 +2012,10 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     // one line per field with its tries' times (never a value), for live checks of the walk's pace
     debug: (line) => console.log("[walk] " + line),
     alive: () => !wc.isDestroyed() && run === _walkRun,
-    // (the tour's practice form flies: Maud is already at her desk, so it waits a moment at most)
-    ready: () => (orb && orb.whenWriting ? orb.whenWriting(_tourRun ? 400 : ORB_READY_MS) : null),
+    // (2026-12-19, the owner: "Maud's animation is late with her typing animation cos you just
+    // appeared on an already filled form") the tour's practice form waits for her typing too: she
+    // comes from putting her board away, then gets her computer out (TOUR_READY_MS at most)
+    ready: () => (orb && orb.whenWriting ? orb.whenWriting(_tourRun ? TOUR_READY_MS : ORB_READY_MS) : null),
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
     notePlanned: (fields) => { _planned.set(pkey, finishRules.notePlanned(_planned.get(pkey), fields)); },
@@ -2352,7 +2354,10 @@ async function runAutoApplyOnPane(recordId, opts) {
     // the page; a site window over the form stops the walk and is handed back (``modal``).
     let walked = null, walkFrames = [];
     watchSnapshots(wc);
-    if (opts.guided && pointer && havePayload) {
+    // (2026-12-19) the tour's practice form is always walked in sight, field after field, even with
+    // nothing saved yet (a new person who skipped the onboarding): what nothing saved answers stays
+    // empty, marked as theirs, never made up and never filled out of sight
+    if (opts.guided && pointer && (havePayload || (_tourRun && isTourForm(url)))) {
       _fillPhase = "walking the form";
       // the saved how-did-you-hear answer orders which categories of a nested list the form read
       // opens first (the plan still decides the answer)
@@ -3400,7 +3405,10 @@ const _assistOpts = new Map();
 // walk ("flying through a form"), never the finishing agent, never Submit, and it ends with the
 // pointer resting on the form's Submit for the person (opts.tourEnd, the words beside it).
 const TOUR_FORM = "/static/tour/apply-form.html";
-const TOUR_WALK_TIMING = { min: 200, move: 60, scroll: 200, needs: 300, perChar: 9 };
+// (2026-12-19, the owner: "a fast boom boom boom run of the autofill feature filling the form")
+// every field clearly lands, about half a second each, a choice as long as a typed box
+const TOUR_WALK_TIMING = { min: 480, move: 60, scroll: 220, needs: 480, perChar: 9, gap: 420 };
+const TOUR_READY_MS = 10000;
 let _tourRun = false;
 function isTourForm(url) {
   try { const u = new URL(url); return originGuard.sameOrigin(url, SERVER) && u.pathname === TOUR_FORM; } catch (e) { return false; }
@@ -3819,6 +3827,8 @@ ipcMain.on("orb:celebrate", (e, size) => {
   confetti.burst(size === "big" ? "big" : "light");
 });
 ipcMain.on("orb:set", (e, payload) => { if (fromApp(e) && ensureOrb()) { orb.set(payload); orbAvoidWatch(); } });
+// (2026-12-19) the tour's Tailor & apply asks when Maud's writing is on screen (orb_view.js workShown)
+ipcMain.handle("orb:work-shown", (e, ms) => (fromApp(e) && orb && orb.workShown ? orb.workShown(ms) : { shown: false }));
 // (2026-12-03, Kofi: "stop shifting the orb around") nothing on the page moves the Orb: it stays in
 // the window's bottom right, or where the person dragged it (orb_view.js). No avoid watch.
 function orbAvoidWatch() {}

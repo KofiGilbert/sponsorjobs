@@ -51,7 +51,19 @@ def test_the_jobs_step_goes_on_to_tailor_and_apply():
     demo = _fn(JS, "tourTailorApply")
     # pressed (the pointer's press), Maud writes about 3 s with the button's own busy look, then the cut
     assert demo.index("await d.press(btn);") < demo.index("btn.click()")
-    assert "orbWriting(+1);" in demo and "d.undo(unwrite);" in demo and "Math.max(0, 2600 - (Date.now() - t0))" in demo
+    assert "orbWriting(+1);" in demo and "d.undo(unwrite);" in demo
+    # (2026-12-19, the owner: "the resume is ready on the screen before maud can pull out her board")
+    # the cut waits until Maud is seen writing (capped), then TOUR_WRITE_SEEN_MS of it; without her
+    # (hidden, off, reduced motion) the old moment's wait
+    assert "S.orbWorkShown(TOUR_WRITE_CAP_MS)" in demo and "await d.wait(TOUR_WRITE_SEEN_MS);" in demo
+    assert demo.index("S.orbWorkShown(") < demo.index("SJWorkspace.tourShow")
+    assert "Math.max(0, 2600 - (Date.now() - t0))" in demo
+    # her writing ends inside the board's get-out clip, so the put away follows at once
+    assert "setTimeout(unwrite, left - TOUR_WRITE_END_EARLY_MS)" in demo
+    assert "const TOUR_WRITE_SEEN_MS = 2500, TOUR_WRITE_CAP_MS = 7000, TOUR_WRITE_END_EARLY_MS = 400;" in JS
+    # Apply waits (capped) until the board is about away
+    assert demo.index("ORB.tourBoardAway || 0") < demo.index("await d.press(apply);")
+    assert "Math.min(hold, TOUR_APPLY_HOLD_MAX_MS)" in demo
     assert '"orb.tour.ptr.writes", "Maud writes your resume", false, false' in demo
     assert "SJWorkspace.tourShow" in demo and "d.later(() => tourResumeBack(from0));" in demo
     assert demo.index("d.later(() => tourResumeBack(from0));") < demo.index("SJWorkspace.tourShow")
@@ -118,6 +130,24 @@ def test_the_shell_never_finishes_or_submits_the_practice_form():
     assert "TailorPointer" in end and ".click()" not in end and "submit()" not in end
     # the practice form is only ever the engine's own page
     assert "originGuard.sameOrigin(url, SERVER) && u.pathname === TOUR_FORM" in MAIN
+
+
+def test_maud_says_when_her_work_is_seen():
+    orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
+    view = (ROOT / "shell-electron/orb_view.js").read_text(encoding="utf-8")
+    pre = (ROOT / "shell-electron/preload.js").read_text(encoding="utf-8")
+    assert "window.__orbWorkShown = (ms) =>" in orb and "const SHOWN_AT = { getwork: 4.75 };" in orb
+    assert "resolve({ shown: false }); return;" in orb                 # nothing to wait for: at once
+    assert "workShown(ms)" in view and "window.__orbWorkShown" in view
+    assert 'orbWorkShown: (ms) => ipcRenderer.invoke("orb:work-shown", ms)' in pre
+    assert 'ipcMain.handle("orb:work-shown", (e, ms) => (fromApp(e) && orb && orb.workShown' in MAIN
+
+
+def test_the_practice_form_is_walked_in_sight_even_with_nothing_saved():
+    # (2026-12-19, the owner: "you just drop straight to the submit button") a new person with
+    # nothing saved still sees the walk go through the form; nothing is made up
+    assert "if (opts.guided && pointer && (havePayload || (_tourRun && isTourForm(url)))) {" in MAIN
+    assert "const TOUR_WALK_TIMING = { min: 480, move: 60, scroll: 220, needs: 480, perChar: 9, gap: 420 };" in MAIN
 
 
 # --------------------------------------------------------------------------- the practice form

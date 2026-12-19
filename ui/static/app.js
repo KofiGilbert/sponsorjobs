@@ -2377,7 +2377,8 @@
     say(msg());
     // (2026-12-17) Maud's learning lines at their moment, once (orb/rules.py autofill_moment): the
     // first result ever, and a page that needed fewer answers than the first one
-    if (plain && r.guide && /^(needs|next|submit|none)$/.test(r.guide.where || "") && (filledN || needs)) {
+    // (never for the first-run tour's practice form: it is not the person's first Autofill)
+    if (plain && r.guide && /^(needs|next|submit|none)$/.test(r.guide.where || "") && (filledN || needs) && !tourFillQuiet()) {
       afMoment({ event: "end", left: needs }).then((line) => {
         if (!line || GUIDE_MSG !== msg) return;
         learnNote = line;
@@ -21662,6 +21663,13 @@
      goes back when the step ends: Apply mode and the Browser close, the resume page and the job list
      are what they were. */
   const TOUR_FORM_URL = "/static/tour/apply-form.html";
+  // (2026-12-19, the owner) Maud's own moments in Tailor & apply: the board out and the pen on it
+  // before the cut (seen for TOUR_WRITE_SEEN_MS, waited for at most TOUR_WRITE_CAP_MS: her get-out
+  // clip is 6 s), her writing ending TOUR_WRITE_END_EARLY_MS before that clip does, and Apply
+  // pressed about when the board is away (at most TOUR_APPLY_HOLD_MAX_MS later than before), so
+  // she gets her computer out as the form opens and types before its first field
+  const TOUR_WRITE_SEEN_MS = 2500, TOUR_WRITE_CAP_MS = 7000, TOUR_WRITE_END_EARLY_MS = 400;
+  const TOUR_APPLY_LEAD_MS = 900, TOUR_APPLY_HOLD_MAX_MS = 3000;
   const TOUR_RESUME_FALLBACK = "/api/templates/shetty/thumb.png?w=1600";   // the Classic template's own sample
   function tourFillQuiet() { return !!ORB.tourFill || Date.now() < (ORB.tourFillUntil || 0); }
   // the resume page's picture, real data first (GET /api/tour/resume: the newest resume made, else the
@@ -21736,9 +21744,28 @@
     orbWriting(+1);
     d.undo(unwrite);
     const t0 = Date.now();
+    // (2026-12-19, the owner: "the resume is ready on the screen before maud can pull out her board
+    // for the animation") the cut waits until Maud is SEEN writing (her board out, the pen on it:
+    // orb.js __orbWorkShown), then about 2.5 s of it. Never longer than TOUR_WRITE_CAP_MS to see
+    // it; with Maud hidden, off or still (reduced motion) the old moment's wait.
+    const S = window.tailorShell;
+    const seen = S && S.orbWorkShown ? S.orbWorkShown(TOUR_WRITE_CAP_MS).catch(() => null) : Promise.resolve(null);
     await d.go(btn, "orb.tour.ptr.writes", "Maud writes your resume", false, false);   // words only: no ring
-    const src = await Promise.race([pic, new Promise((r) => setTimeout(() => r(null), 3200))]);
-    await d.wait(Math.max(0, 2600 - (Date.now() - t0)));
+    const seenAt = await seen;
+    if (!d.alive()) return;
+    if (seenAt && seenAt.shown) {
+      const at = Date.now(), left = Math.max(0, Number(seenAt.left) || 0) * 1000, put = Math.max(0, Number(seenAt.put) || 0) * 1000;
+      // her writing ends just before the board's get-out clip does: she puts it away straight from
+      // there (the same pose; the put-away's first second is still the pen on the board), never
+      // waiting for the writing loop's seam, so her computer is out in time for the form
+      if (left > TOUR_WRITE_END_EARLY_MS) setTimeout(unwrite, left - TOUR_WRITE_END_EARLY_MS);
+      ORB.tourBoardAway = at + (left > TOUR_WRITE_END_EARLY_MS ? left : TOUR_WRITE_SEEN_MS) + put;
+      await d.wait(TOUR_WRITE_SEEN_MS);
+    } else {
+      ORB.tourBoardAway = 0;
+      await d.wait(Math.max(0, 2600 - (Date.now() - t0)));
+    }
+    const src = await Promise.race([pic, new Promise((r) => setTimeout(() => r(null), 1500))]);
     unwrite();
     if (!src) { unbusy(); return; }
     // the cut: the resume page, written (Maud's little celebration, as when a real one is ready)
@@ -21760,6 +21787,9 @@
     }
     const apply = await d.find(() => (curViewName() === "resume" && SJWorkspace.tourOn() ? $("#rwApply") : null), 1500);
     if (!apply) return;
+    // Maud puts the board away while the resume shows: Apply when it is about away
+    const hold = (ORB.tourBoardAway || 0) - Date.now() - TOUR_APPLY_LEAD_MS;
+    if (hold > 0) await d.wait(Math.min(hold, TOUR_APPLY_HOLD_MAX_MS));
     await d.go(apply, "orb.ptr.apply", "Apply");
     await d.wait(200);
     await d.press(apply);

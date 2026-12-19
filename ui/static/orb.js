@@ -503,6 +503,35 @@
     tick();
   });
   window.__orbWhenWriting = window.__orbWhenWorking;      // the shell's older name
+  // (2026-12-19, the owner: "the resume is ready on the screen before maud can pull out her board")
+  // The tour's Tailor & apply waits until the work is SEEN: the get-out clip past the moment the
+  // board (or the computer) is out and in use, or the loop itself, playing. Measured on the clips:
+  // getwork.webm has the pen on the board from about 4.75 s (of 6.0 s); getcomp.webm has the hands
+  // on the keys only at its end, so typing is the loop. Resolves { shown, left, put }: left is the
+  // seconds the get-out clip still runs (0 in the loop), put the put-away clip's length, so the
+  // tour can end the work inside the get-out clip (its put away then follows at once, never
+  // waiting for the loop's seam). { shown: false } at once with nothing to wait for (no scenes,
+  // reduced motion), when the app never called her busy (GRACE), or after ms.
+  const SHOWN_AT = { getwork: 4.75 };
+  window.__orbWorkShown = (ms) => new Promise((resolve) => {
+    if (!ready || reduceMotion || !V.write || !V.getwork) { resolve({ shown: false }); return; }
+    const t0 = Date.now(), cap = Math.max(0, Number(ms) || 0);
+    const tick = () => {
+      const w = wanted();
+      if (isWork(w)) {
+        const c = WORK[w], g = V[c.get], l = V[c.loop], p = V[c.put];
+        const put = p && p.duration > 0 ? p.duration : 0;
+        if (cur === c.loop && l && !l.paused && l.currentTime > 0) { resolve({ shown: true, left: 0, put }); return; }
+        if (cur === c.get && g && !g.paused && SHOWN_AT[c.get] != null && g.currentTime >= SHOWN_AT[c.get]) {
+          resolve({ shown: true, left: Math.max(0, (g.duration || 0) - g.currentTime), put }); return;
+        }
+      }
+      const busy = isWork(w) || ONCE.has(cur) && cur !== "doze";
+      if (Date.now() - t0 >= cap || (!busy && Date.now() - t0 >= GRACE)) { resolve({ shown: false }); return; }
+      setTimeout(tick, 40);
+    };
+    tick();
+  });
   function scenesReady() {
     if (ready) return;
     ready = true; root.classList.add("has-scenes"); update(); report();
