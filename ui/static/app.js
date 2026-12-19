@@ -20983,7 +20983,11 @@
   }
   function orbWelcomeShow() {
     const box = $("#orbMsg");
-    if (!box || !ORB.on || orbGated() || BG_BUILD || ORB.nudge || orbAutofillBar() || orbFillingNow() || orbTyping()) return false;
+    // typing holds the hello only while a text box still has focus: keys typed in onboarding (its
+    // last step closes with the box gone) made the hello wait out the full 20 s (2026-12-19)
+    const ae = document.activeElement;
+    const inBox = !!(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable));
+    if (!box || !ORB.on || orbGated() || BG_BUILD || ORB.nudge || orbAutofillBar() || orbFillingNow() || (inBox && orbTyping())) return false;
     // (2026-12-18, the owner) the hello is said on Home, where the tour's first step starts
     if (curViewName() !== "dashboard" || (MINI && MINI.open)) return false;
     if ([...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0)) return false;
