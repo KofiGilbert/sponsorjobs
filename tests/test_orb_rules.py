@@ -326,8 +326,10 @@ def test_autofill_waits_for_the_orb_to_write():
     i = app.index("async function applyInPane(opts)")
     # (+300: the free trial's paid-only gate sits at the top of applyInPane, 2026-12-08)
     assert "orbFilling(+1)" in app[i:i + 1300] and "orbFilling(-1)" in app[i:i + 1300]
-    # (2026-12-19: the first-run tour's demo form waits only 400 ms; every real job keeps the full wait)
-    assert "ready: () => (orb && orb.whenWriting ? orb.whenWriting(_tourRun ? 400 : ORB_READY_MS) : null)" in main
+    # (2026-12-19, the owner: "Maud's animation is late with her typing animation") the first-run
+    # tour's practice form waits for her typing too, with its own cap
+    assert "ready: () => (orb && orb.whenWriting ? orb.whenWriting(_tourRun ? TOUR_READY_MS : ORB_READY_MS) : null)" in main
+    assert "const TOUR_READY_MS = 10000;" in main
     assert "const ORB_READY_MS = 7000;" in main
     assert "whenWriting(ms)" in view and "cap + 500" in view
     assert "window.__orbWhenWorking = " in orb and "window.__orbWhenWriting = window.__orbWhenWorking;" in orb

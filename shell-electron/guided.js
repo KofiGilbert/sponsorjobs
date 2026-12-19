@@ -138,6 +138,7 @@ async function walkRun(deps) {
   // filled is never a line); coming back to a section (a later round) adds to it quietly.
   const secs = new Map();
   let sec = null, readDone = false;
+  let lastLand = 0;                                  // when the last field began to fill (t.gap)
   const pg = Number(deps.page) || 0;
   const secEnd = () => {
     if (sec && sec.shown && !sec.ended) { sec.ended = true; trail("done", "section", { name: sec.name, page: pg, filled: sec.filled, left: sec.left, yours: sec.yours.slice(0, 6) }); }
@@ -596,6 +597,10 @@ async function walkRun(deps) {
         await pt("Clicking: " + name);
         await wait(t.move);
         await pt("Filling: " + name);
+        // (2026-12-19, the tour's practice form) at least t.gap after the last field began to fill,
+        // so two quick choices in a row (two Yes/No questions) each land in sight; no gap unless asked
+        if (t.gap && lastLand) { const g = lastLand + t.gap - Date.now(); if (g > 0) await wait(g); }
+        lastLand = Date.now();
         const tf0 = Date.now();
         let t1ms = 0, t2ms = 0;
         const answer = String(op.text != null ? op.text : op.value != null ? op.value : "");

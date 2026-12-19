@@ -360,6 +360,16 @@ function createOrb(deps) {
         `(window.__orbWhenWorking || window.__orbWhenWriting) ? (window.__orbWhenWorking || window.__orbWhenWriting)(${cap}) : false`, true).catch(() => false);
       return Promise.race([ask, new Promise((res) => setTimeout(() => res(false), cap + 500))]);
     },
+    // (2026-12-19) the tour's Tailor & apply: resolves when Maud's work is SEEN on screen (orb.js
+    // __orbWorkShown: { shown, left, put }); { shown: false } at once when she is off, hidden or
+    // not loaded, and never later than ms
+    workShown(ms) {
+      const cap = Math.max(0, Math.min(num(ms, 0), 10000));
+      if (!view || !ready || !state.visible || !cap) return Promise.resolve({ shown: false });
+      const ask = view.webContents.executeJavaScript(
+        `window.__orbWorkShown ? window.__orbWorkShown(${cap}) : ({ shown: false })`, true).catch(() => ({ shown: false }));
+      return Promise.race([ask, new Promise((res) => setTimeout(() => res({ shown: false }), cap + 500))]);
+    },
     // A click (or a wheel turn) on the view's clear part, in the Orb page's pixels: where it lands in
     // the window, so main.js hands it to the site or the app under it.
     windowPoint(pt) {
