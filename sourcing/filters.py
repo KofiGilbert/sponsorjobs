@@ -142,6 +142,36 @@ def in_sponsor_scope(job: dict) -> bool:
     return job.get("sponsor_relevant") is not False
 
 
+# A row whose description is missing or too short to read (under NO_JD_CHARS characters of
+# text) carries `nojd: 1` in the feed's list (sourcing/feedfile.write_feed). Such a row still
+# shows, never hidden, but after the rows that have a description, within whatever order is
+# active (2026-12-19). 400 is the bar the app already uses for "a job with its full
+# description" (the first-run tour's tourRealJob in ui/static/app.js).
+NO_JD_CHARS = 400
+
+
+def jd_missing(text) -> bool:
+    """Is this description missing or too short to read? Judged on the plain text (markup
+    stripped, spaces collapsed), so a few tags around one line do not count as a description."""
+    raw = str(text or "").strip()
+    if len(raw) < NO_JD_CHARS:
+        return True
+    if len(raw) >= 4 * NO_JD_CHARS:                 # long enough whatever its markup: no parse
+        return False
+    if "<" in raw or "&" in raw:
+        from .ats import html_to_text
+        raw = html_to_text(raw)
+    return len(" ".join(raw.split())) < NO_JD_CHARS
+
+
+def sink_no_jd(rows: list[dict]) -> list[dict]:
+    """`rows` with the ones flagged `nojd` moved after the others, each group keeping its order.
+    The same list comes back when nothing is flagged."""
+    if not any(r.get("nojd") for r in rows):
+        return rows
+    return [r for r in rows if not r.get("nojd")] + [r for r in rows if r.get("nojd")]
+
+
 def scope_rows(jobs: list[dict], scope: str) -> list[dict]:
     """The rows a scope shows: every row for "all", the sponsor board for anything else."""
     if str(scope or "").strip().lower() == "all":
@@ -159,7 +189,8 @@ def apply_facets(jobs: list[dict], *, q: str = "", loc: str = "", days=0, remote
     sponsorship (the strongest signal for an international student, distinct from the visa-history
     badge). `sort="pay"` re-orders the survivors highest-pay-first (unknown-pay last); default keeps
     the feed's recency order. `scope="sponsors"` keeps only the sponsor board (see scope_rows);
-    the default "all" filters nothing, so older callers see every row. Cheap in-memory pass."""
+    the default "all" filters nothing, so older callers see every row. Rows flagged `nojd` (no
+    readable description) come after the rest in either order (sink_no_jd). Cheap in-memory pass."""
     q = (q or "").strip().lower()
     loc = (loc or "").strip().lower()
     remote = (remote or "").strip().lower()
@@ -213,7 +244,7 @@ def apply_facets(jobs: list[dict], *, q: str = "", loc: str = "", days=0, remote
     result = [j for j in jobs if keep(j)]
     if sort == "pay":                               # highest pay first; unknown-pay (0) sinks last
         result.sort(key=lambda j: salary_value(j.get("salary")), reverse=True)
-    return result
+    return sink_no_jd(result)                       # no description: after the rest, same order
 
 
 def paginate(jobs: list[dict], page=1, per_page=30):

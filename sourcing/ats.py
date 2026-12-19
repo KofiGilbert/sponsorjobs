@@ -775,7 +775,7 @@ def jsearch_jobs(search="", company="", fetch=fetch_json, pages: int = 1):
     return out
 
 
-def freehire_jobs(search="", company="", fetch=fetch_json, employer_url_only=True):
+def freehire_jobs(search="", company="", fetch=fetch_json, employer_url_only=True, days=None):
     """Aggregator feed: freehire.me's FREE, KEYLESS public JSON API. It aggregates 1M+ postings
     across many markets (tech-heavy) and is MINUTE-fresh, so querying it US-only + recent gives
     the sponsorship board fresh, high-volume roles at no cost -- the single biggest free coverage
@@ -784,9 +784,10 @@ def freehire_jobs(search="", company="", fetch=fetch_json, employer_url_only=Tru
     hiccup degrades to the others via refresh_watchlist's per-feed error handling.
 
     US-only (this product is US visa sponsorship) and bounded to recent postings for freshness.
-    Overridable: FREEHIRE_MAX_DAYS (recency window), FREEHIRE_LIMIT (rows per term)."""
+    Overridable: FREEHIRE_MAX_DAYS (recency window), FREEHIRE_LIMIT (rows per term). `days`
+    widens or narrows the window for one call (the feed build's description backfill)."""
     term = (search or "").strip()
-    days = _cred("FREEHIRE_MAX_DAYS") or "14"
+    days = str(int(days)) if days else (_cred("FREEHIRE_MAX_DAYS") or "14")
     try:
         limit = max(1, min(200, int(_cred("FREEHIRE_LIMIT") or "100")))
     except ValueError:
@@ -857,19 +858,20 @@ def _norm_co(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", n)
 
 
-def freehire_fulltext(title: str, company: str = "", fetch=fetch_json) -> str:
+def freehire_fulltext(title: str, company: str = "", fetch=fetch_json, days=None) -> str:
     """Full JD text for a role, from freehire, matched by COMPANY + title -- used to enrich a
     truncated snippet (Adzuna's API returns only a ~500-char preview ending in '…'). Conservative:
     requires the company to match (one being a substring of the other, after normalising) so we
     never show a different company's description; among those, takes the longest (fullest) JD whose
     title shares a real word with ours. '' when there's no confident match, so the caller keeps the
-    snippet rather than risk the wrong posting."""
+    snippet rather than risk the wrong posting. `days`: the search's recency window (freehire_jobs)."""
     title = (title or "").strip()
     want_co = _norm_co(company)
     if not title or not want_co:
         return ""                                   # need BOTH to match safely -> else keep snippet
     try:
-        rows = freehire_jobs(f"{title} {company}".strip(), fetch=fetch, employer_url_only=False)
+        rows = freehire_jobs(f"{title} {company}".strip(), fetch=fetch, employer_url_only=False,
+                             days=days)
     except Exception:                               # noqa: BLE001 - enrichment is best-effort
         return ""
     stop = {"the", "and", "for", "with", "of", "in", "at", "a", "an", "to", "senior", "sr", "jr",

@@ -1029,8 +1029,9 @@
     if (j.is_new) s += 1;
     return s;
   };
+  // a role with no description (the feed's `nojd`) after the rest, never hidden
   const rankForReachability = (jobs) =>
-    [...jobs].sort((a, b) => eligibilityScore(b) - eligibilityScore(a));
+    [...jobs].sort((a, b) => (a.nojd ? 1 : 0) - (b.nojd ? 1 : 0) || eligibilityScore(b) - eligibilityScore(a));
 
   // The job list's FIRST download. On a slow link it takes minutes (2026-10-14: ~10 MB at
   // 10 to 60 KB/s), so Home and Jobs say so calmly, with the size so far, poll a light status

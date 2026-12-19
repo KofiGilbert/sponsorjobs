@@ -293,6 +293,13 @@ jobs:
           FREEHIRE_API_KEY: ${{ secrets.FREEHIRE_API_KEY }}
           COMPANY_SITES_PER_RUN: ${{ vars.COMPANY_SITES_PER_RUN || 600 }}
           COMPANY_SITES_MINUTES: ${{ vars.COMPANY_SITES_MINUTES || 6 }}
+          # Descriptions the feed's rows lack (empty or under 400 characters, mostly old Workday
+          # rows), looked up on freehire by company + title before the feed is written
+          # (sourcing/jd_backfill.py; docs/feed.md "Missing descriptions"). With the API plan key
+          # only. At most JD_BACKFILL_MAX lookups inside JD_BACKFILL_MINUTES per run, about 2 a
+          # second; a row freehire cannot match is asked again after 14 days. JD_BACKFILL=0 = off.
+          JD_BACKFILL_MAX: ${{ vars.JD_BACKFILL_MAX || 3000 }}
+          JD_BACKFILL_MINUTES: ${{ vars.JD_BACKFILL_MINUTES || 10 }}
         run: |
           python scripts/build_feed.py --data "$FEED_DATA_DIR" --out "$FEED_OUT_DIR" \
             --merge-dir .shards \

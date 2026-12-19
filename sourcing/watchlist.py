@@ -525,6 +525,19 @@ class Watchlist(BoardMixin):
         return {r[0] for r in self._conn.execute(
             "SELECT source_id FROM sourced_job WHERE source=? AND jd_text<>''", (source,)).fetchall()}
 
+    def fill_jd_texts(self, fills) -> int:
+        """Store found descriptions: `fills` is [(source_id, jd_text, salary)]. The salary only
+        fills a blank one. Used by the feed build's description backfill (sourcing/jd_backfill.py).
+        Returns the rows updated."""
+        n = 0
+        for sid, jd, pay in fills:
+            n += self._conn.execute(
+                "UPDATE sourced_job SET jd_text=?, "
+                "salary=CASE WHEN (salary IS NULL OR salary='') AND ?<>'' THEN ? ELSE salary END "
+                "WHERE source_id=?", (jd, pay or "", pay or "", sid)).rowcount
+        self._conn.commit()
+        return n
+
     def get_jd_texts(self, source_ids) -> dict[str, str]:
         """{source_id: jd_text} for the given ids (chunked so a 50k-row list never exceeds SQLite's
         bound-parameter limit). Used by the static-feed builder to shard the descriptions."""
