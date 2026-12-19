@@ -446,7 +446,8 @@
       const L = base + ml, T = m.y + mt;
       return Math.hypot(Math.max(L - tx, 0, tx - (L + w)), Math.max(T - ty, 0, ty - (T + h))) <= NEAR_PX;
     };
-    const list = cands.filter(([ml, mt], i) => !i || near(ml, mt));
+    const list = cands.filter(([ml, mt]) => near(ml, mt));
+    if (!list.length) list.push([0, 0]);              // right of the arrow, level with its tip
     // never on words when a place next to the arrow avoids them; among those, the one over the
     // fewest controls; with words at every one, the one over the fewest words
     const probe = prober(), inside = (L, T) => !(L < EDGE || T < EDGE || L + w > vw - EDGE || T + h > vh - EDGE);
@@ -582,6 +583,14 @@
     shown.x = px; shown.y = py; shown.label = tag.textContent;
     return true;
   }
+  // (2026-12-18) the words go while the page scrolls under the arrow (a label hunting a new place on
+  // every scroll frame flickers); the next point brings the next words
+  function quiet() {
+    stopHunt();
+    if (tag) { tag.textContent = ""; tag.style.display = "none"; }
+    if (shown) shown.label = "";
+    return true;
+  }
   // where the tip is now (the arrow's point, not its box)
   const tip = () => (shown ? { x: shown.x + TIP, y: shown.y + TIP } : null);
   function hide() {
@@ -601,5 +610,5 @@
   const target = () => {
     try { return shown && cur && cur.el && cur.el.isConnected ? cur.el.getBoundingClientRect() : null; } catch (e) { return null; }
   };
-  window.TailorPointer = { at, point, hide, state, target, coverOf, titleOf, openModal, headOf, press, release, drag, tip, COLOR, MOVE_MS };
+  window.TailorPointer = { at, point, hide, state, target, coverOf, titleOf, openModal, headOf, press, release, drag, tip, quiet, COLOR, MOVE_MS };
 })();

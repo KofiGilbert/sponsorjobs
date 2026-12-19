@@ -383,11 +383,20 @@ def test_samples_have_real_logos_and_rings_only_go_round_things_to_click():
     # the best-known employers of the person's own list (most H-1B approvals, one job each), with a
     # sharp logo (its picture at least twice the job pane's 48 px tile) that shows on white
     prep = _fn("trkTourSamplesPrep")
-    assert 'tourTopJobs(rows, TRK_TOUR_N, "Tracker samples")' in prep and "feedParams(pg)" in prep
+    assert "const pool = tourPool();" in prep and "keep.slice(0, TRK_TOUR_N)" in prep
+    pool = _fn("tourPool")
+    assert "feedParams(pg)" in pool and 'q.set("per_page", "100");' in pool and 'tourTopJobs(rows, 6, "the tour\'s jobs")' in pool
+    assert "tourPool();" in _fn("orbWelcomeShow")             # looked for while the hello is read
     top = _fn("tourTopJobs")
-    assert "ranked.sort((a, b) => tourH1b(b) - tourH1b(a));" in top and "withLogos(ranked.slice(0, 24), want, TOUR_LOGO_PX, sizes)" in top
-    assert "const TOUR_LOGO_PX = 96;" in JS and "j.sponsor.h1b_approvals" in JS
-    assert 'await tourTopJobs(list, 6, "the example job")' in _fn("tourRealJob")
+    assert "ranked.sort((a, b) => tourH1b(b) - tourH1b(a));" in top and "withLogos(top, top.length, 0, sizes, 4000)" in top
+    assert "shows.filter(sharp).concat(shows.filter((j) => !sharp(j) && px(j) >= TOUR_TILE_PX))" in top   # sharp first, never a blurry one
+    assert "const TOUR_LOGO_PX = 96, TOUR_TILE_PX = 48;" in JS and "j.sponsor.h1b_approvals" in JS
+    real = _fn("tourRealJob")
+    assert "onScreen ? tourScreenJobs() : await tourPool()" in real
+    scr = _fn("tourScreenJobs")                                 # the logos the rows already show, no wait
+    assert "im.complete && im.naturalWidth" not in scr and "!im.complete || !im.naturalWidth || !logoShows(im)" in scr
+    assert "px >= TOUR_TILE_PX" in scr
+    assert "tourRealJob(true)" in _fn("tourJobs")                # the Jobs demo opens a row it shows
     assert "trkTourSamplesPrep();" in _fn("orbTourPaint")
     # a line to read gets the pointer and its words, never a ring
     assert "ring === false ? null" in JS
@@ -416,7 +425,7 @@ def test_every_page_change_comes_from_the_pointers_press():
     assert ".nav-item.tour-press { box-shadow: none !important; animation: none; transform: scale(0.98); }" in css
     # in a page, a press is awaited before what it does
     for fn, line in (("tourJobs", "await d.press(sum);\n    dd.open = true;"), ("tourJobs", "await d.press(row);"),
-                     ("trkDemoPanel", "await d.press(x);"), ("tourPrep", "await d.press(tile);\n    tile.click();")):
+                     ("trkDemoPanel", "await d.press(x);"), ("tourPrep", "await d.press(tile);\n    d.unring();                                      // the tile goes with this click: its ring too\n    tile.click();")):
         assert line in _fn(fn), (fn, line)
     ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
     assert "function press(ms)" in ov and "function drag(x, y, opts)" in ov and ".p.down svg { transform: scale(.84); }" in ov
@@ -454,7 +463,7 @@ def test_owner_watch_fixes_2026_12_18():
     assert "        orbWelcomeQueue();" in JS and "if (orbTourDue()) orbWelcomeQueue();" not in JS
     # a label always sits next to the arrow, never a faraway place
     ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
-    assert "NEAR_PX = 44" in ov and "const list = cands.filter(([ml, mt], i) => !i || near(ml, mt));" in ov
+    assert "NEAR_PX = 44" in ov and "const list = cands.filter(([ml, mt]) => near(ml, mt));" in ov
     assert "far.push(" not in ov
     # Jobs: H-1B really ticked (its own change) and unticked at the end; the ring goes before the
     # menu closes; the visa record opened through its own click and shown from its top
@@ -471,3 +480,23 @@ def test_owner_watch_fixes_2026_12_18():
     prep = _fn("tourPrep")
     assert 'if (!clip) { await d.go(start, "orb.tour.ptr.startReady", "Press Start when you\'re ready"); return; }' in prep
     assert prep.index("if (!clip)") < prep.index("await d.press(start);")
+
+
+def test_words_go_while_the_pane_scrolls_2026_12_18():
+    # a label hunting a new place on every scroll frame flickered: it goes, the next point brings words
+    assert "d.quiet();" in JS and "if (P && P.quiet) P.quiet();" in JS
+    overlay = (ROOT / "extension" / "pointer_overlay.js").read_text(encoding="utf-8")
+    assert "function quiet()" in overlay and " quiet, COLOR" in overlay
+
+
+
+def test_what_the_person_sees_goes_back_once_the_page_has_gone_2026_12_18():
+    # the typed example, the ticked H-1B and the opened job stay until the next page shows
+    assert 'd.later(() => box.setAttribute("placeholder", ph));' in JS
+    assert "d.later(() => { if (box.checked) box.click(); });" in JS
+    stop = _fn("orbDemoStop")
+    assert "ORB.demoLater = { nav: run.nav, fns: run.later }; orbDemoLaterWatch();" in stop
+    watch = _fn("orbDemoLaterWatch")
+    assert "!ORB.tour || curViewName() !== l.nav" in watch and "5000" in watch
+    # every stop has its words: near the right edge the tour points on the thing (no bare arrow)
+    assert "if (!on && f && (window.innerWidth || 1200) - n.getBoundingClientRect().right - 12 < 330) on = true;" in JS

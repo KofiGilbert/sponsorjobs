@@ -1139,7 +1139,9 @@
       return logoInkOk(logoInkStats(g.getImageData(0, 0, n, n).data, n));
     } catch { return true; }                 // cannot be read here: judged by loading alone, as before
   }
-  function withLogos(rows, want = 12, minPx = 0, sizes = null) {
+  // `again` (ms): a logo the engine was still looking up (a 404 while it looks) is asked once more
+  // that much later, as the page's own images do (data-img-retry), and the wait grows to match
+  function withLogos(rows, want = 12, minPx = 0, sizes = null, again = 0) {
     if (!rows.length) return Promise.resolve(rows);
     return new Promise(resolve => {
       const ok = rows.map(() => false), seen = rows.map(() => false);
@@ -1165,10 +1167,17 @@
           if (sizes) sizes.set(j, [im.naturalWidth, im.naturalHeight]);
           seen[i] = true; check();
         };
-        im.onerror = () => { seen[i] = true; check(); };
+        im.onerror = () => {
+          if (again && !im.dataset.again) {
+            im.dataset.again = "1";
+            setTimeout(() => { if (!done) im.src = logoSrc(j) + "&again=1"; }, again);
+            return;
+          }
+          seen[i] = true; check();
+        };
         im.src = logoSrc(j);
       });
-      setTimeout(finish, HOME_LOGO_WAIT);
+      setTimeout(finish, HOME_LOGO_WAIT + (again ? again + 3000 : 0));
     });
   }
   async function loadHomeToday(attempt) {
@@ -9921,6 +9930,8 @@
         trkDropOn(e.dataTransfer.getData("text/plain"), col.dataset.col);
       });
     });
+    // a tour ring round a card just drawn again goes (or moves) in this frame, not the next
+    if (typeof document !== "undefined" && document.getElementById("tourRings")) ringNow();
   }
   /* (2026-12-18, the owner: the centred "Your job hunt, in one place" box read as a pop-up) A
      tracker with no job at all looks like every other empty board: the To apply column says its
@@ -20995,6 +21006,9 @@
     go.type = "button"; go.textContent = OT("orb.welcomeGo", "Start the tour");
     go.addEventListener("click", () => orbTourStart());
     box.appendChild(go);
+    // the tour's jobs are looked for while the hello is read (its first step shows one)
+    ORB.tourPool = null; ORB.tourJob = null;
+    try { tourPool(); } catch { /* looked for again by the step */ }
     box.hidden = false;
     orbFlash("attention", 900);
     clearTimeout(ORB.nudgeTimer);
@@ -21151,6 +21165,8 @@
        d.press(el)                 a visible press on el, awaited; what it does comes after it
        d.wait(ms), d.find(fn, ms)  a pause; an element the page is still drawing (null if it never comes)
        d.undo(fn)                  put this back when the step ends
+       d.later(fn)                 put this back once its page has gone (what the person sees, like
+                                   the typed example or the ticked H-1B, stays until the page changes)
      A stopped demo's next wait throws TOUR_STOP, which ends it quietly. Under reduced motion the
      pointer and the cards jump instead of gliding; the pauses stay, so there is time to read. */
   const TOUR_STOP = { stop: true };
@@ -21167,16 +21183,36 @@
     run.timers.forEach(clearTimeout);
     if (run.ringed) ringOff(run.ringed);
     while (run.undo.length) { try { run.undo.pop()(); } catch { /* the rest still goes back */ } }
+    if (run.later.length) { orbDemoLaterFlush(); ORB.demoLater = { nav: run.nav, fns: run.later }; orbDemoLaterWatch(); }
+  }
+  // (2026-12-18, the owner: the example went from the box while Home still showed) what the person
+  // sees goes back only once its page has gone: at once when the tour is over or the page is
+  // already another, else when the next page shows (at most 5 s)
+  function orbDemoLaterFlush() {
+    const l = ORB.demoLater;
+    if (!l) return;
+    ORB.demoLater = null; clearInterval(ORB.demoLaterTimer);
+    while (l.fns.length) { try { l.fns.pop()(); } catch { /* the rest still goes back */ } }
+  }
+  function orbDemoLaterWatch() {
+    const l = ORB.demoLater, until = Date.now() + 5000;
+    const gone = () => !ORB.tour || curViewName() !== l.nav || Date.now() > until;
+    if (gone()) { orbDemoLaterFlush(); return; }
+    clearInterval(ORB.demoLaterTimer);
+    ORB.demoLaterTimer = setInterval(() => { if (ORB.demoLater !== l) clearInterval(ORB.demoLaterTimer); else if (gone()) orbDemoLaterFlush(); }, 50);
   }
   function orbDemoStart(step, t) {
     orbDemoStop();
     if (!step.demo) return;
-    const run = { live: true, timers: [], undo: [], ringed: null };
+    // the same page again (a repaint): what the last run left there goes back first
+    if (ORB.demoLater && ORB.demoLater.nav === step.nav) orbDemoLaterFlush();
+    const run = { live: true, timers: [], undo: [], later: [], ringed: null, nav: step.nav };
     ORB.tourDemo = run;
-    // every scroll position on the page goes back too (put back last, after the rest)
+    // every scroll position on the page goes back too (put back last, after the rest, once the page
+    // has gone)
     const scrolled = [document.scrollingElement, ...document.querySelectorAll(`.main, #view-${step.nav}, #view-${step.nav} *`)]
       .filter((n) => n && n.scrollHeight > n.clientHeight + 1).map((n) => [n, n.scrollTop, n.scrollLeft]);
-    run.undo.push(() => scrolled.forEach(([n, t, l]) => { if (n.isConnected) { n.scrollTop = t; n.scrollLeft = l; } }));
+    run.later.push(() => scrolled.forEach(([n, t, l]) => { if (n.isConnected) { n.scrollTop = t; n.scrollLeft = l; } }));
     run.undo.push(() => { if (ORB.bubbleShift) { ORB.bubbleShift = 0; orbPush(); } });
     const alive = () => run.live && ORB.tourDemo === run && ORB.tour === t && ORB_TOUR[t.i] === step;
     const shown = (n) => !!(n && n.isConnected && n.getClientRects().length > 0);
@@ -21195,11 +21231,13 @@
     };
     const d = {
       alive,
+      whole,
       still: tourStill(),
       wait: (ms) => new Promise((res, rej) => {
         run.timers.push(setTimeout(() => (alive() ? res() : rej(TOUR_STOP)), ms));
       }),
       undo: (fn) => { run.undo.push(fn); },
+      later: (fn) => { run.later.push(fn); },
       find: async (fn, ms) => {
         for (let left = ms || 3000; ; left -= 200) {
           if (!alive()) throw TOUR_STOP;
@@ -21249,15 +21287,34 @@
         const r = n.getBoundingClientRect(), pr = p.getBoundingClientRect();
         const top = Math.max(0, p.scrollTop + (r.top - pr.top) - (atTop ? 12 : (pr.height - r.height) / 2));
         if (Math.abs(top - p.scrollTop) < 8) return;
+        d.quiet();                              // no words hunting a place while the pane moves
         try { p.scrollTo({ top, behavior: d.still ? "auto" : "smooth" }); } catch { p.scrollTop = top; }
-        await d.wait(d.still ? 150 : 650);
+        // on as soon as the pane has stopped (at its place, or still for about 80 ms once it had time to
+        // start), at most 650 ms
+        const from = Date.now(), until = from + (d.still ? 150 : 650);
+        await new Promise((res) => {
+          let last = NaN, same = 0;
+          const look = () => {
+            const v = p.scrollTop;
+            same = v === last ? same + 1 : 0; last = v;
+            if (Math.abs(v - Math.min(top, p.scrollHeight - p.clientHeight)) < 2 || (same >= 5 && Date.now() > from + 150) || Date.now() >= until) res();
+            else run.timers.push(setTimeout(look, 16));
+          };
+          run.timers.push(setTimeout(look, 16));
+        });
+        if (!alive()) throw TOUR_STOP;
       },
+      quiet: () => { const P = window.TailorPointer; if (P && P.quiet) P.quiet(); },
       unring: () => { if (run.ringed) ringOff(run.ringed); run.ringed = null; },
       go: async (n, k, f, on, ring) => {
         if (!alive()) throw TOUR_STOP;
         if (!shown(n)) return false;
         if (!whole(n)) await d.scrollTo(n);       // whole in view in its own pane first, then the ring
         if (!alive()) throw TOUR_STOP;
+        // (2026-12-18, the owner: every stop has its words) beside a thing too near the window's right
+        // edge for words after it, the overlay shows the arrow alone (Autofill's rule): the tour
+        // points ON it instead, its words under it
+        if (!on && f && (window.innerWidth || 1200) - n.getBoundingClientRect().right - 12 < 330) on = true;
         const ms = orbGlideMs(n, !!on);
         // the ring: round ONE thing a person would click, the element pointed at or the card it is in;
         // ring === false: a thing to read, not to click (the pointer and its words only, no ring)
@@ -21299,29 +21356,88 @@
   // employers first (most H-1B approvals in the sponsor data, one job per employer), and only with
   // a sharp logo: its picture at least twice the biggest tile the tour shows it in (the job pane's
   // 48 px), so never an enlarged favicon, and one that shows on white (logoShows).
-  const TOUR_LOGO_PX = 96;
+  const TOUR_LOGO_PX = 96, TOUR_TILE_PX = 48;
   const tourH1b = (j) => Number(j && j.sponsor && j.sponsor.h1b_approvals) || 0;
+  const tourWho = (j) => String((j.sponsor && j.sponsor.matched_name) || coName(j)).toLowerCase();
   async function tourTopJobs(rows, want, label) {
     const seen = new Set(), ranked = [];
     for (const j of rows) {
       if (!j || !j.source_id || !j.title || !coName(j)) continue;
-      const who = String((j.sponsor && j.sponsor.matched_name) || coName(j)).toLowerCase();
+      const who = tourWho(j);
       if (seen.has(who)) continue;
       seen.add(who); ranked.push(j);
     }
     ranked.sort((a, b) => tourH1b(b) - tourH1b(a));
-    const sizes = new Map(), keep = await withLogos(ranked.slice(0, 24), want, TOUR_LOGO_PX, sizes);
+    // every logo that shows, asked again once if the engine was still looking it up; then the sharp
+    // ones (TOUR_LOGO_PX) first, each tier in H-1B order. A logo at least the size of the tile
+    // (TOUR_TILE_PX) is only a fallback; a smaller one (an enlarged favicon, blurry) never shows.
+    const top = ranked.slice(0, 24), sizes = new Map();
+    const shows = await withLogos(top, top.length, 0, sizes, 4000);
+    const px = (j) => Math.min(...(sizes.get(j) || [0, 0]));
+    const sharp = (j) => px(j) >= TOUR_LOGO_PX;
+    const keep = shows.filter(sharp).concat(shows.filter((j) => !sharp(j) && px(j) >= TOUR_TILE_PX));
     try {
       console.info("tour picks (" + label + "): " + JSON.stringify(keep.slice(0, want).map((j) => ({ company: coName(j), title: j.title,
-        h1b: tourH1b(j), logo: sizes.get(j) || null }))));
+        h1b: tourH1b(j), logo: sizes.get(j) || null }))) + " of " + top.length + " ranked");
     } catch { /* a log only */ }
     return keep;
   }
-  async function tourRealJob() {
+  // the tour's pool, once per tour: the first 300 jobs of the person's list (its own filters, read
+  // only, in pages of 100, the most the engine gives at once), the best known with a sharp logo
+  // first. A list's first page alone is its newest jobs, often small employers without a logo.
+  function tourPool() {
+    if (ORB.tourPool) return ORB.tourPool;
+    ORB.tourPool = (async () => {
+      let rows = (LAST_JOBS || []).slice();
+      for (let pg = 1; pg <= 3; pg++) {
+        const q = new URLSearchParams(feedParams(pg));
+        q.set("per_page", "100");
+        let more = [];
+        try { more = (await api("/api/jobs?" + q.toString())).jobs || []; } catch { more = []; }
+        if (!more.length) break;
+        rows = rows.concat(more);
+        if (more.length < 100) break;
+      }
+      ORB.tourRows = rows;                           // the same employer's other jobs (tourRealJob)
+      return tourTopJobs(rows, 6, "the tour's jobs");
+    })();
+    // too few (offline a moment, the list not loaded yet): the next ask looks again
+    const p = ORB.tourPool;
+    p.then((keep) => { if (keep.length < 2 && ORB.tourPool === p) ORB.tourPool = null; });
+    return p;
+  }
+  // the Jobs page's candidates: the rows it shows now, judged by the logos they already show (no
+  // asking again, no wait), sharp first, each tier by H-1B approvals; a row whose logo is not in yet,
+  // smaller than its tile or blank on white is left out
+  function tourScreenJobs() {
+    const byId = new Map((LAST_JOBS || []).map((j) => [j.source_id, j])), out = [];
+    for (const r of document.querySelectorAll("#feedList .feed-row")) {
+      const j = byId.get(r.dataset.sid), im = r.querySelector("img.av-img");
+      if (!j || !im || !im.complete || !im.naturalWidth || !logoShows(im)) continue;
+      const px = Math.min(im.naturalWidth, im.naturalHeight);
+      if (px >= TOUR_TILE_PX) out.push({ j, px });
+    }
+    out.sort((a, b) => (b.px >= TOUR_LOGO_PX) - (a.px >= TOUR_LOGO_PX) || tourH1b(b.j) - tourH1b(a.j));
+    try {
+      console.info("tour picks (the Jobs page's job): " + JSON.stringify(out.slice(0, 4).map((x) => ({ company: coName(x.j),
+        title: x.j.title, h1b: tourH1b(x.j), logo: x.px }))));
+    } catch { /* a log only */ }
+    return out.map((x) => x.j);
+  }
+  // a job with its full description: from the pool (Home, Interview), or, onScreen, from the list
+  // the Jobs page shows now (its demo opens that row)
+  async function tourRealJob(onScreen) {
     const list = LAST_JOBS || [];
-    if (ORB.tourJob && ORB.tourJob.list === list) return ORB.tourJob.p;
+    const key = onScreen ? list : "pool";
+    if (ORB.tourJob && ORB.tourJob.key === key) return ORB.tourJob.p;
     const p = (async () => {
-      for (const j of await tourTopJobs(list, 6, "the example job")) {
+      const picks = onScreen ? tourScreenJobs() : await tourPool();
+      // from the pool, an employer's next jobs too (up to 3 more) when its first one has no full
+      // description here: the best-known employer still comes first
+      const rows = onScreen ? [] : (ORB.tourRows || []);
+      const cands = picks.flatMap((j) => [j].concat(rows.filter((x) => x !== j && x.source_id !== j.source_id
+        && tourWho(x) === tourWho(j)).slice(0, 3)));
+      for (const j of cands) {
         if (!j || !j.source_id || !j.title || !coName(j)) continue;
         let data = DETAIL_CACHE[j.source_id];
         if (!data) {
@@ -21333,7 +21449,7 @@
       }
       return null;
     })();
-    ORB.tourJob = { list, p };
+    ORB.tourJob = { key, p };
     return p;
   }
   async function tourHome(d) {
@@ -21344,20 +21460,20 @@
     const ph = box.getAttribute("placeholder");
     const got = await Promise.race([real, new Promise((r) => setTimeout(() => r(null), 2500))]);
     if (!box.value && got) {
-      d.undo(() => box.setAttribute("placeholder", ph));
+      d.later(() => box.setAttribute("placeholder", ph));
       // the real job's title and company, then the start of its own description
       const cut = got.jd.slice(0, 90), end = cut.lastIndexOf(" ");
       const ex = OT("orb.tour.homeJob", "{title} at {company}.").replace("{title}", got.job.title).replace("{company}", coName(got.job))
         + " " + (end > 40 ? cut.slice(0, end) : cut) + "...";
       if (d.still) box.setAttribute("placeholder", ex);
       else {
-        for (let i = 1; i <= ex.length; i += 2) { box.setAttribute("placeholder", ex.slice(0, i)); await d.wait(28); }
+        for (let i = 1; i <= ex.length; i += 3) { box.setAttribute("placeholder", ex.slice(0, i)); await d.wait(28); }
         box.setAttribute("placeholder", ex);
       }
     }
-    await d.wait(900);
+    await d.wait(600);
     await d.go($("#homeGo"), "orb.tour.ptr.start", "Then press Start tailoring");
-    await d.wait(1400);                     // the example stays in the box until the step is left (undo)
+    await d.wait(1300);                     // the example stays in the box until the step is left (undo)
   }
   // Resumes: a template to start from, then the Recents list.
   // (2026-12-18, the owner) a ring goes round ONE thing a person would click: the paper of the
@@ -21386,72 +21502,74 @@
     const dd = $("#jfVisaDD"), sum = $("#jfVisaSummary");
     if (!dd || !sum) return;
     const before = JSON.stringify([stratCurrentFilters(), JF_SCOPE]);
-    d.undo(() => {                          // the demo never changes a filter; this proves it stays so
+    d.later(() => {                         // the demo never changes a filter; this proves it stays so
       if (JSON.stringify([stratCurrentFilters(), JF_SCOPE]) !== before) console.warn("tour: Jobs filters changed");
     });
     const wasOpen = dd.open;
     d.undo(() => { dd.open = wasOpen; });
     await d.find(() => sum, 3000);
     await d.go(sum, "orb.ptr.sponsor", "Sponsorship filter");
-    await d.wait(600);
+    await d.wait(400);
     await d.press(sum);
     dd.open = true;
-    await d.wait(500);
+    await d.wait(400);
     // (2026-12-18, the owner) H-1B is really ticked (its own change: the list shows H-1B jobs), and
     // unticked again when the step ends
     const box = dd.querySelector('input[data-visa="H-1B"]'), visa = box && box.closest("label");
     if (visa) {
       await d.go(visa, "orb.tour.ptr.visa", "Pick the visas you need, like H-1B");
-      await d.wait(500);
+      await d.wait(250);
       await d.press(visa);
       if (!box.checked) {
         const list0 = LAST_JOBS;
         box.click();                                 // the checkbox's own change: the list reloads
-        d.undo(() => { if (box.checked) box.click(); });
+        d.later(() => { if (box.checked) box.click(); });
         await d.find(() => (LAST_JOBS !== list0 ? document.body : null), 4000);
       }
-      await d.wait(900);
     }
+    // (2026-12-18, the owner: the job opened must show its description) the best-known employer on
+    // screen with a clear logo whose full description is there, looked up while the ticked box
+    // shows; none: the job already open
+    await d.find(() => $("#feedList .feed-row"), 4000);
+    const realP = Promise.race([tourRealJob(true), new Promise((r) => setTimeout(() => r(null), 3000))]);
+    if (visa) await d.wait(450);
     d.unring();                                      // the ring goes in the frame its menu closes
     dd.open = false;
-    await d.wait(400);
-    // (2026-12-18, the owner: the job opened must show its description) the first job of the list
-    // whose full description is there; none: the selection is left as it is
-    await d.find(() => $("#feedList .feed-row"), 4000);
-    const real = await Promise.race([tourRealJob(), new Promise((r) => setTimeout(() => r(null), 6000))]);
+    const real = await realP;
     const row = real && [...document.querySelectorAll("#feedList .feed-row")].find((r) => r.dataset.sid === real.job.source_id);
-    if (!row) { await d.go(sum, "orb.ptr.sponsor", "Sponsorship filter"); return; }
     const det = $("#feedDetail");
     const prevSid = SELECTED_SID, top0 = det ? det.scrollTop : 0;
-    await d.go(row, "orb.tour.ptr.open", "Open a job", true);
-    await d.wait(500);
-    await d.press(row);
-    const sid = row.dataset.sid;
+    if (row) {                                       // none with a clear logo: the job already open
+      await d.go(row, "orb.tour.ptr.open", "Open a job", true);
+      await d.wait(250);
+      await d.press(row);
+    }
+    const sid = row && row.dataset.sid;
     if (sid && SELECTED_SID !== sid) {
       selectJob(sid);
-      d.undo(() => {                        // the job that was open comes back (unless the person picked one)
+      d.later(() => {                       // the job that was open comes back (unless the person picked one)
         if (SELECTED_SID === sid && prevSid && prevSid !== sid && LAST_JOBS.some((x) => x.source_id === prevSid)) selectJob(prevSid);
       });
     }
-    d.undo(() => { const p = $("#feedDetail"); if (p && SELECTED_SID === (prevSid || sid)) p.scrollTop = top0; });
+    d.later(() => { const p = $("#feedDetail"); if (p && SELECTED_SID === (prevSid || sid)) p.scrollTop = top0; });
     // the visa line of "At a glance" (once the pane has its facts)
     const visaRow = await d.find(() => [...document.querySelectorAll("#feedDetail .pz-side .pz-row")]
       .find((x) => (x.querySelector("dt")?.textContent || "").trim() === "Visa"), 5000);
     if (visaRow) {
       await d.scrollTo(visaRow);
       await d.go(visaRow, "orb.tour.ptr.visaRow", "Does it sponsor your visa?", true, false);   // a line to read: no ring (the words under it)
-      await d.wait(1500);
+      await d.wait(600);
     }
     // the employer's government record, folded at the bottom of the ad, when it has one: pressed,
     // it opens through its own click, and the record inside is shown year by year (2026-12-18)
     const rec = await d.find(() => $('#feedDetail .pz-fold[data-fold="visa"] .pz-fold-b'), 2500);
     if (rec) {
       await d.go(rec, "orb.tour.ptr.record", "Its sponsor record, from government data", true);
-      await d.wait(500);
+      await d.wait(250);
       await d.press(rec);
       if (rec.getAttribute("aria-expanded") !== "true") {
         rec.click();
-        d.undo(() => {                               // folded again (off screen by then: the pane is back at its top)
+        d.later(() => {                              // folded again, once the page has gone
           const b = $('#feedDetail .pz-fold[data-fold="visa"] .pz-fold-b');
           if (b && b.getAttribute("aria-expanded") === "true") b.click();
         });
@@ -21462,15 +21580,18 @@
         await d.scrollTo(fold, true);                // the opened record from its top
         const inside = fold.querySelector(".pz-fold-in") || fold;
         await d.go(inside, "orb.tour.ptr.recordYears", "Its visa record, year by year", true, false);
-        await d.wait(2500);
+        await d.wait(2100);                          // and on screen still while the pointer goes to Tailor & apply
       }
     }
     d.unring();                              // the ring stays with what is on screen
-    if (det && det.scrollTop > 4) {        // back to the top of the job, where its buttons are
+    const tailor = await d.find(() => $("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open], #feedDetail [data-fd-signup]"), 2000);
+    // the job's head (its buttons) stays at the pane's top while it scrolls: straight there; only
+    // when it is out of sight is the pane taken back to the top first
+    if (det && det.scrollTop > 4 && !(tailor && d.whole(tailor))) {
+      d.quiet();
       try { det.scrollTo({ top: 0, behavior: d.still ? "auto" : "smooth" }); } catch { det.scrollTop = 0; }
       await d.wait(d.still ? 150 : 650);
     }
-    const tailor = await d.find(() => $("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open], #feedDetail [data-fd-signup]"), 2000);
     if (tailor) await d.go(tailor, "orb.ptr.tailor", "Tailor & apply");
   }
   // Tracker: on an empty board, two SAMPLE cards (shown only here, never saved, gone when the step
@@ -21481,27 +21602,15 @@
   // pointer shows Find jobs.
   const TRK_SAMPLE_STAGES = ["approved", "applied"];
   const TRK_TOUR_N = 2;                    // the story's two jobs
-  // (2026-12-18, the owner: no letter tiles) only jobs whose real logo loads, by Home's own test
-  // (withLogos): the first such jobs of the Jobs list (TRK_TOUR_N), read on into its next pages (the same
-  // filters, read only) when the page on screen has fewer. Probed once per list; the tour starts
-  // the probe on its first step, so the pictures are in by the Tracker step.
+  // (2026-12-18, the owner) the two best-known employers of the tour's pool (tourPool: the person's
+  // own list, a sharp logo each), looked for once per tour while the hello is read, so the
+  // pictures are in by the Tracker step.
   let TRK_TOUR_PICK = null, TRK_TOUR_PICK_FOR = null, TRK_TOUR_PICK_P = null;
-  const trkTourKey = () => (LAST_JOBS || []).map((j) => j && j.source_id).join("|");
   function trkTourSamplesPrep() {
-    const key = trkTourKey();
-    if (TRK_TOUR_PICK_P && TRK_TOUR_PICK_FOR === key) return TRK_TOUR_PICK_P;
-    TRK_TOUR_PICK_FOR = key; TRK_TOUR_PICK = null;
-    const p = (async () => {
-      // the page on screen and the next two of the same list (read only), the best known first
-      let rows = (LAST_JOBS || []).slice();
-      for (let pg = (JOBS_PAGE || 1) + 1; pg <= (JOBS_PAGE || 1) + 2; pg++) {
-        let more = [];
-        try { more = (await api("/api/jobs?" + feedParams(pg))).jobs || []; } catch { more = []; }
-        if (!more.length) break;
-        rows = rows.concat(more);
-      }
-      return tourTopJobs(rows, TRK_TOUR_N, "Tracker samples");
-    })().then((keep) => {
+    const pool = tourPool();
+    if (TRK_TOUR_PICK_P && TRK_TOUR_PICK_FOR === pool) return TRK_TOUR_PICK_P;
+    TRK_TOUR_PICK_FOR = pool; TRK_TOUR_PICK = null;
+    const p = pool.then((keep) => {
       if (TRK_TOUR_PICK_P !== p) return TRK_TOUR_PICK;
       TRK_TOUR_PICK = keep.slice(0, TRK_TOUR_N);
       if (TRK_TOUR_HOLD && !TRK_SAMPLES) renderTracker();     // the board was waiting for them
@@ -21511,7 +21620,7 @@
     return p;
   }
   function trkTourSamples() {
-    const real = TRK_TOUR_PICK_FOR === trkTourKey() ? TRK_TOUR_PICK : null;
+    const real = TRK_TOUR_PICK;
     if (!real || real.length < TRK_TOUR_N) return null;
     const today = new Date().toISOString().slice(0, 10);
     return real.map((j, i) => Object.assign({}, j, { source_id: "sample:" + (i + 1), sample: true,
@@ -21606,7 +21715,8 @@
     const P = window.TailorPointer, card = $(`#trkBoard .trk-card[data-sid="${c.source_id}"]`);
     const dest = $(`#trkBoard .trk-col[data-col="${col}"]`), board = $("#trkBoard");
     if (!P || !P.drag || !card || !dest || !board) return;
-    await d.go(card, key, words, true, false);       // no ring: it would stay behind when the card moves
+    // held by its bottom line, so its words ride just under the card, right by the arrow
+    await d.go(card.querySelector(".trk-card-foot") || card, key, words, true, false);   // no ring: it would stay behind when the card moves
     P.press(0);                                      // pressed and held
     card.classList.remove("is-arriving", "is-just-moved");
     card.classList.add("is-lifted");
@@ -21627,7 +21737,7 @@
     board.appendChild(ghost);
     card.classList.remove("is-lifted"); card.classList.add("is-dragging");
     // the words ride along under the card's picture (never on it)
-    P.drag(t0.x, t0.y, { label: OT(key, words), ml: -40, mt: Math.round(r.bottom - t0.y + 14) });
+    P.drag(t0.x, t0.y, { label: OT(key, words), ml: -40, mt: Math.round(r.bottom - t0.y + 8) });
     const list = dest.querySelector(".trk-col-cards") || dest, lr = list.getBoundingClientRect();
     const t1 = { x: lr.left + (t0.x - r.left), y: lr.top + (t0.y - r.top) };
     const cols = [...board.querySelectorAll(".trk-col")];
@@ -21728,29 +21838,32 @@
     await d.go(tile.querySelector(".prep-tile-idx") || tile, "orb.tour.ptr.recTile", "A recorded interview", false, tile);
     await d.wait(700);
     await d.press(tile);
+    d.unring();                                      // the tile goes with this click: its ring too
     tile.click();                                    // the tile's own click: the setup page opens
     const real = await realP;
     const role = await d.find(() => $("#prepOpenRole"), 2000), jd = $("#prepOpenJd");
-    if (!role || !jd || !real) return;
-    const title = String(real.job.title || "").trim();
-    await d.go(role, "orb.tour.ptr.role", "The role you are interviewing for", true);
-    try { role.focus({ preventScroll: true }); } catch { /* typed all the same */ }
-    for (let i = 1; i <= title.length; i++) {
-      role.value = title.slice(0, i); PREP_APP.role = role.value;
-      await d.wait(d.still ? 0 : 38);
+    if (!role || !jd) return;
+    const title = String((real && real.job.title) || "").trim();
+    if (real) {
+      await d.go(role, "orb.tour.ptr.role", "The role you are interviewing for", true);
+      try { role.focus({ preventScroll: true }); } catch { /* typed all the same */ }
+      for (let i = 1; i <= title.length; i++) {
+        role.value = title.slice(0, i); PREP_APP.role = role.value;
+        await d.wait(d.still ? 0 : 38);
+      }
+      await d.wait(400);
+      await d.go(jd, "orb.tour.ptr.jd", "Paste the job description", true);
+      try { jd.focus({ preventScroll: true }); } catch { /* pasted all the same */ }
+      await d.wait(250);
+      const text = String((DETAIL_CACHE[real.job.source_id] || {}).jd || real.jd).trim();
+      jd.value = text; PREP_APP.jd = text;             // one paste: all of it at once, the box at its end
+      jd.scrollTop = jd.scrollHeight;
+      await d.wait(700);
+      try { jd.scrollTo({ top: 0, behavior: d.still ? "auto" : "smooth" }); } catch { jd.scrollTop = 0; }
+      await d.wait(500);
+      jd.blur();
+      PREP_APP.company = coName(real.job) || "";
     }
-    await d.wait(400);
-    await d.go(jd, "orb.tour.ptr.jd", "Paste the job description", true);
-    try { jd.focus({ preventScroll: true }); } catch { /* pasted all the same */ }
-    await d.wait(250);
-    const text = String((DETAIL_CACHE[real.job.source_id] || {}).jd || real.jd).trim();
-    jd.value = text; PREP_APP.jd = text;             // one paste: all of it at once, the box at its end
-    jd.scrollTop = jd.scrollHeight;
-    await d.wait(700);
-    try { jd.scrollTo({ top: 0, behavior: d.still ? "auto" : "smooth" }); } catch { jd.scrollTop = 0; }
-    await d.wait(500);
-    jd.blur();
-    PREP_APP.company = coName(real.job) || "";
     const cv = await cvP, attach = $("#view-prep .prep-open-attach");
     if (cv && attach) {
       // pressed, never clicked: the file window never opens; the field takes the newest resume
