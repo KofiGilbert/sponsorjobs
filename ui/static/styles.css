@@ -6590,9 +6590,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob2 .ob-read span { font-size: 13.5px; color: var(--muted); }
 .ob2 .ob-err { margin: 12px 0 0; font-size: 13px; color: var(--bad, #d92d20); }
 .ob2 .ob-qs { margin-top: 24px; }
-.ob2 .ob-q { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--border);
-  font-size: 14.5px; color: var(--ink); }
-.ob2 .ob-q:first-child { border-top: 1px solid var(--border); }
 .ob2 .ob-yn { display: flex; gap: 6px; flex: none; }
 .ob2 .ob-yn button { height: 34px; min-width: 52px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r); background: var(--surface);
   color: var(--ink); font-size: 13px; white-space: nowrap; cursor: pointer; }
@@ -6663,18 +6660,36 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob2 .ob-add { margin-top: 8px; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13.5px; color: var(--ink-2); cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
 .ob2 .ob-add:hover { color: var(--ink); }
-.ob2 .ob2-r.ob-doc { place-items: start center; padding: 40px 48px; }
+/* (2026-12-19) the resume is always one whole US-letter page, never a scroll: the sheet is drawn at
+   620 x 802 and scaled to the pane, and a longer resume's content shrinks to fit (obFitDoc) */
+.ob2 .ob2-r.ob-doc { place-items: start center; padding: 40px 48px; overflow: hidden; }
 .ob2 .ob-docwrap { width: 620px; max-width: 100%; }
 .ob2 .ob-dochd { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; min-height: 18px; }
 .ob2 .ob-dochd .pv-file { font-size: 13px; color: var(--ink); }
-.ob2 .ob-docwrap .paper { min-height: 802px; }
+.ob2 .ob-sheet { height: 802px; }
+.ob2 .ob-docwrap .paper { width: 620px; max-width: none; height: 802px; min-height: 0; overflow: hidden; transform-origin: 0 0; }
+.ob2 .ob-docfit { display: flow-root; transform-origin: 0 0; }
 .ob2 .ob-docwrap .cv-contact span + span::before { content: "|"; margin: 0 7px; color: var(--paper-edge); }
-/* the questions job forms ask: one row each, race on its own block with its choices wrapped */
-.ob2 .ob-eq { padding: 14px 0; border-bottom: 1px solid var(--border); }
-.ob2 .ob-eq-t { font-size: 14.5px; color: var(--ink); margin-bottom: 9px; }
+/* the questions job forms ask (2026-12-19, the owner "was struggling to know when a question ends
+   and a new one begins"): one fieldset per question, every one the same, the question above its
+   choices, more room between questions than inside one, and a firmer rule between them */
+.ob2 .ob-eq { min-width: 0; margin: 0; padding: 13px 0 14px; border: 0; border-bottom: 1px solid var(--border-strong); }
+.ob2 .ob-eq:first-child { border-top: 1px solid var(--border-strong); }
+.ob2 .ob-eq-t { float: left; width: 100%; padding: 0; margin: 0 0 8px; font-size: 14.5px; font-weight: 600; line-height: 1.3; color: var(--ink); }
+.ob2 .ob-eq-t + * { clear: both; }
 .ob2 .ob-eq .ob-yn { flex-wrap: wrap; }
 .ob2 .ob-eq .ob-yn + .ob-yn { margin-top: 6px; }
 .ob2 .ob-eq .ob-yn button { height: 32px; }
+/* a short window keeps the same shape, a little tighter, so the seven questions still fit */
+@media (max-height: 860px) {
+  .ob2 .ob-qs { margin-top: 16px; }
+  .ob2 .ob-eq { padding: 9px 0 10px; }
+  .ob2 .ob-eq-t { margin-bottom: 6px; }
+}
+@media (max-height: 820px) {
+  .ob2 .ob-eq .ob-yn button { height: 30px; }
+  .ob2 .ob-eq .ob-yn + .ob-yn { margin-top: 4px; }
+}
 
 /* the live preview: the profile card the answers build, then real sponsor jobs */
 .ob2 .pv { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 14px; }
