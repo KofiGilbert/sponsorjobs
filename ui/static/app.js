@@ -20731,7 +20731,7 @@
     const list = (Array.isArray(nodes) ? nodes : [nodes]).filter(Boolean);
     const g = group || (list.length > 1 ? "g" + ++RING_SEQ : "");
     for (const n of list) { if (g) n.dataset.tourGroup = g; else delete n.dataset.tourGroup; n.classList.add("tour-ring"); }
-    if (!RING_RAF) RING_RAF = requestAnimationFrame(ringPaint);
+    ringNow();
     return list;
   }
   function ringOff(nodes) {
@@ -20739,7 +20739,10 @@
       if (!n) continue;
       n.classList.remove("tour-ring"); delete n.dataset.tourGroup;
     }
+    ringNow();
   }
+  // drawn in the same moment as the change (never a frame with a ring left behind or still to come)
+  function ringNow() { if (RING_RAF) cancelAnimationFrame(RING_RAF); ringPaint(); }
   // src: the list, or a function giving it (a page still drawing its parts is asked again for up
   // to 4 s, ringing what is there, before the pointer starts)
   function orbPoint(src, keep) {
@@ -20961,6 +20964,7 @@
     if (!t || !box) return;
     orbDemoStop();                          // the last step's demo is undone first
     t.paused = false;
+    trkTourSamplesPrep();                            // the samples' logos, checked ahead of the Tracker step
     trkTourHold(ORB_TOUR[t.i].nav === "tracker");   // before the page paints: no empty card on the tour's Tracker
     // nothing of the last step stays: its ring, its label, and a focus ring left on a sidebar tab
     ringOff();
@@ -21108,12 +21112,13 @@
         if (vr.top < 0 || vr.bottom > (window.innerHeight || 800)) await d.scrollTo(n);
         if (!alive()) throw TOUR_STOP;
         const ms = orbGlideMs(n, !!on);
-        // the ring: round ONE thing a person would click, the element pointed at or the card it is in
-        const rg = shown(ring) ? ring : n;
+        // the ring: round ONE thing a person would click, the element pointed at or the card it is in;
+        // ring === false: a thing to read, not to click (the pointer and its words only, no ring)
+        const rg = ring === false ? null : shown(ring) ? ring : n;
         d.unring();                             // the ring leaves with the pointer, never left behind
         try { window.TailorPointer?.at(n, f ? OT(k, f) : "", { on: !!on, stay: true, now: true, glide: ms }); } catch { /* the words still say it */ }
-        if (ms) await d.wait(ms + 30);          // it lands, then the ring and its words together
-        run.ringed = ringOn(rg);
+        if (ms) await d.wait(ms);               // it lands: the ring, then its words (the overlay, at +30 ms)
+        run.ringed = rg ? ringOn(rg) : null;
         return true;
       },
     };
@@ -21254,7 +21259,7 @@
       .find((x) => (x.querySelector("dt")?.textContent || "").trim() === "Visa"), 5000);
     if (visaRow) {
       await d.scrollTo(visaRow);
-      await d.go(visaRow, "orb.tour.ptr.visaRow", "Does it sponsor your visa?");
+      await d.go(visaRow, "orb.tour.ptr.visaRow", "Does it sponsor your visa?", true, false);   // a line to read: no ring (the words under it)
       await d.wait(2000);
     }
     // the employer's government record, folded at the bottom of the ad, when it has one
@@ -21278,9 +21283,38 @@
   // first three real jobs of the person's Jobs list on the real card: their title, company, logo,
   // visa chip and a date. With no jobs loaded there are no samples: the pointer shows Find jobs.
   const TRK_SAMPLE_STAGES = ["saved", "approved", "interviewing"];
+  // (2026-12-18, the owner: no letter tiles) only jobs whose real logo loads, by Home's own test
+  // (withLogos): the first 3 such jobs of the Jobs list, read on into its next pages (the same
+  // filters, read only) when the page on screen has fewer. Probed once per list; the tour starts
+  // the probe on its first step, so the pictures are in by the Tracker step.
+  let TRK_TOUR_PICK = null, TRK_TOUR_PICK_FOR = null, TRK_TOUR_PICK_P = null;
+  const trkTourKey = () => (LAST_JOBS || []).map((j) => j && j.source_id).join("|");
+  function trkTourSamplesPrep() {
+    const key = trkTourKey();
+    if (TRK_TOUR_PICK_P && TRK_TOUR_PICK_FOR === key) return TRK_TOUR_PICK_P;
+    TRK_TOUR_PICK_FOR = key; TRK_TOUR_PICK = null;
+    const fit = (j) => j && j.source_id && j.title && coName(j);
+    const p = (async () => {
+      let keep = await withLogos((LAST_JOBS || []).filter(fit), 3);
+      for (let pg = (JOBS_PAGE || 1) + 1; keep.length < 3 && pg <= (JOBS_PAGE || 1) + 3; pg++) {
+        let more = [];
+        try { more = ((await api("/api/jobs?" + feedParams(pg))).jobs || []).filter(fit); } catch { more = []; }
+        if (!more.length) break;
+        keep = keep.concat(await withLogos(more, 3 - keep.length));
+      }
+      return keep;
+    })().then((keep) => {
+      if (TRK_TOUR_PICK_P !== p) return TRK_TOUR_PICK;
+      TRK_TOUR_PICK = keep.slice(0, 3);
+      if (TRK_TOUR_HOLD && !TRK_SAMPLES) renderTracker();     // the board was waiting for them
+      return TRK_TOUR_PICK;
+    });
+    TRK_TOUR_PICK_P = p;
+    return p;
+  }
   function trkTourSamples() {
-    const real = (LAST_JOBS || []).filter((j) => j && j.source_id && j.title && coName(j)).slice(0, 3);
-    if (real.length < 3) return null;
+    const real = TRK_TOUR_PICK_FOR === trkTourKey() ? TRK_TOUR_PICK : null;
+    if (!real || real.length < 3) return null;
     const today = new Date().toISOString().slice(0, 10);
     return real.map((j, i) => Object.assign({}, j, { source_id: "sample:" + (i + 1), sample: true,
       stage: TRK_SAMPLE_STAGES[i], stage_at: today }));
@@ -21317,7 +21351,11 @@
       await d.go(sel(card.dataset.sid) || $("#trkBoard .trk-card"), "orb.ptr.drag", "Drag a card along", true);
       return;
     }
-    if (!TRK_SAMPLES) TRK_SAMPLES = trkTourSamples();
+    if (!TRK_SAMPLES) {
+      // the logo probe is capped (Home's wait), so this never hangs the step
+      await Promise.race([trkTourSamplesPrep(), d.wait(8000)]);
+      if (!TRK_SAMPLES) TRK_SAMPLES = trkTourSamples();
+    }
     if (!TRK_SAMPLES) {
       // no jobs to make samples from: the empty card itself is what the step shows
       TRK_TOUR_HOLD = false;
@@ -21395,7 +21433,8 @@
     if (target) { await d.go(target, "orb.tour.ptr.target", "Your target role"); await d.wait(2000); }
     const idea = await d.find(() => $("#projIdeasGrid .proj-idea:not(.is-skel)"), 3000);
     const cat = idea && idea.querySelector(".proj-idea-cat");
-    if (idea) { await d.go(cat || idea, "orb.tour.ptr.ideas", "Project ideas for that role", !cat, idea); await d.wait(2000); }
+    // the idea card is to read (its Start button is the click): the pointer and its words, no ring
+    if (idea) { await d.go(cat || idea, "orb.tour.ptr.ideas", "Project ideas for that role", !cat, false); await d.wait(2000); }
     const gh = await d.find(() => $("#projIdeasConnect") || $("#projIdeasGh .proj-gh-on"), 2000);
     if (gh) await d.go(gh, "orb.tour.ptr.github", "Connect GitHub to build it");
   }

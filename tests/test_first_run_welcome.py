@@ -359,3 +359,15 @@ def test_the_tours_tracker_never_flashes_the_empty_card():
     load = _fn("loadTracker")
     assert "TRK_LOADED = true" not in load
     assert 'if (!$("#view-tracker")?.classList.contains("is-active")) TRK_LOADED = false;' in load
+
+
+def test_samples_have_real_logos_and_rings_only_go_round_things_to_click():
+    # the samples are the first 3 jobs whose real logo loads, by Home's own test (no letter tiles)
+    prep = _fn("trkTourSamplesPrep")
+    assert "withLogos((LAST_JOBS || []).filter(fit), 3)" in prep and "feedParams(pg)" in prep
+    assert "trkTourSamplesPrep();" in _fn("orbTourPaint")
+    # a line to read gets the pointer and its words, never a ring
+    assert "ring === false ? null" in JS
+    jobs = _fn("tourJobs")
+    assert '"Does it sponsor your visa?", true, false)' in jobs
+    assert '"Project ideas for that role", !cat, false)' in _fn("tourProjects")
