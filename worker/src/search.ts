@@ -464,6 +464,16 @@ function toRow(h: Hit, info: IndexInfo): Record<string, unknown> {
   return out;
 }
 
+/** The page's rows with the ones flagged `nojd` (no readable description; the feed writes
+ * `nojd: 1`, sourcing/filters.jd_missing) after the others, each group in the board's order.
+ * Within the page only: the index walk, the cursor and the counts are unchanged, so a role with no
+ * description is never hidden, only listed after its page's roles that have one. The device does
+ * the same over its whole list (sourcing/filters.sink_no_jd). */
+export function sinkNoJd<T extends Record<string, unknown>>(rows: T[]): T[] {
+  if (!rows.some((r) => r.nojd)) return rows;
+  return [...rows.filter((r) => !r.nojd), ...rows.filter((r) => r.nojd)];
+}
+
 /** The lowest id a walk from `below` down needs to cover about `span` rows of the table, from
  * the loader's per-day row counts (search_meta 'hist'). Labels inside a day are about STRIDE
  * apart, so a position inside a day is read off its label. 0 (no bound) without a histogram. */
@@ -683,7 +693,7 @@ export async function searchPage(env: Env, f: Facets, limit: number, after: Curs
   }
 
   return {
-    rows: page.map((h) => toRow(h, info)),
+    rows: sinkNoJd(page.map((h) => toRow(h, info))),
     count, count_exact: exact, count_estimate: estimate,
     next: more ? { v: version, f: await fingerprint(f), n: served + page.length,
                    c: count, e: estimate, x: exact ? 1 : 0, ...pos } : null,

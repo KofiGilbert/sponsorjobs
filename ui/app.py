@@ -6207,9 +6207,12 @@ def _local_board_rows(w) -> list[dict]:
     from sourcing.quality import drop_listing_copies, drop_snippets
     jobs, _ = drop_snippets(jobs, texts)
     jobs, _ = drop_listing_copies(jobs)
+    from sourcing.filters import jd_missing
     for j in jobs:
         j["entry_level"] = is_entry_level(j.get("title", ""))
         j["sponsor_relevant"] = is_sponsor_relevant(j)
+        if jd_missing(texts.get(j["source_id"])):
+            j["nojd"] = 1                             # listed after the rows with a description
     return jobs
 
 
@@ -6506,7 +6509,9 @@ def _jobs_search_view(jobs: list[dict], header: dict):
         except SearchUnavailable:
             extra["note"] = OFFLINE_SLICE_NOTE
     if server is not None:
-        page_jobs = server["jobs"]
+        # a role with no description after the rest of its page (the broker does the same)
+        from sourcing.filters import sink_no_jd
+        page_jobs = sink_no_jd(server["jobs"])
         _static_feed().remember(page_jobs)
         if server["end"]:                            # the last page: the count is exact
             count = (page - 1) * per_page + len(page_jobs)
@@ -23402,9 +23407,10 @@ def _home_fit_rank(rows: list[dict]) -> tuple[list[dict], bool]:
     except Exception:      # noqa: BLE001 - the strip still shows, unranked
         traceback.print_exc()
         targets = None
+    from sourcing.filters import sink_no_jd
     if not targets:
         return rows, False
-    return rank(rows, targets), True
+    return sink_no_jd(rank(rows, targets)), True      # a role with a description first
 
 
 def _jobs_personal(rows: list[dict], *, home: bool = False) -> list[dict]:

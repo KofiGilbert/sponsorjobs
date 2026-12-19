@@ -520,6 +520,29 @@ freehire and freehire's logo service, 61; with both, about 69. So:
   disk under `logo_cache/v4`, a real website as `site:<domain>`, so a "no logo" kept for a guess
   never blocks the real website.
 
+### Missing descriptions (`sourcing/jd_backfill.py`, 2026-12-19)
+
+About 4% of the feed's rows had no description, or one under 400 characters of text
+(`filters.NO_JD_CHARS`, the same bar the app's tour uses for "a job with its full description"):
+mostly old Workday rows, whose pages we can no longer read (Workday challenges our crawler). Two
+parts:
+
+- **Backfill in the merge job.** Before the feed is written, each such row is looked up on
+  freehire with `ats.freehire_fulltext` (company AND a title word must match, else no answer),
+  posted within `JD_BACKFILL_DAYS` (45, the feed's own freshness window). A found text is stored
+  in the jobs DB, so the JD shards carry it and the row is never asked again. A row freehire cannot
+  match is written down in `jd_backfill_misses.json` in the data dir (saved with the crawl state)
+  and asked again after 14 days. Per run: at most `JD_BACKFILL_MAX` (3,000) lookups inside
+  `JD_BACKFILL_MINUTES` (10), requests spaced about 0.55 s apart across 2 workers, rows never asked
+  first. A 429 is waited out; the third, or 10 failed requests in a row, stop the step for the
+  run, and a failed request is never counted as a miss. With the API plan key only; never a
+  Workday site. The log line: `jd backfill: candidates looked_up filled misses skipped_by_cap ...`.
+- **Listed lower, never hidden.** A row still without one carries `"nojd": 1` in the list
+  (omitted otherwise). The app's list puts those rows after the others in whatever order is
+  active (`filters.sink_no_jd`, in `apply_facets`), Home's Today strip too, and the preview
+  file prefers rows with a description. The broker's server search keeps its index order and
+  moves the flagged rows to the end of each page (`worker/src/search.ts` `sinkNoJd`).
+
 ### Hacker News "Who is hiring?" (`sourcing/hackernews.py`, 2026-10-30)
 
 **Off by default.** Nothing below runs unless `HN_WHOISHIRING=1` in the environment of the feed

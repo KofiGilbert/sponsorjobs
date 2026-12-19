@@ -3,7 +3,7 @@
 // budget, the page limits and the rate limits. Facet semantics are checked against Python in
 // search-parity.test.ts.
 import { beforeEach, describe, expect, it } from "vitest";
-import { decodeCursor, encodeCursor, forgetIndexVersion, ftsAll } from "../src/search";
+import { decodeCursor, encodeCursor, forgetIndexVersion, ftsAll, sinkNoJd } from "../src/search";
 import { forgetAccounts } from "../src/installauth";
 import { forgetAccess } from "../src/trial";
 import { call, env, freshIp, newAccount, previewAccount, startTrial } from "./helpers";
@@ -381,5 +381,16 @@ describe("rate limits", () => {
     expect(last).toBe(429);
     // Over the network's limit, even a request with no token is turned away without a lookup.
     expect((await call("/v1/jobs/search?limit=1", { headers: { "CF-Connecting-IP": ip } })).status).toBe(429);
+  });
+});
+
+describe("rows with no description (2026-12-19)", () => {
+  it("lists a page's nojd rows after the rest, each group in the board's order", () => {
+    const rows = [{ source_id: "a", nojd: 1 }, { source_id: "b" }, { source_id: "c", nojd: 1 }, { source_id: "d" }];
+    expect(sinkNoJd(rows).map((r) => r.source_id)).toEqual(["b", "d", "a", "c"]);
+  });
+  it("leaves a page with no flagged row as it is", () => {
+    const rows = [{ source_id: "a" }, { source_id: "b" }];
+    expect(sinkNoJd(rows)).toBe(rows);
   });
 });

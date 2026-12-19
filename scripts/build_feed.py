@@ -392,6 +392,29 @@ def company_sites_step(rows: list[dict], data_dir, log=print) -> dict:
     return domains
 
 
+def jd_backfill_step(rows: list[dict], jd_by_id: dict, data_dir, w, log=print, fetch=None) -> dict:
+    """Fill in the descriptions this feed's rows lack from freehire (sourcing/jd_backfill.py),
+    before the feed is written, so the JD shards carry them. Only where the feed is written (the
+    merge job, or a one-job build) and only with the paid API plan key in use: without it the step
+    asks nothing. Capped per build (JD_BACKFILL_MAX lookups, JD_BACKFILL_MINUTES); JD_BACKFILL=0
+    switches it off. One summary line. Never raises and never stops the feed."""
+    from sourcing.ats import freehire_keyed
+    from sourcing.jd_backfill import backfill, settings, summary_line
+    if not settings()["on"]:
+        log("[build_feed] jd backfill: off (JD_BACKFILL=0)")
+        return {}
+    if not freehire_keyed():
+        log("[build_feed] jd backfill: skipped, no freehire API key in use")
+        return {}
+    try:
+        s = backfill(rows, jd_by_id, data_dir, w, fetch=fetch, log=log)
+    except Exception as exc:                             # noqa: BLE001 - never kill the build
+        log(f"[build_feed] jd backfill failed: {type(exc).__name__}: {exc}")
+        return {}
+    log(summary_line(s))
+    return s
+
+
 def workday_gate_line(summary: dict, index: int = 0, count: int = 1) -> str:
     """The log line for one crawl's Workday gate (sourcing/workday.py WorkdayRunGate): requests
     used against the run's budget, the instances closed after a persistent 429, and how many
@@ -557,6 +580,7 @@ def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = 
     w = Watchlist(jobs_db)
     try:
         jd_by_id = w.get_jd_texts([r["source_id"] for r in rows])
+        jd_backfill_step(rows, jd_by_id, data_dir, w, log=log)
     finally:
         w.close()
     from sourcing.feedfile import read_workers

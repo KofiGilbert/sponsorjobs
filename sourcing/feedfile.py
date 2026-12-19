@@ -67,6 +67,8 @@ SLIM_KEYS = ("source_id", "source", "company", "title", "location", "remote", "u
              "first_seen", "salary", "sponsorship_stated", "us", "entry_level", "visa",
              "nationality_visas", "sponsor", "ad_stance", "ad_sentence", "tags", "display_name",
              "sponsor_relevant")
+# Not in SLIM_KEYS (it is never copied from a stored row): `nojd: 1`, written by write_feed only
+# on a row with no readable description (sourcing/filters.jd_missing).
 
 # Rows from a company's OWN board (Greenhouse, Lever, ...). When the same opening also arrives
 # through an aggregator, the board row wins: canonical URL, full JD, the employer's own wording.
@@ -728,9 +730,11 @@ def _read_ads(rows: list[dict], jd_by_id: dict) -> list:
 
 def preview_rows(slim: list[dict], jd_by_id: dict, size: int = PREVIEW_SIZE) -> list[dict]:
     """The preview: the `size` newest sponsoring rows (sponsor_relevant, the board's recency order,
-    recency_key), each with its description as jd_text ("" when the crawl has none)."""
+    recency_key), each with its description as jd_text ("" when the crawl has none). Rows with a
+    description come first (a row flagged `nojd` only fills the preview when too few have one)."""
+    from sourcing.filters import sink_no_jd
     sponsoring = [r for r in slim if r.get("sponsor_relevant")]
-    newest = sorted(sponsoring, key=recency_key, reverse=True)[:size]
+    newest = sink_no_jd(sorted(sponsoring, key=recency_key, reverse=True))[:size]
     return [{**r, "jd_text": (jd_by_id.get(r.get("source_id")) or "").strip()} for r in newest]
 
 
@@ -777,6 +781,7 @@ def write_feed(out_dir, rows: list[dict], jd_by_id: dict, *, jobs_url: str = "",
     # aggregator's yes/no flag was wrong for most flagged ads, and a third of ads that mention
     # sponsorship say they will NOT sponsor, which the student needs to see (2026-10-08).
     from sourcing.adstance import UNKNOWN
+    from sourcing.filters import jd_missing
     from sourcing.quality import is_sponsor_relevant
     slim = []
     for r, (st, tags) in zip(rows, _read_ads(rows, jd_by_id)):
@@ -789,6 +794,10 @@ def write_feed(out_dir, rows: list[dict], jd_by_id: dict, *, jobs_url: str = "",
         # Sponsor board or general row (2026-11-20): the app's "Sponsors only" filter reads this.
         # Read from the row's final stance, so the flag and the card always agree.
         row["sponsor_relevant"] = is_sponsor_relevant(row)
+        # No readable description in its JD shard (sourcing/filters.jd_missing): the app lists the
+        # row after the ones that have one (filters.sink_no_jd). Written only when true.
+        if jd_missing((jd_by_id or {}).get(r.get("source_id"))):
+            row["nojd"] = 1
         slim.append(row)
     sources = {r.get("source") for r in slim}
     sponsor_count = sum(1 for r in slim if r["sponsor_relevant"])
