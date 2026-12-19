@@ -159,6 +159,21 @@ def test_a_failed_request_is_not_a_miss_and_a_run_of_them_stops_the_step(tmp_pat
     w.close()
 
 
+def test_a_refused_wide_window_drops_to_14_days_and_carries_on(tmp_path):
+    # the 45-day window is untested against the live API: a 400 or 422 for it is not a run of
+    # failures, the rest of the build asks with the 14 days every other freehire call uses
+    rows = [_row("wd:1"), _row("wd:2", company="Beta Labs", title="Nurse")]
+    w = _store(tmp_path, rows)
+    jd = {"wd:1": "", "wd:2": ""}
+    fh = FakeFreehire({"Beta Labs": ("Nurse", LONG)}, fail=[422])
+    s = _run(rows, jd, tmp_path, w, fh, env={"JD_BACKFILL_WORKERS": "1"})
+    assert "posted_within_days=45" in fh.urls[0] and "posted_within_days=14" in fh.urls[1]
+    assert s["days_fallback"] == "45->14" and not s["stopped"] and s["filled"] == 1
+    assert jb.load_misses(tmp_path) == {}            # the refused row is asked again next build
+    assert "window: 45->14 days" in jb.summary_line(s)
+    w.close()
+
+
 def test_429s_are_waited_out_and_the_third_stops(tmp_path):
     rows = [_row(f"wd:{i}") for i in range(10)]
     w = _store(tmp_path, rows)

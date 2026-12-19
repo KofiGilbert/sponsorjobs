@@ -46,6 +46,7 @@ MAX_WORKERS = 4
 # of the old rows this step exists for.
 DEFAULT_DAYS = 45
 RATE_LIMIT_STOP = 3            # the third 429 in one build stops the step
+SAFE_DAYS = 14                 # the window every other freehire call already uses in production
 FAIL_STREAK_STOP = 10          # this many failed requests in a row stop the step
 
 
@@ -159,7 +160,7 @@ def backfill(rows: list[dict], jd_by_id: dict, data_dir, store, *, fetch=None, e
     base = fetch or fetch_json
     lock = threading.Lock()
     local = threading.local()
-    state = {"next": 0, "streak": 0}
+    state = {"next": 0, "streak": 0, "days": cfg["days"]}
     found: dict[str, str] = {}
     missed: list[str] = []
 
@@ -197,12 +198,21 @@ def backfill(rows: list[dict], jd_by_id: dict, data_dir, store, *, fetch=None, e
                 return
             local.failed = None
             sid = r["source_id"]
+            with lock:
+                days = state["days"]
             text = freehire_fulltext(r.get("title", ""), r.get("company", ""), fetch=guarded,
-                                     days=cfg["days"])
+                                     days=days)
             failed = local.failed
             with lock:
                 if failed is not None:
                     s["errors"] += 1
+                    if failed in (400, 422) and days > SAFE_DAYS:
+                        # the wider window is untested against the live API: a refusal drops
+                        # to the window production already uses, for the rest of this build
+                        if state["days"] > SAFE_DAYS:
+                            state["days"] = SAFE_DAYS
+                            s["days_fallback"] = f"{days}->{SAFE_DAYS}"
+                        continue
                     state["streak"] += 1
                     if failed == 429:
                         s["rate_limited"] += 1
@@ -260,4 +270,6 @@ def summary_line(s: dict) -> str:
             f"skipped_by_cap={s.get('skipped_by_cap', 0)} held_misses={s.get('held', 0)} "
             f"unmatchable={s.get('unmatchable', 0)} errors={s.get('errors', 0)} "
             f"rate_limited={s.get('rate_limited', 0)}"
+            + (f" window: {s['days_fallback']} days (freehire refused the wider one)"
+               if s.get("days_fallback") else "")
             + (f" stopped: {s['stopped']}" if s.get("stopped") else ""))
