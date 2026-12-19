@@ -177,7 +177,7 @@ def test_a_real_website_is_asked_first_and_counts_as_trusted(A, monkeypatch):
     calls: list = []
     _sources(monkeypatch, ddg=LOGO, calls=calls)                 # only DuckDuckGo has it
     # No own-site probe is made for the real website (it would raise "unexpected request").
-    r = A.app.test_client().get("/api/logo?v=3&company=Toast&domain=toasttab.com")
+    r = A.app.test_client().get("/api/logo?v=4&company=Toast&domain=toasttab.com")
     assert r.status_code == 200 and r.data == LOGO
     assert calls[0] == "https://logo.freehire.me/toasttab.com"
     assert calls[1].startswith("https://logos-api.apistemic.com/domain:toasttab.com")
@@ -281,11 +281,11 @@ def test_home_judges_a_row_by_the_same_key_the_page_asks_for(A, monkeypatch):
     assert A._logo_domain_of({**row, "domain": "toasttab.com"}) == "site:toasttab.com"
 
 
-def test_the_cache_moved_to_v4_and_the_old_one_is_removed(A, monkeypatch):
-    old = A._LOGO_DIR.parent / "v3"
+def test_the_cache_moved_to_v5_and_the_old_one_is_removed(A, monkeypatch):
+    old = A._LOGO_DIR.parent / "v4"
     old.mkdir(parents=True, exist_ok=True)
     (old / "x.miss").write_bytes(b"")
-    assert A._LOGO_DIR.name == "v4"
+    assert A._LOGO_DIR.name == "v5"
     A._logo_drop_old_dirs()
     assert not old.exists()
 
@@ -294,4 +294,4 @@ def test_the_cache_moved_to_v4_and_the_old_one_is_removed(A, monkeypatch):
 def test_the_page_passes_the_rows_domain():
     body = APP_JS.split("function logoSrc(", 1)[1].split("\n  }\n", 1)[0]
     assert "j.domain" in body and "&domain=${encodeURIComponent(site)}" in body
-    assert "/api/logo?v=3&company=" in body
+    assert "/api/logo?v=4&company=" in body

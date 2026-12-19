@@ -914,9 +914,17 @@ def _freehire_row(j) -> dict:
     # date. It's the employer's real per-job post time, to the second, which is what lets the board
     # show an honest "New 11m ago" that differs per role. Truncating to [:10] threw that away and
     # forced the label back onto our uniform crawl time, so every card read the same age.
+    # A department or kind of work where the employer belongs ("Information Technology" on HCSC's
+    # postings, 2026-12-18) names no employer: the row keeps no company here, and the feed's
+    # publish step fills it from the employer's own site (employer_domain.fix_department_companies)
+    # or leaves the row out.
+    from .employer_domain import is_department_name
+    company = str(j.get("company") or "").strip()
+    if is_department_name(company):
+        company = ""
     row = _job(
         "freehire", "", j.get("public_slug") or j.get("external_id"),
-        j.get("company", ""), j.get("title", ""), loc,
+        company, j.get("title", ""), loc,
         _remote_from_text(loc), j.get("url", ""), jd,
         (j.get("posted_at") or j.get("created_at") or "").strip(),
     )

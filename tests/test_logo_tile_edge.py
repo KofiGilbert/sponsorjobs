@@ -33,5 +33,5 @@ def test_edge_colour_ignores_corners_and_falls_back_to_white():
 def test_css_hides_the_monogram_and_paints_the_edge():
     assert "background: var(--logo-bg, #fff)" in _rule(".av-img")
     assert "background: var(--logo-bg, #fff)" in _rule(".fr-logo.has-logo")
-    assert "visibility: hidden" in _rule(".fr-logo.has-logo .av-mono")
+    assert "visibility: hidden" in _rule(".fr-logo.has-logo .av-none")
     assert "background: #fff" in _rule(".tc-head .fr-logo.has-logo")

@@ -370,15 +370,26 @@ def company_sites_step(rows: list[dict], data_dir, log=print) -> dict:
     """{company key: domain} for the feed's companies (sourcing/company_sites.py): the saved
     answers, plus up to COMPANY_SITES_PER_RUN new lookups (default 0: none; the workflow's merge
     job sets it) asked of freehire's company search with the API plan key (none without the
-    key: the step then only publishes what is saved), most jobs first. Never raises and
-    never stops the feed: a failure publishes the feed with what is already known."""
+    key: the step then only publishes what is saved), most jobs first. Companies it has no
+    answer for get the site they post their own jobs on, read from the feed's rows at no cost
+    (sourcing/employer_domain.domains_from_rows, 2026-12-18); a looked-up answer wins. Never
+    raises and never stops the feed: a failure publishes the feed with what is already known."""
+    domains: dict = {}
     try:
         from sourcing.company_sites import resolve
         domains, _ = resolve(rows, data_dir, log=log)
-        return domains
     except Exception as exc:                             # noqa: BLE001 - never kill the build
         log(f"[build_feed] company websites skipped: {type(exc).__name__}: {exc}")
-        return {}
+    try:
+        from sourcing.employer_domain import domains_from_rows
+        own = domains_from_rows(rows)
+        added = sum(1 for k in own if k not in domains)
+        domains = {**own, **domains}
+        log(f"[build_feed] company websites from the rows' own sites: {len(own)} "
+            f"({added} not known from the lookups)")
+    except Exception as exc:                             # noqa: BLE001 - never kill the build
+        log(f"[build_feed] company websites from rows skipped: {type(exc).__name__}: {exc}")
+    return domains
 
 
 def workday_gate_line(summary: dict, index: int = 0, count: int = 1) -> str:
