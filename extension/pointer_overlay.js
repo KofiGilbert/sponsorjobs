@@ -6,7 +6,7 @@
 // itself stays in view. Moves glide (about 0.3 s) unless the person asked for reduced motion,
 // then they jump. Gone with hide(), and by itself after 10 s with nothing new.
 //
-// window.TailorPointer = { at(el, label, opts), point(rect, label, opts), hide(), state(), target(), coverOf(el), titleOf(modal), COLOR }
+// window.TailorPointer = { at(el, label, opts), point(rect, label, opts), hide(), state(), target(), coverOf(el), titleOf(modal), press(ms), release(), drag(x, y, opts), tip(), COLOR }
 //
 // (2026-11-26) One signature colour, ONE token (--sj-pointer): the arrow's fill and the label's
 // background. The owner's pick (2026-11-26): violet, one shade deeper than #7C5CFF so the white label
@@ -42,7 +42,9 @@
          transition: transform ${MOVE_MS}ms cubic-bezier(.2,.7,.2,1), opacity 160ms ease; }
     .p.on { opacity: 1; }
     .p.still { transition: opacity 120ms ease; }
-    svg { width: 34px; height: 42px; flex: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+    svg { width: 34px; height: 42px; flex: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35));
+          transform-origin: 3px 3px; transition: transform 90ms ease; }
+    .p.down svg { transform: scale(.84); }
     .t { margin-top: 24px; max-width: min(460px, calc(100vw - 60px)); padding: 4px 11px; border-radius: 999px;
          background: var(--sj-pointer); color: #ffffff; border: 1px solid rgba(255,255,255,.35);
          font: 600 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -226,7 +228,7 @@
     if (!visible(r) || (!cur.modal && coverOf(cur.el))) { wrap.classList.remove("on"); return; }
     const m = spot(r, cur.on);
     tag.style.display = m.bare || !tag.textContent ? "none" : "";
-    tag.style.visibility = cur.touched ? "hidden" : "";
+    tag.style.visibility = cur.touched || hunt ? "hidden" : "";
     if (cur.fitted !== m.x + "," + m.y) {             // a new place: the label fitted again
       tag.style.marginLeft = m.shift ? Math.max(0, m.shift) + "px" : "";
       tag.style.marginTop = m.side === "on" ? (m.shift ? "-6px" : Math.max(24, 24 + (m.drop || 0)) + "px") : "";
@@ -296,18 +298,48 @@
     // second): in between it keeps its last clear place, and looks again once the page is still
     const now = Date.now();
     if (now - fitAt < 120 && fitBest) {
-      tag.style.marginLeft = fitBest.ml + "px";
-      tag.style.marginTop = fitBest.mt + "px";
-      clearTimeout(fitAgain);
-      fitAgain = setTimeout(() => { fitAt = 0; if (cur && shown) { cur.fitted = ""; follow(); } }, 140);
-      return;
+      // in between, the last place is kept while it is still clear of words where the label is now
+      // (one place looked at, a fraction of a millisecond); on words, it is worked out again now
+      const L = m.x + ARROW_W + GAP_X + fitBest.ml, T = m.y + fitBest.mt;
+      let ok = true;
+      try { ok = !prober()(L, T, w, h, true).wc; } catch (e) { /* kept */ }
+      if (ok) {
+        stopHunt();
+        tag.style.marginLeft = fitBest.ml + "px";
+        tag.style.marginTop = fitBest.mt + "px";
+        clearTimeout(fitAgain);
+        fitAgain = setTimeout(() => { fitAt = 0; if (cur && shown) { cur.fitted = ""; follow(); } }, 140);
+        return;
+      }
     }
-    const best = clearSpot(m, w, h, ml, mt, vw, vh);
-    fitAt = now; fitBest = best;
+    // (2026-12-18) the places are looked at in slices of at most SLICE_MS, so a big page never
+    // stalls (Autofill types into it meanwhile); between slices the label is out of sight, never
+    // on words, and it shows where the search ends
+    const key = [m.x, m.y, w, h, ml, mt, vw, vh].join(",");
+    if (hunt && hunt.key === key) { tag.style.visibility = "hidden"; return; }   // already looking for this very place
+    stopHunt();
+    huntOn(hunt = { gen: clearSpot(m, w, h, ml, mt, vw, vh), key, t: null });
+  }
+  let fitAt = 0, fitBest = null, fitAgain = null, hunt = null;
+  const SLICE_MS = 1.2;
+  function stopHunt() { if (hunt) { clearTimeout(hunt.t); hunt = null; } }
+  function huntOn(hh) {
+    if (hunt !== hh || !tag) return;
+    const end = performance.now() + SLICE_MS;
+    for (;;) {
+      const r = hh.gen.next();
+      if (r.done) { hunt = null; placeAt(r.value); return; }
+      if (performance.now() >= end) break;
+    }
+    tag.style.visibility = "hidden";
+    hh.t = setTimeout(() => huntOn(hh), 0);
+  }
+  function placeAt(best) {
+    fitAt = Date.now(); fitBest = best;
     tag.style.marginLeft = best.ml + "px";
     tag.style.marginTop = best.mt + "px";
+    tag.style.visibility = Date.now() < glideUntil || (cur && cur.touched) ? "hidden" : "";
   }
-  let fitAt = 0, fitBest = null, fitAgain = null;
   const PRESSABLE = "a[href], button, input:not([type='hidden']), select, textarea, label, summary, [role='button'], [role='link'], "
     + "[role='checkbox'], [role='radio'], [role='combobox'], [role='option'], [role='switch'], [role='tab'], [contenteditable='true']";
   // (2026-12-18, the owner: the tour's "Does it sponsor your visa?" sat on the job's Pay line) the
@@ -385,7 +417,7 @@
       return { wc, pc };
     };
   }
-  function clearSpot(m, w, h, ml0, mt0, vw, vh) {
+  function* clearSpot(m, w, h, ml0, mt0, vw, vh) {
     const base = m.x + ARROW_W + GAP_X;
     const LEFT = -(w + ARROW_W + 2 * GAP_X), UP = -(h + 4);
     // where it is asked to go, then left of the arrow, above, below, right (each also nudged)
@@ -411,6 +443,7 @@
       const L = base + ml, T = m.y + mt;
       if (!inside(L, T)) continue;                    // whole inside the page
       const { wc, pc } = probe(L, T, w, h, true);
+      yield;
       if (wc) continue;
       if (!pc) return { ml, mt };
       if (!clear || pc < clear.pc) clear = { ml, mt, pc };
@@ -421,6 +454,7 @@
       const L = base + ml, T = m.y + mt;
       if (!inside(L, T)) continue;
       const { wc, pc } = probe(L, T, w, h, false);
+      yield;
       if (!best || wc < best.wc || (wc === best.wc && pc < best.pc)) best = { ml, mt, wc, pc };
     }
     return best || { ml: ml0, mt: mt0 };
@@ -435,7 +469,7 @@
     if (ms) glideEnd = setTimeout(() => {
       glideUntil = 0;
       if (wrap) wrap.style.transition = "";
-      if (tag) tag.style.visibility = cur && cur.touched ? "hidden" : "";
+      if (tag) tag.style.visibility = (cur && cur.touched) || hunt ? "hidden" : "";
       follow();
     }, ms + 30);
     tag.textContent = String(m.label || "").slice(0, 100);
@@ -500,8 +534,47 @@
       return ok;
     } catch (e) { return false; }
   }
+  // (2026-12-18, the owner: a page must open because the pointer pressed, and a card must be
+  // dragged like a person drags it) a press: the arrow dips at its tip, for ms (0: held until
+  // release()). drag(x, y): the tip straight to (x, y) this frame, no glide and no follow, the
+  // label riding along at its present place (or at ml/mt), so a card moved in the same frame
+  // stays under it. The next at() or point() ends the drag.
+  const TIP = 3;                       // the arrow's tip, from the box's top left
+  let pressT = null;
+  function press(ms) {
+    if (!wrap) return false;
+    clearTimeout(pressT);
+    wrap.classList.add("down");
+    if (ms) pressT = setTimeout(release, ms);
+    return true;
+  }
+  function release() { clearTimeout(pressT); if (wrap) wrap.classList.remove("down"); return true; }
+  function drag(x, y, opts) {
+    if (!wrap || !shown) return false;
+    cur = null;                                         // nothing to follow while it drags
+    stopHunt();
+    clearTimeout(glideEnd); glideUntil = 0;
+    clearTimeout(idle);
+    wrap.style.transition = "";
+    wrap.classList.add("still");
+    if (opts && opts.label != null) {
+      tag.textContent = String(opts.label).slice(0, 100);
+      tag.style.display = tag.textContent ? "" : "none";
+      tag.style.visibility = "";
+    }
+    if (opts && opts.ml != null) tag.style.marginLeft = opts.ml + "px";
+    if (opts && opts.mt != null) tag.style.marginTop = opts.mt + "px";
+    const px = Math.round(x - TIP), py = Math.round(y - TIP);
+    wrap.style.transform = "translate(" + px + "px, " + py + "px)";
+    wrap.classList.add("on");
+    shown.x = px; shown.y = py; shown.label = tag.textContent;
+    return true;
+  }
+  // where the tip is now (the arrow's point, not its box)
+  const tip = () => (shown ? { x: shown.x + TIP, y: shown.y + TIP } : null);
   function hide() {
     stay = false;
+    stopHunt();
     clearTimeout(glideEnd); glideUntil = 0;
     cur = null;
     clearTimeout(idle); clearTimeout(timer); timer = null;
@@ -516,5 +589,5 @@
   const target = () => {
     try { return shown && cur && cur.el && cur.el.isConnected ? cur.el.getBoundingClientRect() : null; } catch (e) { return null; }
   };
-  window.TailorPointer = { at, point, hide, state, target, coverOf, titleOf, openModal, headOf, COLOR, MOVE_MS };
+  window.TailorPointer = { at, point, hide, state, target, coverOf, titleOf, openModal, headOf, press, release, drag, tip, COLOR, MOVE_MS };
 })();
