@@ -99,11 +99,17 @@ def test_the_tour_is_one_step_per_sidebar_tab():
     for d in demos:
         assert f"async function {d}(d)" in JS, d
     paint = _fn("orbTourPaint")
+    say = _fn("orbTourSay")
     for words in ('"orb.tour.count", "{n} of {m}"', '"orb.tour.back", "Back"',
                   '"orb.tour.next", "Next"', '"orb.tour.done", "Done"'):
-        assert words in paint, words
+        assert words in say, words
+    assert "if (t.i > 0)" in say                   # no Back on the first step
+    # (2026-12-18, the owner) the words and count change when the new page shows, after the tab's
+    # press; a button of the words still showing does nothing while the page changes
+    assert "tab.click();" in paint and paint.index("tab.click();") < paint.index("say();\n          demo(500);")
+    assert "ORB.tour !== t || t.i !== at" in say and "t.i === at" in say
+    assert "if (ORB.tourSay) ORB.tourSay();" in _fn("orbTourFollow")
     assert "orb.tour.skip" not in JS and "Skip tour" not in JS      # required: no way to skip it
-    assert "if (t.i > 0)" in paint                 # no Back on the first step
     assert "navTo(step.nav)" in paint
     assert paint.index("orbDemoStop();") < paint.index("navTo(step.nav)")    # the last demo is undone first
 
@@ -290,7 +296,7 @@ def test_citizenship_comes_into_view_with_the_focus():
 
 
 def test_tour_steps_read_label_colon_sentence():
-    assert 'OT(step.name[0], step.name[1]) + ": "' in _fn("orbTourPaint")
+    assert 'OT(step.name[0], step.name[1]) + ": "' in _fn("orbTourSay")
 
 
 def test_no_chat_while_the_tour_runs():
@@ -373,15 +379,21 @@ def test_the_tours_tracker_never_flashes_the_empty_card():
 
 
 def test_samples_have_real_logos_and_rings_only_go_round_things_to_click():
-    # the samples are the first jobs whose real logo loads, by Home's own test (no letter tiles)
+    # (2026-12-18, the owner: no blurry Gap logo, top companies) the samples and the example job are
+    # the best-known employers of the person's own list (most H-1B approvals, one job each), with a
+    # sharp logo (its picture at least twice the job pane's 48 px tile) that shows on white
     prep = _fn("trkTourSamplesPrep")
-    assert "withLogos((LAST_JOBS || []).filter(fit), TRK_TOUR_N)" in prep and "feedParams(pg)" in prep
+    assert 'tourTopJobs(rows, TRK_TOUR_N, "Tracker samples")' in prep and "feedParams(pg)" in prep
+    top = _fn("tourTopJobs")
+    assert "ranked.sort((a, b) => tourH1b(b) - tourH1b(a));" in top and "withLogos(ranked.slice(0, 24), want, TOUR_LOGO_PX, sizes)" in top
+    assert "const TOUR_LOGO_PX = 96;" in JS and "j.sponsor.h1b_approvals" in JS
+    assert 'await tourTopJobs(list, 6, "the example job")' in _fn("tourRealJob")
     assert "trkTourSamplesPrep();" in _fn("orbTourPaint")
     # a line to read gets the pointer and its words, never a ring
     assert "ring === false ? null" in JS
     jobs = _fn("tourJobs")
     assert '"Does it sponsor your visa?", true, false)' in jobs
-    assert '"Project ideas for that role", !cat, false)' in _fn("tourProjects")
+    assert '"Ideas picked for your target role", true, false)' in _fn("tourProjects")
 
 
 def test_a_label_never_sits_on_the_pages_words():
@@ -433,3 +445,29 @@ def test_the_interview_step_makes_nothing_and_asks_for_no_camera():
     assert "getUserMedia" not in chk and "r1OpenStream" not in chk and "api(" not in chk
     assert 'const TOUR_IV_CLIP = "/static/tour/interview-answer.mp4";' in JS
     assert "await d.wait(3000);" in p and '"Answer on camera, get a score", true, false)' in p
+
+
+def test_owner_watch_fixes_2026_12_18():
+    # no page lines on the tour's pages: the tour teaches them, and a person who never had the tour
+    # (an account from before it) gets the welcome and the tour when Maud is ready
+    assert "if (ORB_TOUR.some((x) => x.nav === page)) return;" in _fn("orbPageIntro")
+    assert "        orbWelcomeQueue();" in JS and "if (orbTourDue()) orbWelcomeQueue();" not in JS
+    # a label always sits next to the arrow, never a faraway place
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert "NEAR_PX = 44" in ov and "const list = cands.filter(([ml, mt], i) => !i || near(ml, mt));" in ov
+    assert "far.push(" not in ov
+    # Jobs: H-1B really ticked (its own change) and unticked at the end; the ring goes before the
+    # menu closes; the visa record opened through its own click and shown from its top
+    jobs = _fn("tourJobs")
+    assert "box.click();" in jobs and "if (box.checked) box.click();" in jobs
+    assert jobs.index("d.unring();") < jobs.index("dd.open = false;")
+    assert "rec.click();" in jobs and '"Its visa record, year by year", true, false)' in jobs and "d.scrollTo(fold, true)" in jobs
+    # a ring only once its part is whole in view, inside its own pane
+    assert "if (!whole(n)) await d.scrollTo(n);" in JS
+    # Home: the example stays until the step ends (undo), not cleared under "Then press Start"
+    home = _fn("tourHome")
+    assert 'box.setAttribute("placeholder", ph);    // the example goes' not in home
+    # Interview: no camera check while no clip ships; the step ends on Start
+    prep = _fn("tourPrep")
+    assert 'if (!clip) { await d.go(start, "orb.tour.ptr.startReady", "Press Start when you\'re ready"); return; }' in prep
+    assert prep.index("if (!clip)") < prep.index("await d.press(start);")

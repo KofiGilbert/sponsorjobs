@@ -50,6 +50,7 @@ def test_a_tiny_pale_logo_counts_as_no_logo():
 
 
 def test_home_and_the_tour_samples_use_it():
-    with_logos = re.search(r"  function withLogos\(rows, want = 12\) \{.*?\n  \}\n", JS, re.S).group(0)
-    assert "im.naturalWidth > 0 && logoShows(im)" in with_logos
-    assert "withLogos(" in re.search(r"function trkTourSamplesPrep\(\) \{.*?\n  \}\n", JS, re.S).group(0)
+    with_logos = re.search(r"  function withLogos\(rows, want = 12, minPx = 0, sizes = null\) \{.*?\n  \}\n", JS, re.S).group(0)
+    assert "im.naturalWidth > 0 && Math.min(im.naturalWidth, im.naturalHeight) >= minPx && logoShows(im)" in with_logos
+    assert "tourTopJobs(" in re.search(r"function trkTourSamplesPrep\(\) \{.*?\n  \}\n", JS, re.S).group(0)
+    assert "withLogos(" in re.search(r"async function tourTopJobs\(.*?\n  \}\n", JS, re.S).group(0)

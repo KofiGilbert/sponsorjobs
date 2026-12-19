@@ -278,7 +278,7 @@
   // pane's right edge) The label always stays whole inside the page: when it would run past the
   // right edge it moves left, under the arrow; past the bottom, above it. Worked out from where
   // the pointer is going (the box is still gliding there), never from where it is now.
-  const ARROW_W = 34, ARROW_H = 42, GAP_X = 6, EDGE = 6;
+  const ARROW_W = 34, ARROW_H = 42, GAP_X = 6, EDGE = 6, NEAR_PX = 44;
   function fit(m) {
     const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
     tag.style.maxWidth = Math.max(120, Math.min(460, vw - 2 * EDGE)) + "px";
@@ -307,6 +307,7 @@
         stopHunt();
         tag.style.marginLeft = fitBest.ml + "px";
         tag.style.marginTop = fitBest.mt + "px";
+        tag.style.visibility = Date.now() < glideUntil || (cur && cur.touched) ? "hidden" : "";
         clearTimeout(fitAgain);
         fitAgain = setTimeout(() => { fitAt = 0; if (cur && shown) { cur.fitted = ""; follow(); } }, 140);
         return;
@@ -332,7 +333,20 @@
       if (performance.now() >= end) break;
     }
     tag.style.visibility = "hidden";
-    hh.t = setTimeout(() => huntOn(hh), 0);
+    huntNext(hh);
+  }
+  // the next slice as soon as the page is free (a message, not a timer: timers in a window behind
+  // others are slowed to once a second)
+  let huntPort = null;
+  function huntNext(hh) {
+    try {
+      if (!huntPort) {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = () => { if (hunt) huntOn(hunt); };
+        huntPort = ch.port2;
+      }
+      huntPort.postMessage(0);
+    } catch (e) { hh.t = setTimeout(() => huntOn(hh), 0); }
   }
   function placeAt(best) {
     fitAt = Date.now(); fitBest = best;
@@ -424,22 +438,20 @@
     const cands = [[ml0, mt0], [LEFT, 0], [LEFT, UP], [LEFT, ARROW_H - 8], [ml0, UP], [-(ARROW_W + GAP_X), UP],
       [-(ARROW_W + GAP_X), ARROW_H], [ml0, ARROW_H], [0, 0], [0, UP], [0, ARROW_H],
       [LEFT, -(2 * h + 8)], [-(ARROW_W + GAP_X), -(2 * h + 8)], [LEFT, 2 * h + 8], [-(ARROW_W + GAP_X), ARROW_H + h + 8]];
-    const near = cands.length;
-    // none of those clear: the nearest clear place further up or down (a column of text often has
-    // blank space a few lines away), nearest first
-    const far = [];
-    for (let k = 1; k <= 7; k++) {
-      for (const dy of [ARROW_H + k * (h + 6), -(k + 1) * (h + 6)]) {
-        for (const dx of [0, -(ARROW_W + GAP_X), LEFT, ml0]) far.push([dx, dy, Math.abs(dy) + Math.abs(dx) / 2]);
-      }
-    }
-    far.sort((x, y) => x[2] - y[2]);
-    for (const [dx, dy] of far) cands.push([dx, dy]);
-    // never on words when any place avoids them; among those, the one over the fewest controls;
-    // with words everywhere, the near place over the fewest
+    // (2026-12-18, the owner: "Open a job" showed by the page's title while the pointer was on a
+    // row) the words always sit next to the arrow: only places within NEAR_PX of its tip (and the
+    // place it was asked to take); never one further off, however much text is around
+    const tx = m.x + TIP, ty = m.y + TIP;
+    const near = (ml, mt) => {
+      const L = base + ml, T = m.y + mt;
+      return Math.hypot(Math.max(L - tx, 0, tx - (L + w)), Math.max(T - ty, 0, ty - (T + h))) <= NEAR_PX;
+    };
+    const list = cands.filter(([ml, mt], i) => !i || near(ml, mt));
+    // never on words when a place next to the arrow avoids them; among those, the one over the
+    // fewest controls; with words at every one, the one over the fewest words
     const probe = prober(), inside = (L, T) => !(L < EDGE || T < EDGE || L + w > vw - EDGE || T + h > vh - EDGE);
     let clear = null;
-    for (const [ml, mt] of cands) {
+    for (const [ml, mt] of list) {
       const L = base + ml, T = m.y + mt;
       if (!inside(L, T)) continue;                    // whole inside the page
       const { wc, pc } = probe(L, T, w, h, true);
@@ -450,7 +462,7 @@
     }
     if (clear) return clear;
     let best = null;
-    for (const [ml, mt] of cands.slice(0, near)) {
+    for (const [ml, mt] of list) {
       const L = base + ml, T = m.y + mt;
       if (!inside(L, T)) continue;
       const { wc, pc } = probe(L, T, w, h, false);
