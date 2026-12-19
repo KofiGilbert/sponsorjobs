@@ -43,7 +43,10 @@
     if (key === treeKey) return;
     // keep the person's place: a box they are typing in keeps its words, caret and focus
     const act = document.activeElement;
-    const keep = act && bubble.contains(act) && act.dataset ? { p: act.dataset.p, v: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
+    // (2026-12-18, the owner saw Back ringed after Next) only a box being typed in keeps the focus;
+    // a pressed button never hands it to whatever button takes its place
+    const typing = act && /^(INPUT|TEXTAREA)$/.test(act.tagName);
+    const keep = typing && bubble.contains(act) && act.dataset ? { p: act.dataset.p, v: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
     const before = bubble.textContent;
     treeKey = key;
     bubble.textContent = "";
@@ -532,6 +535,10 @@
     if ($("#orbReset")) $("#orbReset").textContent = L("reset", "Put back in the corner");
     menu.setAttribute("aria-label", name);
     renderBubble(data.bubble || null);
+    // (2026-12-18) the app asks for the bubble to open further left (the tour's side panel demo):
+    // Maud stays put, the clear gap between them lets clicks through to the app
+    const shift = root.dataset.side === "right" ? Math.max(0, Math.min(1200, Number(data.shift) || 0)) : 0;
+    bubble.style.marginRight = shift ? shift + "px" : "";
     if (data.chime && data.chime !== chimeSeen) { chimeSeen = data.chime; chime(); }
     report();
   }

@@ -6,7 +6,7 @@
 // itself stays in view. Moves glide (about 0.3 s) unless the person asked for reduced motion,
 // then they jump. Gone with hide(), and by itself after 10 s with nothing new.
 //
-// window.TailorPointer = { at(el, label, opts), point(rect, label, opts), hide(), state(), target(), coverOf(el), titleOf(modal), COLOR }
+// window.TailorPointer = { at(el, label, opts), point(rect, label, opts), hide(), state(), target(), coverOf(el), titleOf(modal), press(ms), release(), drag(x, y, opts), tip(), COLOR }
 //
 // (2026-11-26) One signature colour, ONE token (--sj-pointer): the arrow's fill and the label's
 // background. The owner's pick (2026-11-26): violet, one shade deeper than #7C5CFF so the white label
@@ -26,6 +26,11 @@
   const queue = [];
   let lastAt = 0;
   let shown = null;                    // { x, y, label } now on screen
+  // (2026-12-18, the owner: the tour's pointer "staggers instead of moving smoothly") a caller may
+  // ask for one long glide (opts.glide, in ms): one transform transition with an ease-in-out
+  // curve, and nothing snaps it (follow waits) until it lands. Autofill's own quick moves are as
+  // before.
+  let glideUntil = 0, glideEnd = null;
 
   const reduced = () => {
     try { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; }
@@ -37,7 +42,9 @@
          transition: transform ${MOVE_MS}ms cubic-bezier(.2,.7,.2,1), opacity 160ms ease; }
     .p.on { opacity: 1; }
     .p.still { transition: opacity 120ms ease; }
-    svg { width: 34px; height: 42px; flex: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+    svg { width: 34px; height: 42px; flex: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35));
+          transform-origin: 3px 3px; transition: transform 90ms ease; }
+    .p.down svg { transform: scale(.84); }
     .t { margin-top: 24px; max-width: min(460px, calc(100vw - 60px)); padding: 4px 11px; border-radius: 999px;
          background: var(--sj-pointer); color: #ffffff; border: 1px solid rgba(255,255,255,.35);
          font: 600 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -214,13 +221,14 @@
   let cur = null;                      // { el, label }
   function follow() {
     if (!cur || !shown || !wrap) return;
+    if (Date.now() < glideUntil) return;               // mid-glide: it lands where it was sent
     if (!cur.el || !cur.el.isConnected) { hide(); return; }
     const ra = cur.on || cur.modal ? { rect: cur.el.getBoundingClientRect() } : readingArea(cur.el);
     const r = ra.rect;
     if (!visible(r) || (!cur.modal && coverOf(cur.el))) { wrap.classList.remove("on"); return; }
     const m = spot(r, cur.on);
     tag.style.display = m.bare || !tag.textContent ? "none" : "";
-    tag.style.visibility = cur.touched ? "hidden" : "";
+    tag.style.visibility = cur.touched || hunt ? "hidden" : "";
     if (cur.fitted !== m.x + "," + m.y) {             // a new place: the label fitted again
       tag.style.marginLeft = m.shift ? Math.max(0, m.shift) + "px" : "";
       tag.style.marginTop = m.side === "on" ? (m.shift ? "-6px" : Math.max(24, 24 + (m.drop || 0)) + "px") : "";
@@ -245,12 +253,32 @@
     }, true);
   } catch (e) { /* no document */ }
   // a window the site opens later (no scroll): looked for twice a second while a pointer is out
+  // ...and the label's place looked at again (the page may have moved under it: a card sliding in)
   try { setInterval(() => { if (cur && shown) follow(); }, 500); } catch (e) { /* no timers */ }
+  // (2026-12-18) and when the page itself changes under a resting label (cards drawn in, a panel
+  // sliding open): looked at again at most every 250 ms, and once more after the last change
+  const REFIT_MS = 250;
+  let refitAt = 0, refitLater = null;
+  function refit() {
+    if (!cur || !shown || refitLater) return;
+    const wait = Math.max(0, refitAt + REFIT_MS - Date.now());
+    refitLater = setTimeout(() => {
+      refitLater = null;
+      if (!cur || !shown) return;
+      refitAt = Date.now(); fitAt = 0;
+      cur.fitted = ""; follow();
+    }, wait);
+  }
+  try {
+    new MutationObserver(refit).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    document.addEventListener("transitionend", refit, true);
+    document.addEventListener("animationend", refit, true);
+  } catch (e) { /* no document */ }
   // (2026-11-27, the owner: "Your turn: check and submit" read "Your turn: check and" at the
   // pane's right edge) The label always stays whole inside the page: when it would run past the
   // right edge it moves left, under the arrow; past the bottom, above it. Worked out from where
   // the pointer is going (the box is still gliding there), never from where it is now.
-  const ARROW_W = 34, ARROW_H = 42, GAP_X = 6, EDGE = 6;
+  const ARROW_W = 34, ARROW_H = 42, GAP_X = 6, EDGE = 6, NEAR_PX = 44;
   function fit(m) {
     const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
     tag.style.maxWidth = Math.max(120, Math.min(460, vw - 2 * EDGE)) + "px";
@@ -266,53 +294,206 @@
     // (2026-12-12, the owner: the label sat on Walmart's SMS text and its "Read more" link) the label
     // never covers something the person can press: the first of a few places (as above, under the
     // arrow, above, to the left) that covers none, else the one that covers least
-    const best = clearSpot(m, w, h, ml, mt, vw, vh);
+    // the page's words are measured at most every 120 ms (a scroll moves the label many times a
+    // second): in between it keeps its last clear place, and looks again once the page is still
+    const now = Date.now();
+    if (now - fitAt < 120 && fitBest) {
+      // in between, the last place is kept while it is still clear of words where the label is now
+      // (one place looked at, a fraction of a millisecond); on words, it is worked out again now
+      const L = m.x + ARROW_W + GAP_X + fitBest.ml, T = m.y + fitBest.mt;
+      let ok = true;
+      try { ok = !prober()(L, T, w, h, true).wc; } catch (e) { /* kept */ }
+      if (ok) {
+        stopHunt();
+        tag.style.marginLeft = fitBest.ml + "px";
+        tag.style.marginTop = fitBest.mt + "px";
+        tag.style.visibility = Date.now() < glideUntil || (cur && cur.touched) ? "hidden" : "";
+        clearTimeout(fitAgain);
+        fitAgain = setTimeout(() => { fitAt = 0; if (cur && shown) { cur.fitted = ""; follow(); } }, 140);
+        return;
+      }
+    }
+    // (2026-12-18) the places are looked at in slices of at most SLICE_MS, so a big page never
+    // stalls (Autofill types into it meanwhile); between slices the label is out of sight, never
+    // on words, and it shows where the search ends
+    const key = [m.x, m.y, w, h, ml, mt, vw, vh].join(",");
+    if (hunt && hunt.key === key) { tag.style.visibility = "hidden"; return; }   // already looking for this very place
+    stopHunt();
+    huntOn(hunt = { gen: clearSpot(m, w, h, ml, mt, vw, vh), key, t: null });
+  }
+  let fitAt = 0, fitBest = null, fitAgain = null, hunt = null;
+  const SLICE_MS = 1.2;
+  function stopHunt() { if (hunt) { clearTimeout(hunt.t); hunt = null; } }
+  function huntOn(hh) {
+    if (hunt !== hh || !tag) return;
+    const end = performance.now() + SLICE_MS;
+    for (;;) {
+      const r = hh.gen.next();
+      if (r.done) { hunt = null; placeAt(r.value); return; }
+      if (performance.now() >= end) break;
+    }
+    tag.style.visibility = "hidden";
+    huntNext(hh);
+  }
+  // the next slice as soon as the page is free (a message, not a timer: timers in a window behind
+  // others are slowed to once a second)
+  let huntPort = null;
+  function huntNext(hh) {
+    try {
+      if (!huntPort) {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = () => { if (hunt) huntOn(hunt); };
+        huntPort = ch.port2;
+      }
+      huntPort.postMessage(0);
+    } catch (e) { hh.t = setTimeout(() => huntOn(hh), 0); }
+  }
+  function placeAt(best) {
+    fitAt = Date.now(); fitBest = best;
     tag.style.marginLeft = best.ml + "px";
     tag.style.marginTop = best.mt + "px";
+    tag.style.visibility = Date.now() < glideUntil || (cur && cur.touched) ? "hidden" : "";
   }
   const PRESSABLE = "a[href], button, input:not([type='hidden']), select, textarea, label, summary, [role='button'], [role='link'], "
     + "[role='checkbox'], [role='radio'], [role='combobox'], [role='option'], [role='switch'], [role='tab'], [contenteditable='true']";
-  function pressables(vw, vh) {
-    const out = [];
-    try {
-      for (const n of document.querySelectorAll(PRESSABLE)) {
-        if (ours(n)) continue;
-        const r = n.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue;
-        out.push(r);
-        if (out.length > 600) break;
+  // (2026-12-18, the owner: the tour's "Does it sponsor your visa?" sat on the job's Pay line) the
+  // label sits on no words and no control the page really draws. Only the places it might take are
+  // looked at, never the whole page (Autofill runs this on big Workday and iCIMS pages while it
+  // types): a grid of points over each place, and at each point what the browser itself would hit
+  // there (the top element; hidden, clipped or covered things are not hit) and whether a line of
+  // text is under that very point.
+  const PT_COLS = 4, PT_ROWS = 2;        // the grid of points looked at over each place
+  function prober() {
+    const it = cur && cur.el, hitAt = new Map(), boxes = new Map(), lines = new Map(), seenOk = new Map();
+    const range = document.createRange();
+    const hit = (x, y) => {                           // what the browser would hit there (our overlay never takes pointer events)
+      const k = Math.round(x) + "," + Math.round(y);
+      if (!hitAt.has(k)) { let e = null; try { e = document.elementFromPoint(x, y); } catch (err) { /* none */ } hitAt.set(k, e && !ours(e) ? e : null); }
+      return hitAt.get(k);
+    };
+    const box = (e) => { if (!boxes.has(e)) boxes.set(e, e.getBoundingClientRect()); return boxes.get(e); };
+    const textBoxes = (t) => {
+      if (!lines.has(t)) { range.selectNodeContents(t); lines.set(t, [...range.getClientRects()]); }
+      return lines.get(t);
+    };
+    // drawn: not display none, not hidden, not see-through (a page not open here is all three)
+    const shown = (e) => {
+      if (seenOk.has(e)) return seenOk.get(e);
+      let v = true;
+      try { if (e.checkVisibility) v = e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true }); } catch (err) { /* old browser */ }
+      seenOk.set(e, v);
+      return v;
+    };
+    const tileOfTarget = (p) => !!(it && p !== it && p.contains && p.contains(it));   // may sit on a tile holding the target, never on the target
+    // is it really drawn at this part of the place (not scrolled out of its pane, not under a window)
+    const there = (n, q, R) => {
+      const x = (Math.max(q.left, R.l) + Math.min(q.right, R.r)) / 2, y = (Math.max(q.top, R.t) + Math.min(q.bottom, R.b)) / 2;
+      const h = hit(x, y);
+      return !!h && (h.contains(n) || (n.nodeType === 1 && n.contains(h)));
+    };
+    const meets = (q, R) => Math.min(q.right, R.r) - Math.max(q.left, R.l) >= 2 && Math.min(q.bottom, R.b) - Math.max(q.top, R.t) >= 2;
+    // the words and controls over the place: { wc, pc }; with quick, it stops at the first word
+    return (L, T, w, h, quick) => {
+      const R = { l: L, t: T, r: L + w, b: T + h };
+      let wc = 0, pc = 0;
+      const roots = new Set(), pressed = new Set();
+      for (let j = 0; j < PT_ROWS; j++) {
+        for (let i = 0; i < PT_COLS; i++) {
+          const e = hit(L + 2 + (w - 4) * i / (PT_COLS - 1), T + 2 + (h - 4) * j / (PT_ROWS - 1));
+          if (!e) continue;
+          const p = e.closest && e.closest(PRESSABLE);
+          if (p && !tileOfTarget(p) && !pressed.has(p)) { pressed.add(p); pc++; }
+          const up = e.parentElement;                 // its neighbours too: a short word between two points
+          roots.add(up && up !== document.documentElement && up !== document.body ? up : e);
+        }
       }
-    } catch (e) { /* no document */ }
-    return out;
+      // then down from there, through only what meets the place
+      const all = [...roots], stack = all.filter((r) => !all.some((o) => o !== r && o.contains(r)));
+      let budget = 400;
+      while (stack.length && budget > 0) {
+        const e = stack.pop();
+        for (let c = e.firstChild; c && budget > 0; c = c.nextSibling) {
+          budget--;
+          if (c.nodeType === 3) {
+            if (!/\S/.test(c.nodeValue || "")) continue;
+            for (const q of textBoxes(c)) {
+              if (meets(q, R) && there(c, q, R)) { wc++; if (quick) return { wc, pc }; break; }
+            }
+            continue;
+          }
+          if (c.nodeType !== 1 || ours(c) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName)) continue;
+          const q = box(c);
+          if (!meets(q, R) || !shown(c)) continue;
+          if (!pressed.has(c) && c.matches && c.matches(PRESSABLE) && !tileOfTarget(c) && there(c, q, R)) { pressed.add(c); pc++; }
+          stack.push(c);
+        }
+      }
+      return { wc, pc };
+    };
   }
-  function clearSpot(m, w, h, ml0, mt0, vw, vh) {
+  function* clearSpot(m, w, h, ml0, mt0, vw, vh) {
     const base = m.x + ARROW_W + GAP_X;
-    const cands = [[ml0, mt0], [-(ARROW_W + GAP_X), ARROW_H], [ml0, -(h + 4)], [-(w + ARROW_W + 2 * GAP_X), 0], [-(w + ARROW_W + 2 * GAP_X), -(h + 4)]];
-    const rects = pressables(vw, vh);
-    let best = null;
-    for (const [ml, mt] of cands) {
+    const LEFT = -(w + ARROW_W + 2 * GAP_X), UP = -(h + 4);
+    // where it is asked to go, then left of the arrow, above, below, right (each also nudged)
+    const cands = [[ml0, mt0], [LEFT, 0], [LEFT, UP], [LEFT, ARROW_H - 8], [ml0, UP], [-(ARROW_W + GAP_X), UP],
+      [-(ARROW_W + GAP_X), ARROW_H], [ml0, ARROW_H], [0, 0], [0, UP], [0, ARROW_H],
+      [LEFT, -(2 * h + 8)], [-(ARROW_W + GAP_X), -(2 * h + 8)], [LEFT, 2 * h + 8], [-(ARROW_W + GAP_X), ARROW_H + h + 8]];
+    // (2026-12-18, the owner: "Open a job" showed by the page's title while the pointer was on a
+    // row) the words always sit next to the arrow: only places within NEAR_PX of its tip (and the
+    // place it was asked to take); never one further off, however much text is around
+    const tx = m.x + TIP, ty = m.y + TIP;
+    const near = (ml, mt) => {
       const L = base + ml, T = m.y + mt;
-      if (L < EDGE || T < EDGE || L + w > vw - EDGE || T + h > vh - EDGE) continue;     // whole inside the page
-      let cover = 0;
-      for (const r of rects) {
-        const x = Math.min(L + w, r.right) - Math.max(L, r.left), y = Math.min(T + h, r.bottom) - Math.max(T, r.top);
-        if (x > 0 && y > 0) cover += x * y;
-      }
-      if (!cover) return { ml, mt };
-      if (!best || cover < best.cover) best = { ml, mt, cover };
+      return Math.hypot(Math.max(L - tx, 0, tx - (L + w)), Math.max(T - ty, 0, ty - (T + h))) <= NEAR_PX;
+    };
+    const list = cands.filter(([ml, mt]) => near(ml, mt));
+    if (!list.length) list.push([0, 0]);              // right of the arrow, level with its tip
+    // never on words when a place next to the arrow avoids them; among those, the one over the
+    // fewest controls; with words at every one, the one over the fewest words
+    const probe = prober(), inside = (L, T) => !(L < EDGE || T < EDGE || L + w > vw - EDGE || T + h > vh - EDGE);
+    let clear = null;
+    for (const [ml, mt] of list) {
+      const L = base + ml, T = m.y + mt;
+      if (!inside(L, T)) continue;                    // whole inside the page
+      const { wc, pc } = probe(L, T, w, h, true);
+      yield;
+      if (wc) continue;
+      if (!pc) return { ml, mt };
+      if (!clear || pc < clear.pc) clear = { ml, mt, pc };
+    }
+    if (clear) return clear;
+    let best = null;
+    for (const [ml, mt] of list) {
+      const L = base + ml, T = m.y + mt;
+      if (!inside(L, T)) continue;
+      const { wc, pc } = probe(L, T, w, h, false);
+      yield;
+      if (!best || wc < best.wc || (wc === best.wc && pc < best.pc)) best = { ml, mt, wc, pc };
     }
     return best || { ml: ml0, mt: mt0 };
   }
-  function show(m) {
+  function show(m, glide) {
     if (!ensure()) return;
     wrap.classList.toggle("still", reduced());
+    clearTimeout(glideEnd);
+    const ms = glide && shown && !reduced() ? Math.max(120, Math.min(1500, Math.round(glide))) : 0;
+    wrap.style.transition = ms ? `transform ${ms}ms cubic-bezier(.45,.05,.3,1), opacity 160ms ease` : "";
+    glideUntil = ms ? Date.now() + ms : 0;
+    if (ms) glideEnd = setTimeout(() => {
+      glideUntil = 0;
+      if (wrap) wrap.style.transition = "";
+      if (tag) tag.style.visibility = (cur && cur.touched) || hunt ? "hidden" : "";
+      follow();
+    }, ms + 30);
     tag.textContent = String(m.label || "").slice(0, 100);
     tag.style.display = m.bare || !tag.textContent ? "none" : "";
     tag.style.visibility = "";
     // beside the button it points into (see spot), else the usual place
     tag.style.marginLeft = m.shift ? Math.max(0, m.shift) + "px" : "";
     tag.style.marginTop = m.side === "on" ? (m.shift ? "-6px" : Math.max(24, 24 + (m.drop || 0)) + "px") : "";
-    fit(m);
+    fitAt = 0; fit(m);                                // a new target: its place is worked out afresh
+    // a glide carries no words: the new label shows when the pointer lands on what it names
+    if (glideUntil) tag.style.visibility = "hidden";
     wrap.style.transform = "translate(" + m.x + "px, " + m.y + "px)";
     wrap.classList.add("on");
     shown = { x: m.x, y: m.y, label: tag.textContent, side: m.side };
@@ -331,7 +512,7 @@
     if (!visible(rect)) return false;
     const m = Object.assign(spot(rect, !!(opts && opts.on)), { label });
     stay = !!(opts && opts.stay);
-    if (opts && opts.now) { queue.length = 0; clearTimeout(timer); timer = null; show(m); return true; }
+    if (opts && opts.now) { queue.length = 0; clearTimeout(timer); timer = null; show(m, opts.glide); return true; }
     queue.push(m);
     while (queue.length > MAX_QUEUE) queue.shift();
     if (!timer) {
@@ -366,8 +547,56 @@
       return ok;
     } catch (e) { return false; }
   }
+  // (2026-12-18, the owner: a page must open because the pointer pressed, and a card must be
+  // dragged like a person drags it) a press: the arrow dips at its tip, for ms (0: held until
+  // release()). drag(x, y): the tip straight to (x, y) this frame, no glide and no follow, the
+  // label riding along at its present place (or at ml/mt), so a card moved in the same frame
+  // stays under it. The next at() or point() ends the drag.
+  const TIP = 3;                       // the arrow's tip, from the box's top left
+  let pressT = null;
+  function press(ms) {
+    if (!wrap) return false;
+    clearTimeout(pressT);
+    wrap.classList.add("down");
+    if (ms) pressT = setTimeout(release, ms);
+    return true;
+  }
+  function release() { clearTimeout(pressT); if (wrap) wrap.classList.remove("down"); return true; }
+  function drag(x, y, opts) {
+    if (!wrap || !shown) return false;
+    cur = null;                                         // nothing to follow while it drags
+    stopHunt();
+    clearTimeout(glideEnd); glideUntil = 0;
+    clearTimeout(idle);
+    wrap.style.transition = "";
+    wrap.classList.add("still");
+    if (opts && opts.label != null) {
+      tag.textContent = String(opts.label).slice(0, 100);
+      tag.style.display = tag.textContent ? "" : "none";
+      tag.style.visibility = "";
+    }
+    if (opts && opts.ml != null) tag.style.marginLeft = opts.ml + "px";
+    if (opts && opts.mt != null) tag.style.marginTop = opts.mt + "px";
+    const px = Math.round(x - TIP), py = Math.round(y - TIP);
+    wrap.style.transform = "translate(" + px + "px, " + py + "px)";
+    wrap.classList.add("on");
+    shown.x = px; shown.y = py; shown.label = tag.textContent;
+    return true;
+  }
+  // (2026-12-18) the words go while the page scrolls under the arrow (a label hunting a new place on
+  // every scroll frame flickers); the next point brings the next words
+  function quiet() {
+    stopHunt();
+    if (tag) { tag.textContent = ""; tag.style.display = "none"; }
+    if (shown) shown.label = "";
+    return true;
+  }
+  // where the tip is now (the arrow's point, not its box)
+  const tip = () => (shown ? { x: shown.x + TIP, y: shown.y + TIP } : null);
   function hide() {
     stay = false;
+    stopHunt();
+    clearTimeout(glideEnd); glideUntil = 0;
     cur = null;
     clearTimeout(idle); clearTimeout(timer); timer = null;
     queue.length = 0;
@@ -381,5 +610,5 @@
   const target = () => {
     try { return shown && cur && cur.el && cur.el.isConnected ? cur.el.getBoundingClientRect() : null; } catch (e) { return null; }
   };
-  window.TailorPointer = { at, point, hide, state, target, coverOf, titleOf, openModal, headOf, COLOR, MOVE_MS };
+  window.TailorPointer = { at, point, hide, state, target, coverOf, titleOf, openModal, headOf, press, release, drag, tip, quiet, COLOR, MOVE_MS };
 })();

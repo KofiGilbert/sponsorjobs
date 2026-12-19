@@ -13012,6 +13012,20 @@ def _when(stamp) -> float:
     return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
 
 
+@app.get("/api/uploads/latest-resume")
+@_guard
+def uploads_latest_resume():
+    """The name of the newest resume file the person uploaded (the onboarding's resume step, Add
+    resume), as they named it: the first-run tour's Interview step shows it attached when no
+    resume was made yet (2026-12-18). The name only, read-only; "" when there is none."""
+    names = []
+    if UPLOADS_DIR.is_dir():
+        names = [f.name for f in UPLOADS_DIR.iterdir()
+                 if f.is_file() and f.suffix.lower() in {".pdf", ".docx", ".doc", ".txt", ".pptx", ".png", ".jpg", ".jpeg"}]
+    newest = max(names) if names else ""      # every name starts with its upload time
+    return _nostore(jsonify({"name": re.sub(r"^\d{8}_\d{6}_", "", newest)}))
+
+
 @app.get("/api/preps/prefill")
 @_guard
 def preps_prefill():

@@ -59,19 +59,20 @@ const prelude = `
   let TRK_CARDS = [];
   const TRK_FILTER = { q: "", due: false, ready: false };
   let TRK_OPEN = null;
+  let TRK_LOADED = false, TRK_SAMPLES = null, TRK_TOUR_HOLD = false;
   const MOVES = [];
   const trkMove = (sid, stage) => MOVES.push([sid, stage]);
   const $ = (sel) => HOSTS[sel] || null;
   const HOSTS = {};
 `;
 const body = [konst("TRK_IC", "}"), konst("TRK_COLS", "]"), konst("TRK_REASON", "}")].concat(["trkRenderDueChip", "trkIcon", "trkColOf", "trkColName", "trkDropStage", "trkDropOn", "trkState",
-  "trkCloseReason", "trkLozHtml", "trkBuilt", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkPanelActions",
+  "trkCloseReason", "trkLozHtml", "trkBuilt", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkSampleLoz", "trkBlank", "trkStartHtml", "trkStartWire", "trkPanelActions",
   "trkLinkForm", "trkIsExpired", "trkPanelAsk", "trkStatusSelect", "trkClosedRecently", "renderTrackerBoard", "renderTrackerTable"].map(fn)).join("\n");
 const api = new Function(`${prelude}\n${body}\n
   return { TRK_COLS, trkColOf, trkDropStage, trkDropOn, trkState, trkAction, trkVisible, trkCardDate, trkCardHtml, trkPanelActions, trkPanelAsk,
     trkStatusSelect, renderTrackerBoard, renderTrackerTable, MOVES, HOSTS, setCards: (c) => { TRK_CARDS = c; }, TRK_FILTER,
     trkRenderDueChip,
-    showOlder: (v) => { TRK_SHOW_OLDER = v; } };`)();
+    showOlder: (v) => { TRK_SHOW_OLDER = v; }, setLoaded: (v) => { TRK_LOADED = v; }, setHold: (v) => { TRK_TOUR_HOLD = v; } };`)();
 // A day this many days back, as the engine sends it (local calendar).
 const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -138,7 +139,9 @@ const rhtml = api.trkCardHtml(ready);
 assert(/data-loz="ready">Resume ready</.test(rhtml) && /class="vbadge">H1B</.test(rhtml), "status lozenge and one sponsorship tag");
 assert(rhtml.indexOf("trk-loz") < rhtml.indexOf("vbadge"), "the status lozenge comes before the tag");
 assert(/data-loz="ask">Did you submit\?</.test(api.trkCardHtml(asked)), "the asked card shows the amber lozenge");
-assert(!/trk-card-loz/.test(api.trkCardHtml(applied)), "no lozenge row when there is nothing to say");
+// (2026-12-18, the owner: "they are suppose to be the same size") the lozenge row is always there,
+// empty when there is nothing to say, so every card is one height
+assert(/<div class="trk-card-loz"><\/div>/.test(api.trkCardHtml(applied)), "an empty lozenge row when there is nothing to say");
 assert(/<svg class="trk-ic"/.test(rhtml) && !/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(ALL.map(api.trkCardHtml).join("")), "icons are inline SVG, never emoji");
 
 // ---- one date per card, chosen by stage; a due follow-up takes its place with a flag
@@ -231,6 +234,21 @@ api.setCards([saved]);
 api.renderTrackerBoard();
 eq((host.innerHTML.match(/<section class="trk-col/g) || []).length, 5, "empty columns stay");
 eq((host.innerHTML.match(/class="trk-col-hint"/g) || []).length, 4, "each empty column says one line");
+// ---- a tracker with no job: no box over the board, To apply's own line with Find jobs under it
+api.setCards([]);
+api.renderTrackerBoard();
+assert(!/trkEmptyFind/.test(host.innerHTML), "not loaded yet: no Find jobs");
+api.setLoaded(true);
+api.renderTrackerBoard();
+const blankTodo = host.innerHTML.split('data-col="applied"')[0];
+assert(/Jobs you save or tailor land here<\/div>\s*<div class="trk-col-start">/.test(blankTodo), "the empty board: To apply's line, then its buttons");
+assert(/id="trkEmptyFind"/.test(blankTodo) && /id="trkEmptyAdd"/.test(blankTodo), "Find jobs and Add a job by hand, in To apply");
+eq((host.innerHTML.match(/trk-col-start/g) || []).length, 1, "only To apply carries them");
+assert(!/trk-empty|is-blank/.test(host.innerHTML), "no centred box, nothing faint");
+api.setHold(true);
+api.renderTrackerBoard();
+assert(!/trkEmptyFind|trkEmptyAdd/.test(host.innerHTML), "the tour's story: no Find jobs or Add a job");
+api.setHold(false); api.setLoaded(false);
 
 // ---- the table: the same lozenges, no controls in a row
 api.setCards(ALL);

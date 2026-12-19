@@ -244,3 +244,15 @@ def test_prefill_prefers_a_newer_tracker_job(client):
     d = c.get("/api/preps/prefill").get_json()
     assert d["role"] == "Platform Engineer" and d["company"] == "NewCo"
     assert d["jd"] == "Run Kubernetes." and d["record_id"] is None and d["cv"] == ""
+
+
+def test_latest_resume_upload_name_for_the_tour(client):
+    """(2026-12-18) the tour's Interview step shows the newest uploaded resume attached: its name
+    only, without the upload-time prefix; "" when nothing was uploaded."""
+    A, c = client
+    assert c.get("/api/uploads/latest-resume").get_json() == {"name": ""}
+    A.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    (A.UPLOADS_DIR / "20261201_090000_Old_CV.pdf").write_bytes(b"x")
+    (A.UPLOADS_DIR / "20261217_101500_Kofi_Resume.docx").write_bytes(b"x")
+    (A.UPLOADS_DIR / "20261218_120000_notes.zip").write_bytes(b"x")
+    assert c.get("/api/uploads/latest-resume").get_json() == {"name": "Kofi_Resume.docx"}

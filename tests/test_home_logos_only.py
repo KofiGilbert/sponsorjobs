@@ -19,7 +19,7 @@ def test_home_keeps_only_rows_with_a_loaded_logo_in_rank_order():
     assert "rows.filter((_, i) => ok[i])" in w            # filtered in place: rank order kept
     assert "resolve(keep);" in w                          # no logo at all -> no cards, never initials
     assert "keep.length ? keep : rows" not in w
-    assert "setTimeout(finish, HOME_LOGO_WAIT)" in w      # capped wait
+    assert "setTimeout(finish, HOME_LOGO_WAIT + (again ? again + 3000 : 0))" in w   # capped wait (Home: again = 0)
     assert "im.naturalWidth > 0" in w and "im.onerror" in w
 
 

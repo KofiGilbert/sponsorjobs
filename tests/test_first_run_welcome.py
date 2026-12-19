@@ -70,8 +70,13 @@ def test_the_welcome_comes_once_after_the_onboarding():
     for guard in ("!ORB.on", "orbGated()", "BG_BUILD", "ORB.nudge", "orbAutofillBar()", "orbFillingNow()", "orbTyping()",
                   "ORB_OVERLAYS", "MINI.open"):
         assert guard in show, guard
-    assert '"orb.welcomeGo", "Show me around"' in show and '"orb.notNow", "Not now"' in show
+    # (2026-12-18, the owner) the tour is required: one button, no "Not now"
+    assert '"orb.welcomeGo", "Start the tour"' in show and '"orb.notNow"' not in show
     assert "orbTourStart()" in show
+    # it is not remembered as seen until the tour is Done: a closed app shows it again
+    assert "localStorage.setItem(ORB_TOUR_DUE, \"1\")" in show
+    assert "localStorage.removeItem(ORB_TOUR_DUE)" in _fn("orbTourClear")
+    assert "!orbTourDue()" in q
 
 
 def test_nothing_else_takes_the_bubble_while_the_welcome_or_tour_is_on():
@@ -88,32 +93,51 @@ def test_the_tour_is_one_step_per_sidebar_tab():
     assert navs == ["dashboard", "cvs", "jobs", "tracker", "projects", "prep"]
     for nav in navs:
         assert f'class="nav-item' in HTML and f'data-nav="{nav}"' in HTML, nav
-    # every highlight target exists on that page
-    for nav, hl in re.findall(r'nav: "(\w+)".*?hl: \[([^\]]*)\]', block, re.S):
-        sels = re.findall(r'"([^"]+)"', hl)
-        assert sels, nav
-        assert all((f'id="{s[1:]}"' if s.startswith("#") else s[1:]) in HTML for s in sels), (nav, sels)
+    # every page shows one real thing being done, by its own demo
+    demos = re.findall(r'demo: (\w+)', block)
+    assert demos == ["tourHome", "tourCvs", "tourJobs", "tourTracker", "tourProjects", "tourPrep"]
+    for d in demos:
+        assert f"async function {d}(d)" in JS, d
     paint = _fn("orbTourPaint")
-    for words in ('"orb.tour.count", "{n} of {m}"', '"orb.tour.skip", "Skip tour"', '"orb.tour.back", "Back"',
+    say = _fn("orbTourSay")
+    for words in ('"orb.tour.count", "{n} of {m}"', '"orb.tour.back", "Back"',
                   '"orb.tour.next", "Next"', '"orb.tour.done", "Done"'):
-        assert words in paint, words
-    assert "if (t.i > 0)" in paint                 # no Back on the first step
+        assert words in say, words
+    assert "if (t.i > 0)" in say                   # no Back on the first step
+    # (2026-12-18, the owner) the words and count change when the new page shows, after the tab's
+    # press; a button of the words still showing does nothing while the page changes
+    assert "tab.click();" in paint and paint.index("tab.click();") < paint.index("say();\n          demo(500);")
+    assert "ORB.tour !== t || t.i !== at" in say and "t.i === at" in say
+    assert "if (ORB.tourSay) ORB.tourSay();" in _fn("orbTourFollow")
+    assert "orb.tour.skip" not in JS and "Skip tour" not in JS      # required: no way to skip it
     assert "navTo(step.nav)" in paint
+    assert paint.index("orbDemoStop();") < paint.index("navTo(step.nav)")    # the last demo is undone first
 
 
 def test_the_tour_never_moves_or_draws_maud():
     tour = JS[JS.index("const ORB_WELCOME_KEY"):JS.index("  function orbShowNudge(n) {")]
     for banned in ("orbSet(", "ORB_SHELL", "orb:reset", "orb:move", "offset", "celebrate"):
         assert banned not in tour, banned
-    # the ring is in the app page: an outline in Maud's blue, nothing moved
-    assert ".tour-ring { outline: 2px solid #1E5BFF" in CSS
-    assert "orbPoint(" in _fn("orbTourRing")
+    # the ring is in the app page: one box in Maud's blue drawn over the page (never clipped by a
+    # scrolling column), hugging the one thing it rings, nothing moved
+    assert "#tourRings .tour-ring-box" in CSS and "border: 2px solid #1E5BFF" in CSS
+    assert "const RING_GAP = 2" in JS and "function ringOn(" in JS and "function ringOff(" in JS
+    assert "ringOn(tab)" in _fn("orbTourRing")
+    # the demos move the Autofill pointer only, never Maud, and say "stop" on every way out
+    demo = JS[JS.index("  const TOUR_STOP"):JS.index("  function orbShowNudge(n) {")]
+    assert "window.TailorPointer" in demo and "glide: ms" in demo
+    # one continuous glide per move (the overlay's transform transition), no stepped hops
+    assert "orbDemoGlide" not in JS and "glide: orbGlideMs(n, wide)" in _fn("orbPointGo")
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert "if (Date.now() < glideUntil) return;" in ov and "show(m, opts.glide)" in ov
+    stop = _fn("orbDemoStop")
+    assert "u.pop()" in stop or "undo.pop()" in stop or ".reverse()" in stop
 
 
 def test_the_words_in_every_language():
     keys = ("orb.welcome", "orb.welcomeGo", "orb.tour.homeN", "orb.tour.prepN", "orb.tour.home", "orb.tour.cvs",
             "orb.tour.jobs", "orb.tour.tracker", "orb.tour.projects", "orb.tour.prep", "orb.tour.count",
-            "orb.tour.skip", "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.intro.cvsQ")
+            "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.intro.cvsQ")
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
     assert en["orb.welcome"].startswith("Thank you for choosing SponsorJobs. I'm Maud")
     for k in keys:
@@ -129,7 +153,8 @@ def test_the_words_in_every_language():
         # Maud's bubble: the welcome and each step stay short
         assert len(d["orb.welcome"]) <= 110, lang
         for k in keys[4:10]:
-            assert len(d[k]) <= 110, (lang, k)
+            # (2026-12-18) the Tracker step is the owner's own sentence for its story: a little longer
+            assert len(d[k]) <= (145 if k == "orb.tour.tracker" else 110), (lang, k)
 
 
 # --------------------------------------------------------------------------- C. page lines
@@ -184,24 +209,25 @@ def test_maud_points_with_the_autofill_pointer():
     assert '(str(ROOT / "extension" / "pointer_overlay.js"), "extension")' in spec
     assert not list((ROOT / "ui/static").glob("pointer_overlay*.js"))
     point = _fn("orbPoint")
-    assert 'classList.add("tour-ring")' in point and "orbPointGo(" in point
+    assert "ringOn(" in point and "orbPointGo(" in point
     go = _fn("orbPointGo")
     # beside a tab, chip or button (never over its name); on a wide card
-    assert "window.TailorPointer" in go and "{ on: wide, stay: true, now: true }" in go
+    assert "window.TailorPointer" in go and "{ on: wide, stay: true, now: true, glide: orbGlideMs(n, wide) }" in go
     clear = _fn("orbPointClear")
     assert "TailorPointer.hide()" in clear
     assert "orbPointClear();" in _fn("orbHideMsg")
 
 
-def test_the_tour_points_at_each_tab_and_esc_ends_it():
+def test_the_tour_points_at_each_tab_and_esc_does_not_end_it():
     ring = _fn("orbTourRing")
     assert 'document.querySelector(`.nav-item[data-nav="${step.nav}"]`)' in ring
-    assert "orbPoint([[tab, step.name[0], step.name[1]], [main, null]], true)" in ring
-    assert 'if (e.key !== "Escape" || !ORB.tour) return;' in JS
-    # after a click in the bubble the keys belong to Maud's own view: it hands Esc back
+    # the pointer ON the tab (where a press goes), with its name
+    assert "{ on: true, stay: true, now: true, glide: ms }" in ring and "OT(step.name[0], step.name[1])" in ring
+    # (2026-12-18, the owner) the tour is required: Esc neither skips nor ends it
+    assert 'if (e.key !== "Escape" || !ORB.tour) return;' not in JS
     orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
     assert 'S.event({ kind: "act", op: "esc" })' in orb
-    assert 'if (d.op === "esc") { if (ORB.tour) { orbHideMsg(); orbPush(); } return; }' in _fn("orbAct")
+    assert 'if (d.op === "esc") return;' in _fn("orbAct")
 
 
 def test_every_page_line_points_at_what_it_names():
@@ -270,11 +296,11 @@ def test_citizenship_comes_into_view_with_the_focus():
 
 
 def test_tour_steps_read_label_colon_sentence():
-    assert 'OT(step.name[0], step.name[1]) + ": "' in _fn("orbTourPaint")
+    assert 'OT(step.name[0], step.name[1]) + ": "' in _fn("orbTourSay")
 
 
 def test_no_chat_while_the_tour_runs():
-    assert "if (ORB.tour) return;" in _fn("miniOpen")
+    assert "if (ORB.tour || ORB.welcomeOn) return;" in _fn("miniOpen")
 
 
 def test_the_tour_follows_the_page_on_screen():
@@ -286,6 +312,8 @@ def test_the_tour_follows_the_page_on_screen():
 def test_the_tour_counts_as_each_pages_first_visit():
     clear = _fn("orbTourClear")
     assert "localStorage.setItem(orbIntroKey(step.nav)" in clear and "for (const step of ORB_TOUR)" in clear
+    # only a finished tour counts; one cut short comes back
+    assert clear.index("if (!done) return;") < clear.index("for (const step of ORB_TOUR)")
 
 
 def test_maud_setting_says_what_off_means():
@@ -302,3 +330,173 @@ def test_maud_setting_says_what_off_means():
 
 def test_an_answer_ends_the_chat_with_no_suggestions_under_it():
     assert "orbSuggest(true" not in _fn("agentReply")
+
+
+def test_each_step_starts_clean_and_the_label_rides_with_its_target():
+    paint = _fn("orbTourPaint")
+    # nothing of the last step stays: its ring, and a focus ring on a sidebar tab
+    assert paint.index("orbDemoStop();") < paint.index("ringOff();") < paint.index("navTo(step.nav)")
+    assert '.closest(".nav-item, .sidebar")' in paint
+    # no label shows while the pointer glides to its next target (it changes with the target)
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert 'if (glideUntil) tag.style.visibility = "hidden";' in ov
+    # the bubble gives focus back only to a box being typed in, never to Back or Next
+    orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
+    assert "/^(INPUT|TEXTAREA)$/.test(act.tagName)" in orb
+    # the Resumes step waits for the one picture it rings (3 s at most), and rings the paper alone
+    cvs = _fn("tourCvs")
+    assert "naturalWidth > 0" in cvs and "i < 30" in cvs and "d.wait(100)" in cvs
+    assert 'true, paper);' in cvs
+
+
+def test_the_tour_shows_real_jobs_never_invented_ones():
+    tour = JS[JS.index("const ORB_WELCOME_KEY"):JS.index("  function orbShowNudge(n) {")]
+    for banned in ("Acme", "Northwind", "Example:"):
+        assert banned not in tour, banned
+    assert "orb.tour.homeEx" not in JS
+    assert "/api/jobs/detail" in _fn("tourRealJob") and "400" in _fn("tourRealJob")
+
+
+def test_the_tours_tracker_never_flashes_the_empty_card():
+    # the hold is set before the page is opened, and the board gets the samples in the same paint
+    paint = _fn("orbTourPaint")
+    assert paint.index('trkTourHold(toTrk)') < paint.index("navTo(step.nav)")
+    # leaving the Tracker step: the hold ends only once the next page shows (the owner saw the empty
+    # board during the glide to the next tab)
+    assert 'if (toTrk || curViewName() !== "tracker") trkTourHold(toTrk);' in paint
+    assert "tab.click();\n          if (!toTrk) trkTourHold(false);" in paint
+    assert 'curViewName() === "tracker") { renderTrackerBoard(); return; }' in _fn("tourTracker")
+    assert "trkTourHold(false);" in _fn("orbTourClear")
+    assert "!TRK_TOUR_HOLD" in _fn("trkBlank") and "TRK_LOADED" in _fn("trkBlank")
+    # no floating empty card at all: the empty board is the To apply column's own line and buttons
+    assert "trk-empty-card" not in JS and "trk-empty-wrap" not in JS and "trkEmptyCard" not in JS
+    assert "tracker.emptyH" not in JS
+    assert "TRK_SAMPLES = [];" in _fn("renderTrackerBoard")      # the story starts on empty columns
+    # outside the tour, only the engine's answer says the board is empty (never the local copy)
+    load = _fn("loadTracker")
+    assert "TRK_LOADED = true" not in load
+    assert 'if (!$("#view-tracker")?.classList.contains("is-active")) TRK_LOADED = false;' in load
+
+
+def test_samples_have_real_logos_and_rings_only_go_round_things_to_click():
+    # (2026-12-18, the owner: no blurry Gap logo, top companies) the samples and the example job are
+    # the best-known employers of the person's own list (most H-1B approvals, one job each), with a
+    # sharp logo (its picture at least twice the job pane's 48 px tile) that shows on white
+    prep = _fn("trkTourSamplesPrep")
+    assert "const pool = tourPool();" in prep and "keep.slice(0, TRK_TOUR_N)" in prep
+    pool = _fn("tourPool")
+    assert "feedParams(pg)" in pool and 'q.set("per_page", "100");' in pool and 'tourTopJobs(rows, 6, "the tour\'s jobs")' in pool
+    assert "tourPool();" in _fn("orbWelcomeShow")             # looked for while the hello is read
+    top = _fn("tourTopJobs")
+    assert "ranked.sort((a, b) => tourH1b(b) - tourH1b(a));" in top and "withLogos(top, top.length, 0, sizes, 4000)" in top
+    assert "shows.filter(sharp).concat(shows.filter((j) => !sharp(j) && px(j) >= TOUR_TILE_PX))" in top   # sharp first, never a blurry one
+    assert "const TOUR_LOGO_PX = 96, TOUR_TILE_PX = 48;" in JS and "j.sponsor.h1b_approvals" in JS
+    real = _fn("tourRealJob")
+    assert "onScreen ? tourScreenJobs() : await tourPool()" in real
+    scr = _fn("tourScreenJobs")                                 # the logos the rows already show, no wait
+    assert "im.complete && im.naturalWidth" not in scr and "!im.complete || !im.naturalWidth || !logoShows(im)" in scr
+    assert "px >= TOUR_TILE_PX" in scr
+    assert "tourRealJob(true)" in _fn("tourJobs")                # the Jobs demo opens a row it shows
+    assert "trkTourSamplesPrep();" in _fn("orbTourPaint")
+    # a line to read gets the pointer and its words, never a ring
+    assert "ring === false ? null" in JS
+    jobs = _fn("tourJobs")
+    assert '"Does it sponsor your visa?", true, false)' in jobs
+    assert '"Ideas picked for your target role", true, false)' in _fn("tourProjects")
+
+
+def test_a_label_never_sits_on_the_pages_words():
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    # only the places the label might take are looked at (Autofill runs this on big job sites)
+    assert "function prober(" in ov and "document.elementFromPoint(x, y)" in ov and "function textLines(" not in ov
+    assert "const { wc, pc } = probe(L, T, w, h, true);" in ov
+    assert "new MutationObserver(refit)" in ov and "const REFIT_MS = 250;" in ov
+    assert 'setInterval(() => { if (cur && shown) follow(); }, 500)' in ov   # the place followed, no full refit
+    assert "fitAt = 0; fit(m);" in ov                  # a new target is placed afresh
+
+
+def test_every_page_change_comes_from_the_pointers_press():
+    paint = _fn("orbTourPaint")
+    # the pointer reaches the tab, presses it (its own pressed look, the arrow's dip), then clicks it
+    assert paint.index('tab.classList.add("tour-press")') < paint.index("window.TailorPointer?.press(TOUR_PRESS_MS)") < paint.index("tab.click()")
+    assert "}, ms + 60);" in paint and "}, TOUR_PRESS_MS);" in paint
+    assert "clearTimeout(ORB.tourNavTimer);" in _fn("orbDemoStop")
+    css = (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
+    assert ".nav-item.tour-press { box-shadow: none !important; animation: none; transform: scale(0.98); }" in css
+    # in a page, a press is awaited before what it does
+    for fn, line in (("tourJobs", "await d.press(sum);\n    dd.open = true;"), ("tourJobs", "await d.press(row);"),
+                     ("trkDemoPanel", "await d.press(x);"), ("tourPrep", "await d.press(tile);\n    d.unring();                                      // the tile goes with this click: its ring too\n    tile.click();")):
+        assert line in _fn(fn), (fn, line)
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert "function press(ms)" in ov and "function drag(x, y, opts)" in ov and ".p.down svg { transform: scale(.84); }" in ov
+
+
+def test_the_tracker_story_drags_like_a_person():
+    t = _fn("tourTracker")
+    assert t.index('"Made a resume? It lands here"') < t.index('"Applied? It moves here by itself"') < t.index('"They called? Drag it along"')
+    assert 'trkTourDrag(d, B, "offer", "orb.tour.ptr.dragOffer", "Got an offer? Drag it here")' in t
+    assert "TRK_SAMPLES = TRK_TOUR_HOLD ? [] : null;" in t          # Back into the step: empty again
+    drag = _fn("trkTourDrag")
+    # pressed and held with the board's lifted look, then card and pointer move in the same frame
+    assert drag.index("P.press(0);") < drag.index('card.classList.add("is-lifted");') < drag.index("await d.wait(250);")
+    assert "P.drag(x, y);\n        place(x, y);" in drag and "requestAnimationFrame(frame)" in drag
+    assert 'card.classList.add("is-dragging")' in drag and 'classList.toggle("is-over"' in drag
+    assert "P.release();" in drag and "renderTrackerBoard();" in drag
+    assert "trkMove(" not in drag and "api(" not in drag                     # a sample is never saved
+
+
+def test_the_interview_step_makes_nothing_and_asks_for_no_camera():
+    p = _fn("tourPrep")
+    for banned in ("startFromSetup", "/api/preps", "/api/screens", "getUserMedia", "prepOpenCvFile", "attach.click"):
+        assert banned not in p, banned
+    assert "r1TourCheck(" in p and "PREP_APP = app0; PREP_FILL = fill0;" in p and "showPrepChoices();" in p
+    chk = _fn("r1TourCheck")
+    assert "getUserMedia" not in chk and "r1OpenStream" not in chk and "api(" not in chk
+    assert 'const TOUR_IV_CLIP = "/static/tour/interview-answer.mp4";' in JS
+    assert "await d.wait(3000);" in p and '"Answer on camera, get a score", true, false)' in p
+
+
+def test_owner_watch_fixes_2026_12_18():
+    # no page lines on the tour's pages: the tour teaches them, and a person who never had the tour
+    # (an account from before it) gets the welcome and the tour when Maud is ready
+    assert "if (ORB_TOUR.some((x) => x.nav === page)) return;" in _fn("orbPageIntro")
+    assert "        orbWelcomeQueue();" in JS and "if (orbTourDue()) orbWelcomeQueue();" not in JS
+    # a label always sits next to the arrow, never a faraway place
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert "NEAR_PX = 44" in ov and "const list = cands.filter(([ml, mt]) => near(ml, mt));" in ov
+    assert "far.push(" not in ov
+    # Jobs: H-1B really ticked (its own change) and unticked at the end; the ring goes before the
+    # menu closes; the visa record opened through its own click and shown from its top
+    jobs = _fn("tourJobs")
+    assert "box.click();" in jobs and "if (box.checked) box.click();" in jobs
+    assert jobs.index("d.unring();") < jobs.index("dd.open = false;")
+    assert "rec.click();" in jobs and '"Its visa record, year by year", true, false)' in jobs and "d.scrollTo(fold, true)" in jobs
+    # a ring only once its part is whole in view, inside its own pane
+    assert "if (!whole(n)) await d.scrollTo(n);" in JS
+    # Home: the example stays until the step ends (undo), not cleared under "Then press Start"
+    home = _fn("tourHome")
+    assert 'box.setAttribute("placeholder", ph);    // the example goes' not in home
+    # Interview: no camera check while no clip ships; the step ends on Start
+    prep = _fn("tourPrep")
+    assert 'if (!clip) { await d.go(start, "orb.tour.ptr.startReady", "Press Start when you\'re ready"); return; }' in prep
+    assert prep.index("if (!clip)") < prep.index("await d.press(start);")
+
+
+def test_words_go_while_the_pane_scrolls_2026_12_18():
+    # a label hunting a new place on every scroll frame flickered: it goes, the next point brings words
+    assert "d.quiet();" in JS and "if (P && P.quiet) P.quiet();" in JS
+    overlay = (ROOT / "extension" / "pointer_overlay.js").read_text(encoding="utf-8")
+    assert "function quiet()" in overlay and " quiet, COLOR" in overlay
+
+
+
+def test_what_the_person_sees_goes_back_once_the_page_has_gone_2026_12_18():
+    # the typed example, the ticked H-1B and the opened job stay until the next page shows
+    assert 'd.later(() => box.setAttribute("placeholder", ph));' in JS
+    assert "d.later(() => { if (box.checked) box.click(); });" in JS
+    stop = _fn("orbDemoStop")
+    assert "ORB.demoLater = { nav: run.nav, fns: run.later }; orbDemoLaterWatch();" in stop
+    watch = _fn("orbDemoLaterWatch")
+    assert "!ORB.tour || curViewName() !== l.nav" in watch and "5000" in watch
+    # every stop has its words: near the right edge the tour points on the thing (no bare arrow)
+    assert "if (!on && f && (window.innerWidth || 1200) - n.getBoundingClientRect().right - 12 < 330) on = true;" in JS

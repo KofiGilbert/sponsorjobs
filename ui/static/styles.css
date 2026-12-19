@@ -5548,10 +5548,13 @@ html[data-apply-agent="1"] #bbFillHere { display: none !important; }
 .trk-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .trk-card.is-lifted { box-shadow: var(--trk-card-shadow-lift); transform: rotate(1.5deg); transition: none; }
 .trk-card.is-dragging { opacity: 0.35; box-shadow: none; }
-.trk-card-t { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink); letter-spacing: -0.003em;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* (2026-12-18, the owner: "they are supposed to be the same size") every card is ONE layout: the
+   title on one line ("..." when long, the whole title on hover, like the Jobs list), a chip row of
+   a fixed 18px even when it is empty, then the company and date */
+.trk-card-t { font-size: 14px; line-height: 20px; height: 20px; font-weight: 500; color: var(--ink); letter-spacing: -0.003em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trk-card-loz, .trk-p-loz, .trk-td-loz { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.trk-card-loz { height: 18px; overflow: hidden; }
+.trk-card-loz { height: 18px; flex: none; overflow: hidden; }
 /* Lozenges say a state (sentence case, a tone per meaning); the sponsorship tag sits beside them
    in the same box so the row reads as one line. */
 .trk-loz, #view-tracker .vbadge { flex: none; box-sizing: border-box; height: 18px; padding: 0 6px; border-radius: 4px; font-size: 12px; line-height: 18px;
@@ -5738,6 +5741,27 @@ body.apply-mode .bb-url { flex: 0 1 560px; margin-right: auto; }
 @media (prefers-reduced-motion: reduce) {
   .trk-card.is-just-moved, #trkTable .is-just-moved { animation: none; box-shadow: 0 0 0 2px var(--good); }
 }
+
+/* (2026-12-18, the owner) An empty tracker is the board's own empty columns: under To apply's line,
+   a small black "Find jobs" and a quiet "Add a job by hand", left-aligned like the line. No box,
+   nothing faint. app.js trkStartHtml. */
+.trk-col-start { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 4px 8px 0; }
+.trk-col-start .link-btn { padding: 2px 0; font-size: 12px; }
+/* (2026-12-18) the tour's press: the control dips once under the pointer, in Maud's blue; still
+   under reduced motion (the ring only) */
+.tour-press { box-shadow: inset 0 0 0 4px rgba(30, 91, 255, .35) !important; }
+@media (prefers-reduced-motion: no-preference) {
+  .tour-press { animation: tour-press .5s ease-out; }
+  @keyframes tour-press { 0% { transform: scale(1); } 35% { transform: scale(.97); } 100% { transform: scale(1); } }
+}
+/* a sidebar tab pressed by the tour: its own :active look (scale .98), nothing more */
+.nav-item.tour-press { box-shadow: none !important; animation: none; transform: scale(0.98); }
+/* a sample card arriving on the tour's Tracker: the app's 6px rise and fade (proj-rise) */
+.trk-card.is-arriving { animation: proj-rise 420ms var(--ease) both; }
+.trk-card.is-arriving.is-just-moved { animation: proj-rise 420ms var(--ease) both, trk-just-moved 2.4s ease-out both; }
+/* the tour's drag: the picture of the card under the pointer, the board's own lifted look */
+.trk-tour-ghost { position: fixed; margin: 0; z-index: 2147483000; pointer-events: none; transform-origin: 30% 50%; }
+@media (prefers-reduced-motion: reduce) { .trk-card.is-arriving { animation: none; } }
 
 /* ================================================================ resume workspace
    (ui/static/resume_workspace.js, 2026-12-07). "Ready to send": the clean real page with a short
@@ -6729,9 +6753,11 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob-also b { font-weight: 600; color: var(--ink); }
 
 /* (2026-12-18) Maud's tour: a ring on the step's sidebar tab and on its page's main thing, in
-   Maud's blue (the tour is Maud's). Nothing moves, nothing is covered: an outline only. */
-.tour-ring { outline: 2px solid #1E5BFF !important; outline-offset: 3px; box-shadow: 0 0 0 6px rgba(30, 91, 255, .16); }
-.nav-item.tour-ring { outline-offset: 1px; }
-@media (prefers-reduced-motion: no-preference) {
-  .tour-ring { transition: outline-color .2s ease, box-shadow .2s ease; }
-}
+   Maud's blue (the tour is Maud's). Nothing moves, nothing is covered: an outline only.
+   (2026-12-18, the owner: rings were clipped by the Tracker column and bigger than what they
+   named) the ring is a box of its own over the page (app.js ringPaint): 2px outside the target,
+   the target's corner radius plus 2px, outside every clipping container. */
+#tourRings { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147483645; pointer-events: none; }
+#tourRings .tour-ring-box { position: fixed; left: 0; top: 0; box-sizing: border-box; border: 2px solid #1E5BFF;
+  box-shadow: inset 0 0 0 3px rgba(30, 91, 255, .12); pointer-events: none; }
+

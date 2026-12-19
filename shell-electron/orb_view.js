@@ -288,7 +288,8 @@ function createOrb(deps) {
     },
     // From the Orb's page: its natural size in page pixels.
     size(s) {
-      const w = Math.max(BOX, Math.min(num(s && s.w, BOX), 520)), h = Math.max(BOX, Math.min(num(s && s.h, BOX), 1600));   // the window clamps it (place)
+      // (2026-12-18) wider only by the room the app asked between the bubble and Maud (last.shift)
+      const w = Math.max(BOX, Math.min(num(s && s.w, BOX), 520 + Math.max(0, Math.min(1200, num(last && last.shift, 0))))), h = Math.max(BOX, Math.min(num(s && s.h, BOX), 1600));   // the window clamps it (place)
       if (w === content.w && h === content.h) return;
       content = { w, h };
       layout();
