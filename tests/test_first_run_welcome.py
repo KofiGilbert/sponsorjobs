@@ -375,6 +375,9 @@ def test_samples_have_real_logos_and_rings_only_go_round_things_to_click():
 
 def test_a_label_never_sits_on_the_pages_words():
     ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
-    assert "function textLines(" in ov and "const wc = over(words, L, T), pc = over(press, L, T);" in ov
-    assert "new MutationObserver(" in ov
+    # only the places the label might take are looked at (Autofill runs this on big job sites)
+    assert "function prober(" in ov and "document.elementFromPoint(x, y)" in ov and "function textLines(" not in ov
+    assert "const { wc, pc } = probe(L, T, w, h, true);" in ov
+    assert "new MutationObserver(refit)" in ov and "const REFIT_MS = 250;" in ov
+    assert 'setInterval(() => { if (cur && shown) follow(); }, 500)' in ov   # the place followed, no full refit
     assert "fitAt = 0; fit(m);" in ov                  # a new target is placed afresh

@@ -252,20 +252,25 @@
   } catch (e) { /* no document */ }
   // a window the site opens later (no scroll): looked for twice a second while a pointer is out
   // ...and the label's place looked at again (the page may have moved under it: a card sliding in)
-  try { setInterval(() => { if (cur && shown) { cur.fitted = ""; follow(); } }, 500); } catch (e) { /* no timers */ }
-  // (2026-12-18) and at once when the page itself changes (cards drawn in under a resting label):
-  // one look per frame at most, so a busy page costs no more than the throttle in fit() allows
-  let refitFrame = 0;
+  try { setInterval(() => { if (cur && shown) follow(); }, 500); } catch (e) { /* no timers */ }
+  // (2026-12-18) and when the page itself changes under a resting label (cards drawn in, a panel
+  // sliding open): looked at again at most every 250 ms, and once more after the last change
+  const REFIT_MS = 250;
+  let refitAt = 0, refitLater = null;
+  function refit() {
+    if (!cur || !shown || refitLater) return;
+    const wait = Math.max(0, refitAt + REFIT_MS - Date.now());
+    refitLater = setTimeout(() => {
+      refitLater = null;
+      if (!cur || !shown) return;
+      refitAt = Date.now(); fitAt = 0;
+      cur.fitted = ""; follow();
+    }, wait);
+  }
   try {
-    new MutationObserver(() => {
-      if (!cur || !shown || refitFrame) return;
-      refitFrame = requestAnimationFrame(() => {
-        refitFrame = 0;
-        if (!cur || !shown) return;
-        if (Date.now() - fitAt > 80) fitAt = 0;        // the page changed: measure it again now
-        cur.fitted = ""; follow();
-      });
-    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    new MutationObserver(refit).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    document.addEventListener("transitionend", refit, true);
+    document.addEventListener("animationend", refit, true);
   } catch (e) { /* no document */ }
   // (2026-11-27, the owner: "Your turn: check and submit" read "Your turn: check and" at the
   // pane's right edge) The label always stays whole inside the page: when it would run past the
@@ -305,87 +310,80 @@
   let fitAt = 0, fitBest = null, fitAgain = null;
   const PRESSABLE = "a[href], button, input:not([type='hidden']), select, textarea, label, summary, [role='button'], [role='link'], "
     + "[role='checkbox'], [role='radio'], [role='combobox'], [role='option'], [role='switch'], [role='tab'], [contenteditable='true']";
-  function pressables(vw, vh) {
-    const out = [];
-    try {
-      const it = cur && cur.el, fade = new Map();
-      for (const n of document.querySelectorAll(PRESSABLE)) {
-        if (ours(n) || (it && n !== it && n.contains && n.contains(it))) continue;   // may sit on a tile holding the target, never on the target
-        const r = n.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue;
-        if (!drawn(n, fade)) continue;                    // a control on a page not open is not there
-        out.push(r);
-        if (out.length > 600) break;
-      }
-    } catch (e) { /* no document */ }
-    return out;
-  }
-  // (2026-12-18, the owner: the tour's "Does it sponsor your visa?" sat on the job's Pay line) nor
-  // any words on the page: every line of visible text is measured too (its own line boxes, so the
-  // blank space beside a short line stays free)
-  // is it really drawn: visible, and not see-through (its own or any parent's opacity)
-  function drawn(e, fade) {
-    const alpha = (x) => {
-      if (!x || x === document.documentElement) return 1;
-      if (fade.has(x)) return fade.get(x);
-      const v = (parseFloat(getComputedStyle(x).opacity) || 0) * alpha(x.parentElement);
-      fade.set(x, v);
+  // (2026-12-18, the owner: the tour's "Does it sponsor your visa?" sat on the job's Pay line) the
+  // label sits on no words and no control the page really draws. Only the places it might take are
+  // looked at, never the whole page (Autofill runs this on big Workday and iCIMS pages while it
+  // types): a grid of points over each place, and at each point what the browser itself would hit
+  // there (the top element; hidden, clipped or covered things are not hit) and whether a line of
+  // text is under that very point.
+  const PT_COLS = 4, PT_ROWS = 2;        // the grid of points looked at over each place
+  function prober() {
+    const it = cur && cur.el, hitAt = new Map(), boxes = new Map(), lines = new Map(), seenOk = new Map();
+    const range = document.createRange();
+    const hit = (x, y) => {                           // what the browser would hit there (our overlay never takes pointer events)
+      const k = Math.round(x) + "," + Math.round(y);
+      if (!hitAt.has(k)) { let e = null; try { e = document.elementFromPoint(x, y); } catch (err) { /* none */ } hitAt.set(k, e && !ours(e) ? e : null); }
+      return hitAt.get(k);
+    };
+    const box = (e) => { if (!boxes.has(e)) boxes.set(e, e.getBoundingClientRect()); return boxes.get(e); };
+    const textBoxes = (t) => {
+      if (!lines.has(t)) { range.selectNodeContents(t); lines.set(t, [...range.getClientRects()]); }
+      return lines.get(t);
+    };
+    // drawn: not display none, not hidden, not see-through (a page not open here is all three)
+    const shown = (e) => {
+      if (seenOk.has(e)) return seenOk.get(e);
+      let v = true;
+      try { if (e.checkVisibility) v = e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true }); } catch (err) { /* old browser */ }
+      seenOk.set(e, v);
       return v;
     };
-    try { return getComputedStyle(e).visibility === "visible" && alpha(e) >= 0.05; } catch (err) { return true; }
-  }
-  function textLines(vw, vh) {
-    const out = [];
-    try {
-      // what the page really draws: a hidden or see-through part (visibility, opacity), and the
-      // part of a scrolled pane outside its box, are left out; a part not drawn at all
-      // (display: none, a page not open) is skipped whole
-      const fade = new Map(), box = new Map(), ALL = { l: -1e9, t: -1e9, r: 1e9, b: 1e9 };
-      const alpha = (e) => {
-        if (!e || e === document.documentElement) return 1;
-        if (fade.has(e)) return fade.get(e);
-        const v = (parseFloat(getComputedStyle(e).opacity) || 0) * alpha(e.parentElement);
-        fade.set(e, v);
-        return v;
-      };
-      const clip = (e) => {
-        if (!e || e === document.documentElement) return ALL;
-        if (box.has(e)) return box.get(e);
-        const up = clip(e.parentElement), cs = getComputedStyle(e);
-        let c = up;
-        if (/(hidden|auto|scroll|clip)/.test(cs.overflowX + " " + cs.overflowY)) {
-          const r = e.getBoundingClientRect();
-          c = { l: Math.max(up.l, r.left), t: Math.max(up.t, r.top), r: Math.min(up.r, r.right), b: Math.min(up.b, r.bottom) };
-        }
-        box.set(e, c);
-        return c;
-      };
-      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-        // (a page not open here is see-through and hidden, not display: none: skipped whole too)
-        acceptNode: (x) => {
-          if (x.nodeType !== 1) return NodeFilter.FILTER_ACCEPT;
-          if (ours(x) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(x.tagName) || !x.getClientRects().length) return NodeFilter.FILTER_REJECT;
-          const cs = getComputedStyle(x);
-          return cs.opacity === "0" || cs.visibility !== "visible" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-        },
-      });
-      const range = document.createRange();
-      let n = 0;
-      for (let t = walk.nextNode(); t && n < 3000; t = walk.nextNode()) {
-        const el = t.parentElement;
-        if (!el || !/\S/.test(t.nodeValue || "")) continue;
-        n++;
-        if (getComputedStyle(el).visibility !== "visible" || alpha(el) < 0.05) continue;
-        const c = clip(el);
-        range.selectNodeContents(t);
-        for (const q of range.getClientRects()) {
-          const r = { left: Math.max(q.left, c.l), top: Math.max(q.top, c.t), right: Math.min(q.right, c.r), bottom: Math.min(q.bottom, c.b) };
-          if (r.right - r.left < 2 || r.bottom - r.top < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue;
-          out.push(r);
+    const tileOfTarget = (p) => !!(it && p !== it && p.contains && p.contains(it));   // may sit on a tile holding the target, never on the target
+    // is it really drawn at this part of the place (not scrolled out of its pane, not under a window)
+    const there = (n, q, R) => {
+      const x = (Math.max(q.left, R.l) + Math.min(q.right, R.r)) / 2, y = (Math.max(q.top, R.t) + Math.min(q.bottom, R.b)) / 2;
+      const h = hit(x, y);
+      return !!h && (h.contains(n) || (n.nodeType === 1 && n.contains(h)));
+    };
+    const meets = (q, R) => Math.min(q.right, R.r) - Math.max(q.left, R.l) >= 2 && Math.min(q.bottom, R.b) - Math.max(q.top, R.t) >= 2;
+    // the words and controls over the place: { wc, pc }; with quick, it stops at the first word
+    return (L, T, w, h, quick) => {
+      const R = { l: L, t: T, r: L + w, b: T + h };
+      let wc = 0, pc = 0;
+      const roots = new Set(), pressed = new Set();
+      for (let j = 0; j < PT_ROWS; j++) {
+        for (let i = 0; i < PT_COLS; i++) {
+          const e = hit(L + 2 + (w - 4) * i / (PT_COLS - 1), T + 2 + (h - 4) * j / (PT_ROWS - 1));
+          if (!e) continue;
+          const p = e.closest && e.closest(PRESSABLE);
+          if (p && !tileOfTarget(p) && !pressed.has(p)) { pressed.add(p); pc++; }
+          const up = e.parentElement;                 // its neighbours too: a short word between two points
+          roots.add(up && up !== document.documentElement && up !== document.body ? up : e);
         }
       }
-    } catch (e) { /* no document */ }
-    return out;
+      // then down from there, through only what meets the place
+      const all = [...roots], stack = all.filter((r) => !all.some((o) => o !== r && o.contains(r)));
+      let budget = 400;
+      while (stack.length && budget > 0) {
+        const e = stack.pop();
+        for (let c = e.firstChild; c && budget > 0; c = c.nextSibling) {
+          budget--;
+          if (c.nodeType === 3) {
+            if (!/\S/.test(c.nodeValue || "")) continue;
+            for (const q of textBoxes(c)) {
+              if (meets(q, R) && there(c, q, R)) { wc++; if (quick) return { wc, pc }; break; }
+            }
+            continue;
+          }
+          if (c.nodeType !== 1 || ours(c) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName)) continue;
+          const q = box(c);
+          if (!meets(q, R) || !shown(c)) continue;
+          if (!pressed.has(c) && c.matches && c.matches(PRESSABLE) && !tileOfTarget(c) && there(c, q, R)) { pressed.add(c); pc++; }
+          stack.push(c);
+        }
+      }
+      return { wc, pc };
+    };
   }
   function clearSpot(m, w, h, ml0, mt0, vw, vh) {
     const base = m.x + ARROW_W + GAP_X;
@@ -394,15 +392,7 @@
     const cands = [[ml0, mt0], [LEFT, 0], [LEFT, UP], [LEFT, ARROW_H - 8], [ml0, UP], [-(ARROW_W + GAP_X), UP],
       [-(ARROW_W + GAP_X), ARROW_H], [ml0, ARROW_H], [0, 0], [0, UP], [0, ARROW_H],
       [LEFT, -(2 * h + 8)], [-(ARROW_W + GAP_X), -(2 * h + 8)], [LEFT, 2 * h + 8], [-(ARROW_W + GAP_X), ARROW_H + h + 8]];
-    const press = pressables(vw, vh), words = textLines(vw, vh);
-    const over = (rects, L, T) => {
-      let c = 0;
-      for (const r of rects) {
-        const x = Math.min(L + w, r.right) - Math.max(L, r.left), y = Math.min(T + h, r.bottom) - Math.max(T, r.top);
-        if (x > 0 && y > 0) c += x * y;
-      }
-      return c;
-    };
+    const near = cands.length;
     // none of those clear: the nearest clear place further up or down (a column of text often has
     // blank space a few lines away), nearest first
     const far = [];
@@ -413,17 +403,27 @@
     }
     far.sort((x, y) => x[2] - y[2]);
     for (const [dx, dy] of far) cands.push([dx, dy]);
-    // never on words when any place avoids them; among those, the one over the fewest controls
-    let best = null, clear = null;
+    // never on words when any place avoids them; among those, the one over the fewest controls;
+    // with words everywhere, the near place over the fewest
+    const probe = prober(), inside = (L, T) => !(L < EDGE || T < EDGE || L + w > vw - EDGE || T + h > vh - EDGE);
+    let clear = null;
     for (const [ml, mt] of cands) {
       const L = base + ml, T = m.y + mt;
-      if (L < EDGE || T < EDGE || L + w > vw - EDGE || T + h > vh - EDGE) continue;     // whole inside the page
-      const wc = over(words, L, T), pc = over(press, L, T);
-      if (!wc && !pc) return { ml, mt };
-      if (!wc && (!clear || pc < clear.pc)) clear = { ml, mt, pc };
+      if (!inside(L, T)) continue;                    // whole inside the page
+      const { wc, pc } = probe(L, T, w, h, true);
+      if (wc) continue;
+      if (!pc) return { ml, mt };
+      if (!clear || pc < clear.pc) clear = { ml, mt, pc };
+    }
+    if (clear) return clear;
+    let best = null;
+    for (const [ml, mt] of cands.slice(0, near)) {
+      const L = base + ml, T = m.y + mt;
+      if (!inside(L, T)) continue;
+      const { wc, pc } = probe(L, T, w, h, false);
       if (!best || wc < best.wc || (wc === best.wc && pc < best.pc)) best = { ml, mt, wc, pc };
     }
-    return clear || best || { ml: ml0, mt: mt0 };
+    return best || { ml: ml0, mt: mt0 };
   }
   function show(m, glide) {
     if (!ensure()) return;
