@@ -282,6 +282,7 @@ function ensurePane() {
   // pane_preload.js: notices the person signing in on a job site (saved sign-ins, 2026-12-02).
   // It runs in its own isolated world and gives the site nothing.
   pane = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "pane_preload.js") } });
+  try { pane.setBackgroundColor("#ffffff"); } catch { /* older Electron: its default */ }   // no black frame before a page draws
   win.contentView.addChildView(pane);
   if (orb) orb.raise();                     // the Orb stays above the pane (orb_view.js)
   const wc = pane.webContents;
@@ -1993,6 +1994,7 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     savedPath: (question, want) => savedPromptPath(wc.getURL() || url, question, want),
     savePath: (question, p, want) => savePromptPath(wc.getURL() || url, question, p, want),
     page,
+    timing: _tourRun ? TOUR_WALK_TIMING : undefined,       // the tour's practice form: a quick walk
     // (2026-12-02, Tyson Foods) the work history and education sections from the person's profile,
     // for the boxes the plan leaves (TailorAutofill.historyPlan)
     // (2026-12-03, Amazon) and what the site kept from earlier applications that the profile
@@ -2010,7 +2012,8 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     // one line per field with its tries' times (never a value), for live checks of the walk's pace
     debug: (line) => console.log("[walk] " + line),
     alive: () => !wc.isDestroyed() && run === _walkRun,
-    ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null),
+    // (the tour's practice form flies: Maud is already at her desk, so it waits a moment at most)
+    ready: () => (orb && orb.whenWriting ? orb.whenWriting(_tourRun ? 400 : ORB_READY_MS) : null),
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
     notePlanned: (fields) => { _planned.set(pkey, finishRules.notePlanned(_planned.get(pkey), fields)); },
@@ -3009,10 +3012,23 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
     return x;
   };
   // stopped by the person: the page is theirs, nothing more is checked, pointed at or finished
-  if (report && (report.reason === "stopped" || report.reason === "superseded")) return Promise.resolve(ended(report));
+  if (report && (report.reason === "stopped" || report.reason === "superseded")) { _tourRun = false; return Promise.resolve(ended(report)); }
+  // the tour's practice form: the pointer rests on its Submit with the tour's words, never pressed
+  // (and the practice run is not logged as an application's run)
+  if (_tourRun && opts && opts.tour) { _tourRun = false; return tourEnd(String(opts.tourEnd || "").slice(0, 80)).then(() => report); }
   _fillBusy++;                       // the agent's own navigations never let the application go
   return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { _fillBusy--; }).then(ended);
 });
+async function tourEnd(label) {
+  const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
+  if (!wc || !isTourForm(wc.getURL() || "")) return;
+  const js = `(async () => { const b = document.querySelector("[data-tour-submit]"), P = window.TailorPointer;
+    if (!b || !P) return false;
+    const r = b.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) { b.scrollIntoView({ block: "center", behavior: "smooth" }); await new Promise((d) => setTimeout(d, 450)); }
+    return P.at(b, ${JSON.stringify(label)}, { stay: true }); })()`;
+  await fillKeys.capped(wc.executeJavaScript(js, true).catch(() => null), 3000);
+}
 async function finishAndEnd(o, report) {
   // the email-first step is the person's: no agent, no needs-you end (emailStepTurn said it)
   if (report && report.reason === "email-step") return report;
@@ -3379,9 +3395,22 @@ ipcMain.handle("assist:stop", async () => {
 // The last Autofill's options per application (its resume, its company, whether the agent may
 // finish): the pages the shell fills by itself after the person's Next finish the same way.
 const _assistOpts = new Map();
+// (2026-12-19, the owner) The first-run tour runs the real Autofill on the practice form the app
+// ships (ui/static/tour/apply-form.html, on the engine's own address and nowhere else): a quick
+// walk ("flying through a form"), never the finishing agent, never Submit, and it ends with the
+// pointer resting on the form's Submit for the person (opts.tourEnd, the words beside it).
+const TOUR_FORM = "/static/tour/apply-form.html";
+const TOUR_WALK_TIMING = { min: 200, move: 60, scroll: 200, needs: 300, perChar: 9 };
+let _tourRun = false;
+function isTourForm(url) {
+  try { const u = new URL(url); return originGuard.sameOrigin(url, SERVER) && u.pathname === TOUR_FORM; } catch (e) { return false; }
+}
 async function assistApply(opts) {
   // an Autofill the agent may finish never clicks the site's Submit, whatever else it says
   if (opts && opts.finish) opts = Object.assign({}, opts, { submit: false });
+  // the tour's practice form: filled, never finished by the agent, never submitted
+  _tourRun = !!(opts && opts.tour) && isTourForm((opts && opts.url) || "");
+  if (_tourRun) opts = Object.assign({}, opts, { submit: false, finish: false, recordId: null, again: false });
   if (opts && opts.recordId != null && opts.recordId !== "") {
     _assistOpts.set(String(opts.recordId), { resumePath: opts.resumePath || "", company: opts.company || "", finish: !!opts.finish });
     _readyReached.delete(String(opts.recordId));      // the person's own Autofill: the run starts again
@@ -3418,9 +3447,9 @@ async function assistApply(opts) {
   // ``loaded``: the caller opened the job first (pane:open-wait) to read where it is before filling
   if (!here && !(opts && opts.loaded && pane && (pane.webContents.getURL() || "").split("#")[0] === startUrl.split("#")[0])) {
     openInPane(startUrl);
-    await new Promise((r) => setTimeout(r, 400));   // navigation kickoff
+    await new Promise((r) => setTimeout(r, _tourRun ? 150 : 400));   // navigation kickoff
     await waitPaneLoad();
-    await new Promise((r) => setTimeout(r, 1200));  // let the ATS form hydrate
+    await new Promise((r) => setTimeout(r, _tourRun ? 150 : 1200));  // let the ATS form hydrate (the tour's form is plain HTML)
   }
   if (!pane) return { ok: false, reason: "no-page" };
   const wc = pane.webContents;
@@ -3441,7 +3470,7 @@ async function assistApply(opts) {
   // (2026-11-26) an upload box that only takes a dropped file: dropped in sight (drop_upload.js)
   if (!attached && resumePath && filledOk) attached = await dropResume(wc, resumePath);
   if (!filledOk && !attached) return report || { ok: false, reason: "inject-failed" };
-  await new Promise((r) => setTimeout(r, 500));
+  await new Promise((r) => setTimeout(r, _tourRun ? 150 : 500));
 
   const base = Object.assign({}, report && report.ok !== false ? report : { filled: 0 },
                              { ok: true, resume_attached: attached });
@@ -3605,7 +3634,11 @@ function takePaneBack() {
 // The app window opening a URL: a call room becomes the pane's one media origin, anything else
 // clears it (originGuard.paneMediaGrant).
 ipcMain.on("pane:open", (e, url) => { if (fromApp(e)) paneMedia.openedByApp(url); openInPane(url); });
-ipcMain.on("pane:close", () => { disarmSuccessWatch("closed"); disarmPageWatch(); closePane(); });
+ipcMain.on("pane:close", () => {
+  disarmSuccessWatch("closed"); disarmPageWatch(); closePane();
+  // the tour's practice form never waits in the Browser for its next opening
+  if (pane && isTourForm(pane.webContents.getURL() || "")) destroyPane();
+});
 ipcMain.on("pane:back", () => pane && pane.webContents.navigationHistory.goBack());
 ipcMain.on("pane:forward", () => pane && pane.webContents.navigationHistory.goForward());
 ipcMain.on("pane:reload", () => pane && pane.webContents.reload());

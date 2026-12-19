@@ -1,0 +1,194 @@
+"""The first-run tour's Tailor & apply demo (the owner, 2026-12-19).
+
+"the tour can do them for real when you get to tailor and apply, don't add the whole wait when
+maud makes the resume, just cut it out and go straight to the resume created page ... then click
+apply and continue with the auto fill just flying through a form you drew"
+
+1. The Jobs step presses Tailor & apply for real; the click is the tour's (no tailoring, no model,
+   no credit, no record); Maud writes for a moment; the cut is the real resume page.
+2. The resume page shows the person's own resume: the newest one made, else the saved profile in
+   the Classic template (no model), else the Classic template's own picture.
+3. Its Apply opens the real Apply mode on a practice form the app ships, never the internet; the
+   real Autofill fills it from saved answers only (no model call) and never presses its Submit.
+4. Everything goes back when the step ends.
+"""
+from __future__ import annotations
+
+import importlib
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+JS = (ROOT / "ui/static/app.js").read_text(encoding="utf-8")
+WS = (ROOT / "ui/static/resume_workspace.js").read_text(encoding="utf-8")
+MAIN = (ROOT / "shell-electron/main.js").read_text(encoding="utf-8")
+FORM = (ROOT / "ui/static/tour/apply-form.html").read_text(encoding="utf-8")
+
+
+def _fn(src, name):
+    m = re.search(r"(?:async )?function " + name + r"\(([^)]*)\) \{(.*?)\n  \}\n", src, re.S)
+    assert m, name
+    return m.group(2)
+
+
+# --------------------------------------------------------------------------- the page side
+def test_the_tours_press_of_tailor_and_apply_starts_nothing():
+    body = _fn(JS, "tailorJob")
+    first = body.strip().splitlines()[2].strip()       # after the two comment lines
+    assert first.startswith("if (ORB.tourTailorArm)") and "return;" in first
+    # the arm is set only for the tour's own click, and always cleared
+    demo = _fn(JS, "tourTailorApply")
+    assert "ORB.tourTailorArm = () => { took = true; };" in demo
+    assert "try { btn.click(); } finally { ORB.tourTailorArm = null; }" in demo
+    assert "if (!took) return;" in demo
+
+
+def test_the_jobs_step_goes_on_to_tailor_and_apply():
+    jobs = _fn(JS, "tourJobs")
+    assert jobs.rstrip().endswith('if (tailor && tailor.matches("[data-fd-tailor]")) await tourTailorApply(d, tailor);')
+    demo = _fn(JS, "tourTailorApply")
+    # pressed (the pointer's press), Maud writes about 3 s with the button's own busy look, then the cut
+    assert demo.index("await d.press(btn);") < demo.index("btn.click()")
+    assert "orbWriting(+1);" in demo and "d.undo(unwrite);" in demo and "Math.max(0, 2600 - (Date.now() - t0))" in demo
+    assert '"orb.tour.ptr.writes", "Maud writes your resume", false, false' in demo
+    assert "SJWorkspace.tourShow" in demo and "d.later(() => tourResumeBack(from0));" in demo
+    assert demo.index("d.later(() => tourResumeBack(from0));") < demo.index("SJWorkspace.tourShow")
+    assert '"orb.tour.ptr.ready", "Your resume is ready", true, false' in demo
+    assert '"orb.ptr.apply", "Apply"' in demo and "await d.press(apply);" in demo
+    assert "ORB.tourApplyArm = () => { applied = true; };" in demo and "await tourAutofill(d);" in demo
+
+
+def test_the_tours_autofill_is_the_real_one_on_the_practice_form():
+    body = _fn(JS, "tourAutofill")
+    assert "paidLocked()" in body                       # Autofill is a plan's: the tour stops at Apply without one
+    assert 'P.enterApply({ origin: "resume", sid: null });' in body
+    call = body[body.index("S.assistApply({"):body.index("});", body.index("S.assistApply({"))]
+    for part in ("url: location.origin + TOUR_FORM_URL", "recordId: null", "submit: false", "finish: false", "tour: true",
+                 'tourEnd: OT("orb.tour.ptr.submit", "You press Submit")'):
+        assert part in call, part
+    assert 'const TOUR_FORM_URL = "/static/tour/apply-form.html";' in JS
+    # put back, the fill first: Stop, then Apply mode and the Browser closed
+    assert "S.fillStop && S.fillStop()" in body and "d.undo(tourApplyClose);" in body
+    assert body.index("d.undo(tourApplyClose);") < body.index("S.fillStop && S.fillStop()")
+    close = _fn(JS, "tourApplyClose")
+    assert 'getElementById("bbLeave")?.click()' in close and "closeBrowser" in close
+
+
+def test_the_practice_fill_says_nothing_over_the_tours_words():
+    for hook in ("onNeeds", "onLearned", "onAutoApplyProgress", "onSiteSaid", "onAskSent", "onApplied"):
+        i = JS.index(f"window.tailorShell.{hook}(")
+        assert "tourFillQuiet()" in JS[i:i + 400], hook
+
+
+def test_the_tours_resume_page_is_put_back_and_followed():
+    assert 'if (ORB.tourView && ORB.tourView === name) return;' in _fn(JS, "orbTourFollow")
+    back = _fn(JS, "tourResumeBack")
+    assert "ws.tourEnd()" in back and "WS_FROM = from0;" in back and 'navTo(from0 || "jobs")' in back
+    # the workspace: the tour's page, its Apply the tour's, no questions panel, and what it held put back
+    assert "if (W.tour) { if (B().tourApply) B().tourApply(); return; }" in _fn(WS, "onApply")
+    assert "!W.tour" in _fn(WS, "askData")
+    assert "tourShow, tourEnd," in WS and "tourOn: () => !!W.tour" in WS
+    end = _fn(WS, "tourEnd")
+    assert "Object.assign(W, s.W);" in end and "W.tour = false;" in end
+    assert "tourApply: () => {" in JS
+
+
+def test_the_tours_resume_picture_is_real_data_first():
+    body = _fn(JS, "tourResumeSrc")
+    assert 'api("/api/tour/resume")' in body and "TOUR_RESUME_FALLBACK" in body
+    assert 'const TOUR_RESUME_FALLBACK = "/api/templates/shetty/thumb.png?w=1600";' in JS
+
+
+# --------------------------------------------------------------------------- the shell side
+def test_the_shell_never_finishes_or_submits_the_practice_form():
+    assert 'const TOUR_FORM = "/static/tour/apply-form.html";' in MAIN
+    i = MAIN.index("async function assistApply(opts)")
+    head = MAIN[i:i + 900]
+    assert "_tourRun = !!(opts && opts.tour) && isTourForm((opts && opts.url) || \"\");" in head
+    assert "submit: false, finish: false, recordId: null" in head
+    fin = MAIN[MAIN.index('ipcMain.handle("assist:finish"'):]
+    fin = fin[:fin.index("\n});")]
+    tour = fin.index("if (_tourRun && opts && opts.tour)")
+    assert tour < fin.index("finishAndEnd(")             # never the finishing agent
+    assert "return tourEnd(" in fin[tour:tour + 300]
+    end = MAIN[MAIN.index("async function tourEnd(label)"):]
+    end = end[:end.index("\n}\n")]
+    assert "TailorPointer" in end and ".click()" not in end and "submit()" not in end
+    # the practice form is only ever the engine's own page
+    assert "originGuard.sameOrigin(url, SERVER) && u.pathname === TOUR_FORM" in MAIN
+
+
+# --------------------------------------------------------------------------- the practice form
+def test_the_practice_form_sends_nothing_and_loads_nothing():
+    assert "action=" not in FORM
+    assert not re.search(r"(src|href)=\"https?://", FORM)            # nothing from the internet
+    assert "e.preventDefault(); e.stopImmediatePropagation();" in FORM
+    assert "data-tour-submit" in FORM
+    for name in ("first_name", "last_name", "email", "phone", "location", "linkedin", "resume",
+                 "work_authorized", "sponsorship"):
+        assert f'name="{name}"' in FORM, name
+    text = re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", FORM, flags=re.S))
+    assert "—" not in text and "–" not in text
+
+
+# --------------------------------------------------------------------------- the engine
+@pytest.fixture()
+def eng(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESUME_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
+    monkeypatch.setenv("RESUME_AGENT_DEV", "1")
+    monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
+    import ui.app as A
+    importlib.reload(A)
+    return A, A.app.test_client()
+
+
+def test_is_tour_form_is_the_engines_own_page_only(eng):
+    A, _ = eng
+    assert A._is_tour_form("http://127.0.0.1:57010/static/tour/apply-form.html")
+    assert A._is_tour_form("http://localhost:5000/static/tour/apply-form.html?x=1")
+    assert not A._is_tour_form("https://127.0.0.1/static/tour/apply-form.html")
+    assert not A._is_tour_form("http://example.com/static/tour/apply-form.html")
+    assert not A._is_tour_form("http://127.0.0.1:57010/static/tour/other.html")
+    assert not A._is_tour_form("")
+
+
+def test_tour_resume_without_a_profile_is_the_classic_template(eng):
+    _, c = eng
+    d = c.get("/api/tour/resume").get_json()
+    assert d == {"kind": "template", "src": "/api/templates/shetty/thumb.png?w=1600"}
+
+
+def test_tour_resume_prefers_the_newest_resume_made(eng):
+    A, c = eng
+    from ui.records import CVRecords
+    recs = CVRecords(A.DB_PATH)
+    rid = recs.add("Engineer", "Acme", 70, "", data={})
+    recs.close()
+    A.WORKDIR.mkdir(parents=True, exist_ok=True)
+    (A.WORKDIR / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 test resume")
+    d = c.get("/api/tour/resume").get_json()
+    assert d == {"kind": "record", "src": f"/api/cv.png?job=cv-{rid}"}
+
+
+def test_the_practice_forms_plan_asks_no_model(eng, monkeypatch):
+    A, c = eng
+    A._memory().save("default", {"identity": {"name": "Priya Raman", "email": "priya@example.com",
+                                              "phone": "555-100-2000"}, "experience": [{"org": "X"}]}, {}, [])
+    import autoapply
+
+    def boom(*a, **k):
+        raise AssertionError("the practice form never asks the model")
+    monkeypatch.setattr(autoapply, "build_fill_plan", boom)
+    monkeypatch.setattr(A, "_make_llm", boom, raising=False)
+    fields = [{"ref": "f1", "label": "First name", "type": "text", "required": True},
+              {"ref": "f2", "label": "Email", "type": "email", "required": True},
+              {"ref": "f3", "label": "Why do you want to work here?", "type": "textarea", "required": True}]
+    d = c.post("/api/autoapply/plan", json={"url": "http://127.0.0.1:57010/static/tour/apply-form.html",
+                                            "record_id": None, "fields": fields}).get_json()
+    assert d["ok"] is True and d["cost"] == 0
+    by = {o["ref"]: o for o in d["ops"]}
+    assert by["f1"]["text"] == "Priya" and by["f2"]["text"] == "priya@example.com"
+    assert "f3" not in by and any(x["ref"] == "f3" for x in d["left"])   # left for the person

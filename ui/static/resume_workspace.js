@@ -58,6 +58,7 @@
     vBusy: false,
     cmp: null,            // a version laid over the page: {id, name, lines}
     zoom: null,           // the page's size in percent of a real sheet (816px); null: not sized yet
+    tour: false,          // the first-run tour shows this page (tourShow): nothing on it is saved or sent
   };
   const seq = G ? G.sequencer() : { next: () => 0, isLatest: () => true };
 
@@ -234,6 +235,7 @@
   function pngUrl() {
     const lay = W.layout;
     if (!lay || !lay.png) return "";
+    if (W.tour) return lay.png;              // the tour's picture, loaded ahead at the size it asked for
     // sharp at the size it is drawn: ask for more dots on a large or dense screen
     const img = $("#rwImg");
     const cssW = (img && img.parentElement && img.parentElement.clientWidth) || 900;
@@ -523,7 +525,7 @@
   const AC = () => window.AsksCore || null;
   function askData() {
     const C = AC();
-    return C && W.mode !== "build" ? C.panel(B().asks ? B().asks() : null) : null;
+    return C && W.mode !== "build" && !W.tour ? C.panel(B().asks ? B().asks() : null) : null;
   }
   // the panel fits beside a full page; without the room the card goes above the page
   function askRoom() {
@@ -1404,6 +1406,8 @@
   /* ------------------------------------------------------------------ Apply */
   async function onApply() {
     const btn = $("#rwApply");
+    // the tour's page: its Apply opens the tour's practice form (app.js), never an application
+    if (W.tour) { if (B().tourApply) B().tourApply(); return; }
     if (B().applyBusy && B().applyBusy()) return;
     if (W.ed) closeEditor(true);
     let gate = G.applyGate(overList(), W.problems);
@@ -1945,8 +1949,52 @@
     spin: `<svg class="rw-ic rw-spin" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
   };
 
+  /* (2026-12-19, the owner: "go straight to the resume created page ... then click apply") The
+     first-run tour's cut to this page after Tailor & apply: the real resume page with its Apply,
+     showing a picture of the person's own resume (app.js tourResumeSrc: the newest one made, else the
+     saved profile in the Classic template, else that template's own sample). Nothing is built,
+     saved or sent; tourEnd puts back what the page held before. */
+  let TOUR_SAVED = null;
+  function tourShow(o) {
+    const img = $("#rwImg");
+    if (!view() || !img || !o || !o.src || W.ed) return false;
+    if (!TOUR_SAVED) {
+      TOUR_SAVED = {
+        W: { st: W.st, layout: W.layout, zoom: W.zoom, panel: W.panel, sel: W.sel, mode: W.mode, cmp: W.cmp,
+             problems: W.problems, drafts: W.drafts, kw: W.kw, term: W.term },
+        img: { src: img.getAttribute("src"), dsrc: img.dataset.src, hidden: img.hidden },
+      };
+    }
+    W.tour = true;
+    W.st = { role: String(o.role || ""), company: String(o.company || ""), apply: true, phase: "review" };
+    W.layout = { page: { w_pt: 612, h_pt: 792 }, png: o.src, bullets: [], fields: [], sections: [], fill: {} };
+    W.zoom = null; W.panel = null; W.sel = null; W.mode = "edit"; W.cmp = null;
+    W.problems = []; W.drafts = {}; W.kw = null; W.term = null;
+    W.pngGen++;
+    img.src = o.src; img.dataset.src = o.src; img.hidden = false;
+    B().showView && B().showView("resume");
+    paint();
+    return true;
+  }
+  function tourEnd() {
+    if (!TOUR_SAVED) return;
+    const s = TOUR_SAVED;
+    TOUR_SAVED = null;
+    W.tour = false;
+    Object.assign(W, s.W);
+    W.pngGen++;
+    const img = $("#rwImg");
+    if (img) {
+      if (s.img.src) img.setAttribute("src", s.img.src); else img.removeAttribute("src");
+      if (s.img.dsrc) img.dataset.src = s.img.dsrc; else delete img.dataset.src;
+      img.hidden = s.img.hidden;
+    }
+    try { paint(); } catch { /* the next open paints it */ }
+  }
+
   window.SJWorkspace = {
-    detect, takesOver, onState, open, viewShown, build, buildTick, chatPanel, asksPaint,
+    detect, takesOver, onState, open, viewShown, build, buildTick, chatPanel, asksPaint, tourShow, tourEnd,
+    tourOn: () => !!W.tour,
     get available() { return W.available === true; },
     // for tests and the e2e: what the workspace holds now
     /** Re-read the page map and repaint (after a change made outside the workspace). */

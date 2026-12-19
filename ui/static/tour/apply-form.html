@@ -1,0 +1,116 @@
+<!doctype html>
+<!-- The first-run tour's practice application form (2026-12-19, the owner: "click apply and
+     continue with the auto fill just flying through a form you drew"). The app ships it and
+     serves it itself; the tour opens it in the in-app browser and runs the real Autofill on it.
+     It belongs to no employer and sends nothing: the form has no action, and its submit is
+     stopped here as well as by the tour, which never presses it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Job application</title>
+<style>
+  :root { --ink: #111; --muted: #5f6368; --line: #d6d6d6; --soft: #f6f6f6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #fff; color: var(--ink);
+               font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  header { border-bottom: 1px solid var(--line); }
+  .bar { max-width: 760px; margin: 0 auto; padding: 18px 24px; display: flex; align-items: center; gap: 12px; }
+  .mark { width: 30px; height: 30px; border-radius: 7px; background: var(--ink); flex: none; }
+  .bar b { font-size: 16px; letter-spacing: .01em; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 24px 64px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 30px; }
+  legend { font-size: 17px; font-weight: 650; padding: 0; margin: 0 0 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .f { margin: 0 0 16px; }
+  label, .q { display: block; font-weight: 600; font-size: 14px; margin: 0 0 6px; }
+  .req { color: var(--muted); font-weight: 400; }
+  input[type=text], input[type=email], input[type=tel], input[type=url], select, textarea {
+    width: 100%; font: inherit; color: var(--ink); background: #fff; border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px; outline: none; }
+  textarea { min-height: 96px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .file { border: 1px dashed var(--line); border-radius: 8px; padding: 14px; background: var(--soft); }
+  .file input { font: inherit; }
+  .opts { display: flex; gap: 22px; }
+  .opts label { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; margin: 0; }
+  .opts input { width: 16px; height: 16px; accent-color: var(--ink); }
+  .end { border-top: 1px solid var(--line); padding-top: 24px; }
+  button[type=submit] { font: 600 15px/1 inherit; font-family: inherit; color: #fff; background: var(--ink); border: 0;
+                        border-radius: 8px; padding: 14px 26px; cursor: pointer; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; gap: 0; } }
+</style>
+</head>
+<body>
+<header><div class="bar"><span class="mark" aria-hidden="true"></span><b>Careers</b></div></header>
+<main>
+  <h1>Apply for this job</h1>
+  <p class="sub">A practice form for the tour. Nothing here is sent.</p>
+  <form id="applyForm" autocomplete="on" novalidate>
+    <fieldset>
+      <legend>Your details</legend>
+      <div class="row">
+        <div class="f"><label for="first_name">First name <span class="req">*</span></label>
+          <input type="text" id="first_name" name="first_name" autocomplete="given-name" required></div>
+        <div class="f"><label for="last_name">Last name <span class="req">*</span></label>
+          <input type="text" id="last_name" name="last_name" autocomplete="family-name" required></div>
+      </div>
+      <div class="row">
+        <div class="f"><label for="email">Email <span class="req">*</span></label>
+          <input type="email" id="email" name="email" autocomplete="email" required></div>
+        <div class="f"><label for="phone">Phone <span class="req">*</span></label>
+          <input type="tel" id="phone" name="phone" autocomplete="tel" required></div>
+      </div>
+      <div class="f"><label for="location">Location (city) <span class="req">*</span></label>
+        <input type="text" id="location" name="location" autocomplete="address-level2" required></div>
+      <div class="f"><label for="linkedin">LinkedIn profile</label>
+        <input type="url" id="linkedin" name="linkedin" placeholder="https://www.linkedin.com/in/"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Resume</legend>
+      <div class="f"><label for="resume">Resume <span class="req">*</span></label>
+        <div class="file"><input type="file" id="resume" name="resume" accept=".pdf,.doc,.docx" required></div></div>
+    </fieldset>
+    <fieldset>
+      <legend>Work authorization</legend>
+      <div class="f" role="radiogroup" aria-labelledby="q_auth">
+        <span class="q" id="q_auth">Are you legally authorized to work in the United States? <span class="req">*</span></span>
+        <div class="opts">
+          <label><input type="radio" name="work_authorized" value="Yes" required> Yes</label>
+          <label><input type="radio" name="work_authorized" value="No"> No</label>
+        </div>
+      </div>
+      <div class="f" role="radiogroup" aria-labelledby="q_spon">
+        <span class="q" id="q_spon">Will you now or in the future require sponsorship for employment visa status (for example, H-1B)? <span class="req">*</span></span>
+        <div class="opts">
+          <label><input type="radio" name="sponsorship" value="Yes" required> Yes</label>
+          <label><input type="radio" name="sponsorship" value="No"> No</label>
+        </div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>A few questions</legend>
+      <div class="f"><label for="adult">Are you at least 18 years of age? <span class="req">*</span></label>
+        <select id="adult" name="adult" required>
+          <option value="">Select...</option><option>Yes</option><option>No</option>
+        </select></div>
+      <div class="f"><label for="heard">How did you hear about this job? <span class="req">*</span></label>
+        <select id="heard" name="heard" required>
+          <option value="">Select...</option><option>LinkedIn</option><option>Company website</option>
+          <option>Job board</option><option>Referral</option><option>Other</option>
+        </select></div>
+      <div class="f"><label for="why">Why do you want to work here? <span class="req">*</span></label>
+        <textarea id="why" name="why" required></textarea></div>
+    </fieldset>
+    <div class="end"><button type="submit" data-tour-submit>Submit application</button></div>
+  </form>
+</main>
+<script>
+  // never sent anywhere: the form has no action and its submit is stopped
+  document.getElementById("applyForm").addEventListener("submit", function (e) { e.preventDefault(); e.stopImmediatePropagation(); window.__tourSubmits = (window.__tourSubmits || 0) + 1; }, true);
+</script>
+</body>
+</html>

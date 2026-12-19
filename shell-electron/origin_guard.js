@@ -124,8 +124,12 @@ function mediaAllowed({ permission, fromAppWindow, url, server, fromPane, paneTo
 // loads in the pane, where it would carry the session cookie.
 const APP_DOCUMENT = /^\/api\/(?:cv\.(?:pdf|docx|png)|record\/\d+\/(?:cover_letter\.(?:pdf|docx)|thumb\.png)|templates\/[\w.-]+\/(?:preview\.pdf|thumb\.png)|preps\/[\w-]+\/cheatsheet\.docx|screens\/[\w-]+\/report\.docx)$/;
 
+// (2026-12-19) The first-run tour's practice application form, a static page the app ships: the
+// tour opens it in the pane and runs the real Autofill on it. Exactly this one page.
+const TOUR_FORM = /^\/static\/tour\/apply-form\.html$/;
+
 // May openInPane load this address? Any http(s) page off the engine's origin; on it, only a
-// document the app made.
+// document the app made (or the tour's practice form).
 function paneMayOpen(url, server) {
   const o = originOf(url);
   if (!o) return false;
@@ -134,7 +138,7 @@ function paneMayOpen(url, server) {
     const u = new URL(url), s = new URL(server);
     // The engine answers on every loopback name for its port.
     if (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && (u.port || "80") === (s.port || "80")) engine = true;
-    return !engine || APP_DOCUMENT.test(u.pathname);
+    return !engine || APP_DOCUMENT.test(u.pathname) || TOUR_FORM.test(u.pathname);
   } catch (e) { return false; }
 }
 

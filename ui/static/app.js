@@ -2270,7 +2270,7 @@
   // The page moved to another item that needs the person (Enter, a choice, the chip): the bar says it.
   if (window.tailorShell && window.tailorShell.onNeeds) {
     window.tailorShell.onNeeds((d) => {
-      if (!d || !GUIDE_MSG) return;
+      if (!d || !GUIDE_MSG || tourFillQuiet()) return;
       // the finish after Autofill is still working: its own end says what is left (never "All
       // filled" while it runs)
       if (AGENT_LIVE) return;
@@ -2404,7 +2404,7 @@
   // the bar says now (a fill running holds it a moment; a needs line keeps it above its words)
   if (window.tailorShell && window.tailorShell.onLearned) {
     window.tailorShell.onLearned(async (d) => {
-      if (!d || !(Number(d.learned) > 0)) return;
+      if (!d || !(Number(d.learned) > 0) || tourFillQuiet()) return;
       const line = await afMoment({ event: "learned", learned: Number(d.learned) });
       if (!line) return;
       if (FILL_TRAIL && FILL_TRAIL.busy()) { FILL_TRAIL.hold({ line, whole: true }); return; }
@@ -2745,6 +2745,8 @@
   if (window.tailorShell && window.tailorShell.onAutoApplyProgress) {
     window.tailorShell.onAutoApplyProgress((info) => {
       if (!info || !info.message) return;
+      // the tour's practice fill tells nothing on the bar or in Maud's bubble (the tour's words stay)
+      if (tourFillQuiet()) return;
       // Auto mode works out of sight: no bar, no Browser tab, no chat line. The lists refresh.
       if (info.quiet) { aaAutoQuiet(info); return; }
       // (2026-12-03, Mass General Brigham: the Orb still typing on "Application Submitted") the page
@@ -2842,7 +2844,7 @@
   // site opened its own window over the form, did not take the Submit, or the job closed.
   if (window.tailorShell && window.tailorShell.onSiteSaid) {
     window.tailorShell.onSiteSaid((d) => {
-      if (!d || !d.kind) return;
+      if (!d || !d.kind || tourFillQuiet()) return;
       const mine = d.recordId != null && FILL_CTX.id != null && String(FILL_CTX.id) === String(d.recordId);
       const co = (mine && FILL_CTX.company) || (LAST_CTX && String(LAST_CTX.id) === String(d.recordId) && LAST_CTX.company) || "";
       if (d.kind === "left") {
@@ -2918,7 +2920,7 @@
   // Tracker's timeline); Not yet leaves the Tracker's own ask for later.
   if (window.tailorShell && window.tailorShell.onAskSent) {
     window.tailorShell.onAskSent(async (a) => {
-      if (!a || a.recordId == null) return;
+      if (!a || a.recordId == null || tourFillQuiet()) return;
       let st = null;
       try { st = await api(`/api/autofill/sent-state?record_id=${encodeURIComponent(a.recordId)}`); } catch { st = null; }
       if (!st || st.applied) return;                       // the inbox or the Tracker knows already
@@ -2975,6 +2977,7 @@
   // The engine saw the site's "application received" page after the person submitted.
   if (window.tailorShell && window.tailorShell.onApplied) {
     window.tailorShell.onApplied((info) => {
+      if (tourFillQuiet()) return;       // the tour's practice form is never sent (it has no Submit that sends)
       if (info && info.matched) sentMark(info.record_id);   // (2026-12-17) Continue my application goes
       // (2026-11-26) the site took it: the status line says so briefly, the outlines go
       try { window.tailorShell.guideStep && window.tailorShell.guideStep("done"); } catch { /* fine */ }
@@ -4553,6 +4556,9 @@
   // first job's header over the second's, and the first's "build it for me" built the other.
   let START_GEN = 0;
   async function tailorJob(sid) {
+    // the first-run tour's own press of Tailor & apply: the tour shows what happens, nothing is
+    // tailored, no model is asked and no credit is spent (tourTailorApply)
+    if (ORB.tourTailorArm) { const arm = ORB.tourTailorArm; ORB.tourTailorArm = null; arm(String(sid)); return; }
     // the job being written in the background: its button follows the build (Answer, Open)
     if (BG_BUILD && BG_BUILD.job === String(sid)) { bgJobAct(); return; }
     const gen = ++START_GEN;
@@ -7132,6 +7138,8 @@
     applyBusy: () => APPLY.busy,
     applyAsked: () => APPLY.ask,
     apply: () => builderApply(""),
+    // the first-run tour's resume page: its Apply is the tour's (tourTailorApply), never an application
+    tourApply: () => { const arm = ORB.tourApplyArm; ORB.tourApplyArm = null; if (arm) arm(); },
     // (2026-12-07, the owner) there is no full-page chat to go to: the Orb's small chat opens
     // beside the page, with the words to start from in its box
     openChat: (draft) => { if (orbChatOn()) miniFromEditor(draft); else window.SJWorkspace.chatPanel(draft); },
@@ -21048,6 +21056,7 @@
   function orbTourFollow(name) {
     const t = ORB.tour;
     if (!t) return;
+    if (ORB.tourView && ORB.tourView === name) return;   // the page the step's own demo opened (the resume page)
     const i = ORB_TOUR.findIndex((x) => x.nav === name);
     if (i < 0) {
       t.paused = true; orbDemoStop(); orbPointClear();
@@ -21077,6 +21086,7 @@
     orbDemoStop();                          // the last step's demo is undone first
     t.paused = false;
     trkTourSamplesPrep();                            // the samples' logos, checked ahead of the Tracker step
+    tourResumeSrc();                                 // the Jobs step's resume page picture, ahead of it
     // before the page paints: never an empty board on the tour's Tracker. (2026-12-18, the owner saw
     // the empty board's box during the tour) Leaving the Tracker, its last picture stays while the
     // pointer goes to the next tab, and the hold ends only once that page shows
@@ -21598,6 +21608,159 @@
       await d.wait(d.still ? 150 : 650);
     }
     if (tailor) await d.go(tailor, "orb.ptr.tailor", "Tailor & apply");
+    if (tailor && tailor.matches("[data-fd-tailor]")) await tourTailorApply(d, tailor);
+  }
+  /* (2026-12-19, the owner: "the tour can do them for real when you get to tailor and apply, don't add
+     the whole wait when Maud makes the resume, just cut it out and go straight to the resume created
+     page ... then click apply and continue with the auto fill just flying through a form you drew")
+     Tailor & apply is pressed for real (its click, which the tour takes: nothing is tailored, no
+     model is asked, no credit is spent, no record is made); Maud writes for a moment; the real resume
+     page opens with the person's own resume (tourResumeSrc); its Apply is pressed (taken the same
+     way) and opens the app's real Apply mode on a practice form the app ships
+     (/static/tour/apply-form.html, never the internet), which the real Autofill fills quickly from the
+     saved profile. It ends with the pointer on the form's Submit, which is never pressed. Every part
+     goes back when the step ends: Apply mode and the Browser close, the resume page and the job list
+     are what they were. */
+  const TOUR_FORM_URL = "/static/tour/apply-form.html";
+  const TOUR_RESUME_FALLBACK = "/api/templates/shetty/thumb.png?w=1600";   // the Classic template's own sample
+  function tourFillQuiet() { return !!ORB.tourFill || Date.now() < (ORB.tourFillUntil || 0); }
+  // the resume page's picture, real data first (GET /api/tour/resume: the newest resume made, else the
+  // saved profile in the Classic template, else that template's sample), loaded once per tour
+  function tourResumeSrc() {
+    const t = ORB.tour || null;
+    if (ORB.tourResume && ORB.tourResume.t === t) return ORB.tourResume.p;
+    const load = (src) => new Promise((res) => {
+      const im = new Image();
+      im.onload = () => res(true); im.onerror = () => res(false);
+      im.src = src;
+    });
+    const p = (async () => {
+      let r = null;
+      try { r = await api("/api/tour/resume"); } catch { r = null; }
+      let src = (r && typeof r.src === "string" && r.src.startsWith("/api/")) ? r.src : TOUR_RESUME_FALLBACK;
+      if (/^\/api\/(cv|tour\/resume)\.png/.test(src) && !/[?&]dpi=/.test(src)) src += (src.includes("?") ? "&" : "?") + "dpi=216";
+      if (await load(src)) return src;
+      return src !== TOUR_RESUME_FALLBACK && await load(TOUR_RESUME_FALLBACK) ? TOUR_RESUME_FALLBACK : null;
+    })();
+    ORB.tourResume = { t, p };
+    p.then((src) => { if (!src && ORB.tourResume && ORB.tourResume.p === p) ORB.tourResume = null; });
+    return p;
+  }
+  // the resume page goes back to what it held once another page shows (the next step's tab), at most
+  // 6 s; still on it then (the tour gone), the page it was opened from
+  function tourResumeBack(from0) {
+    clearInterval(ORB.tourViewTimer);
+    const ws = window.SJWorkspace;
+    const done = () => {
+      clearInterval(ORB.tourViewTimer);
+      ORB.tourView = "";
+      if (ws && ws.tourEnd) ws.tourEnd();
+      WS_FROM = from0;
+    };
+    if (!(ws && ws.tourOn && ws.tourOn())) { ORB.tourView = ""; return; }
+    if (curViewName() !== "resume") { done(); return; }
+    const until = Date.now() + 6000;
+    ORB.tourViewTimer = setInterval(() => {
+      if (curViewName() !== "resume") { done(); return; }
+      if (Date.now() > until) { done(); navTo(from0 || "jobs"); }
+    }, 50);
+  }
+  // Apply mode and the Browser closed, as the person's own Back would
+  function tourApplyClose() {
+    const P = window.Panel;
+    if (P && P.applyOn && P.applyOn()) document.getElementById("bbLeave")?.click();
+    else if (P && P.isOpen && P.isOpen("browser")) P.close();
+    try { window.tailorShell?.closeBrowser?.(); } catch { /* the pane closes with the app */ }
+    orbDeskEnd();                    // the practice application is over: Maud puts the computer away
+  }
+  async function tourTailorApply(d, btn) {
+    const sid = btn.dataset.fdTailor;
+    const job = (LAST_JOBS || []).find((x) => x.source_id === sid) || null;
+    const pic = tourResumeSrc();
+    await d.wait(400);
+    await d.press(btn);
+    // the press is a click: the tour takes it (tailorJob), nothing starts
+    let took = false;
+    ORB.tourTailorArm = () => { took = true; };
+    d.undo(() => { ORB.tourTailorArm = null; });
+    try { btn.click(); } finally { ORB.tourTailorArm = null; }
+    if (!took) return;
+    // Maud writes: her writing scene, and the button's own "Tailoring..." look, for a moment
+    const before = btn.innerHTML;
+    const unbusy = () => { if (btn.classList.contains("is-writing")) { btn.innerHTML = before; btn.classList.remove("is-writing"); btn.setAttribute("aria-busy", "false"); } };
+    btn.innerHTML = '<span class="act-spin" aria-hidden="true"></span>' + esc(OT("orb.bg.btnBusy", "Tailoring..."));
+    btn.classList.add("is-writing"); btn.setAttribute("aria-busy", "true");
+    d.undo(unbusy);
+    let writing = true;
+    const unwrite = () => { if (writing) { writing = false; orbWriting(-1); } };
+    orbWriting(+1);
+    d.undo(unwrite);
+    const t0 = Date.now();
+    await d.go(btn, "orb.tour.ptr.writes", "Maud writes your resume", false, false);   // words only: no ring
+    const src = await Promise.race([pic, new Promise((r) => setTimeout(() => r(null), 3200))]);
+    await d.wait(Math.max(0, 2600 - (Date.now() - t0)));
+    unwrite();
+    if (!src) { unbusy(); return; }
+    // the cut: the resume page, written (Maud's little celebration, as when a real one is ready)
+    const from0 = WS_FROM;
+    d.later(() => tourResumeBack(from0));
+    d.unring();
+    d.quiet();                               // the writing words go with the page they were about
+    ORB.tourView = "resume";
+    const shown = !!(window.SJWorkspace && SJWorkspace.tourShow
+      && SJWorkspace.tourShow({ src, role: job ? job.title : "", company: job ? coName(job) : "" }));
+    unbusy();
+    if (!shown) { ORB.tourView = ""; return; }
+    orbCelebrate();
+    const page = await d.find(() => (curViewName() === "resume" ? $("#rwPage") : null), 1500);
+    if (page) {
+      await d.wait(300);
+      await d.go(page, "orb.tour.ptr.ready", "Your resume is ready", true, false);   // to read: no ring
+      await d.wait(750);
+    }
+    const apply = await d.find(() => (curViewName() === "resume" && SJWorkspace.tourOn() ? $("#rwApply") : null), 1500);
+    if (!apply) return;
+    await d.go(apply, "orb.ptr.apply", "Apply");
+    await d.wait(200);
+    await d.press(apply);
+    let applied = false;
+    ORB.tourApplyArm = () => { applied = true; };
+    d.undo(() => { ORB.tourApplyArm = null; });
+    try { apply.click(); } finally { ORB.tourApplyArm = null; }
+    if (!applied) return;
+    await tourAutofill(d);
+  }
+  // The real Autofill on the practice form, in the real Apply mode: the site gets the whole content
+  // area, Maud types at her desk, the shell's walk fills each field it has an answer for, quickly,
+  // and the pointer ends on Submit with "You press Submit". Without a plan or a trial (Autofill is a
+  // plan's) the tour stops at Apply, saying nothing.
+  async function tourAutofill(d) {
+    const S = window.tailorShell, P = window.Panel;
+    if (!S || !S.assistApply || !P || !P.enterApply || paidLocked()) return;
+    d.unring();
+    try { window.TailorPointer?.hide(); } catch { /* the site covers it */ }
+    // put back last first: the fill stops, then Apply mode and the Browser close, then the shell's
+    // words about the practice page stay unsaid a moment longer
+    ORB.tourFill = true;
+    d.undo(() => { if (ORB.tourFill) { ORB.tourFill = false; ORB.tourFillUntil = Date.now() + 5000; } });
+    d.undo(tourApplyClose);
+    let filling = true;
+    const unfill = () => { if (filling) { filling = false; orbFilling(-1); } };
+    d.undo(() => { if (filling) { try { S.fillStop && S.fillStop(); } catch { /* the pane closes anyway */ } } unfill(); });
+    P.enterApply({ origin: "resume", sid: null });
+    // the bar's Autofill, working, as on a person's own Apply
+    const fh = $("#bbFillHere"), fh0 = fh ? { hidden: fh.hidden, text: fh.textContent, dis: fh.disabled } : null;
+    if (fh && !APPLY_AGENT) { fh.hidden = false; fh.disabled = true; fh.textContent = T("aa.filling", "Filling\u2026"); }
+    d.undo(() => { if (fh && fh0) { fh.hidden = fh0.hidden; fh.disabled = fh0.dis; fh.textContent = fh0.text; } });
+    orbFilling(+1);
+    try {
+      await S.assistApply({ url: location.origin + TOUR_FORM_URL, recordId: null, resumePath: "", submit: false, here: false,
+                            finish: false, tour: true, tourEnd: OT("orb.tour.ptr.submit", "You press Submit") });
+    } catch { /* the step goes on */ }
+    unfill();
+    if (fh && fh0 && d.alive()) { fh.disabled = fh0.dis; fh.textContent = fh0.text; }
+    if (ORB.tourFill) { ORB.tourFill = false; ORB.tourFillUntil = Date.now() + 5000; }
+    await d.wait(1300);                      // the pointer rests on Submit, with its words
   }
   // Tracker: on an empty board, two SAMPLE cards (shown only here, never saved, gone when the step
   // ends) tell how cards get there: one lands in To apply, one in Applied, and that one is dragged
