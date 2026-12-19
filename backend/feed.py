@@ -132,9 +132,13 @@ def feed_jobs(level: str | None = None) -> list[dict]:
     try:
         # RECENT-sorted, fresh-only, and bounded -- so page 1 is never a 5-month-old posting
         # and the endpoint isn't tagging tens of thousands of rows on every hit.
-        jobs = _sponsors(spon_db).tag_jobs(
+        # A department in the company field ("Information Technology") names no employer: such a
+        # row takes the employer its own site's other rows name, or stays off (2026-12-18).
+        from sourcing.employer_domain import fix_department_companies
+        listed, FUNNEL["company_renamed"], FUNNEL["no_employer"] = fix_department_companies(
             w.list_jobs(order="recent", since_days=FEED_FRESH_DAYS, seen_days=FEED_SEEN_DAYS,
                         unchecked_days=NOT_CHECKED_MAX_DAYS, limit=FEED_SCAN_LIMIT))
+        jobs = _sponsors(spon_db).tag_jobs(listed)
         from sourcing.hackernews import enabled as hn_enabled
         if not hn_enabled():          # off by default: rows left from a run with it on stay out
             jobs = [j for j in jobs if j.get("source") != "hackernews"]

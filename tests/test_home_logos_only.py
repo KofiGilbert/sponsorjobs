@@ -31,7 +31,7 @@ def test_home_asks_for_a_pool_big_enough_to_leave_12_with_logos():
 def test_the_card_and_the_probe_ask_for_the_same_logo():
     assert "logoSrc(j)" in _fn("companyAvatar")
     assert "im.src = logoSrc(j)" in _fn("withLogos")
-    assert APP_JS.count("/api/logo?v=3&company=") == 1     # one place builds the address
+    assert APP_JS.count("/api/logo?v=4&company=") == 1     # one place builds the address
 
 
 def test_the_jobs_board_is_not_filtered_by_logo():
