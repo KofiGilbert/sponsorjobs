@@ -96,6 +96,16 @@ actually opens) and strip docs, sources, tlmgr and the other engines.
   re-run the comparison. The bundle is read-only at run time: nothing writes into it, which
   matters on macOS where it sits inside the signed app.
 
+**Template previews ship pre-rendered (2026-12-18).** After the LaTeX is in place,
+`release.yml` runs the frozen engine with `--prerender-previews`: it compiles every template's
+John Doe preview and writes the PDF and its 440px picture (about 4MB for 16) into the bundle's
+`dist-data/template-previews`, then `--prerender-previews --check` confirms each template finds
+its file. The file names carry the same key as the app's cache (the template's .tex, its
+manifest sections and the page builder), so the installed app copies them into the person's
+cache on first view instead of compiling, and a template changed after the build is simply
+compiled as before. Without this a new account's Resumes page showed blank template cards for
+about 11 seconds. To try it in a dev checkout: `python packaging/launcher.py --prerender-previews`.
+
 **One folder, not one file.** A `--onefile` exe unpacks ~60MB to a temp dir on every
 launch: a visible pause each time, and the toolchain lands somewhere different on each run.
 The installer hides the folder anyway.

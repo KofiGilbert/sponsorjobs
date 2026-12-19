@@ -159,6 +159,9 @@ def _no_first_open_crawl(monkeypatch):
     the one test of the background path unsets this itself (tests/test_h1b_data.py)."""
     monkeypatch.setenv("JOBS_FIRST_CRAWL", "0")
     monkeypatch.setenv("JOBS_SYNC_SEED", "1")
+    # A dev checkout may hold prerendered template previews (dist-data/template-previews, what the
+    # installer ships); tests compile their own unless they point here themselves.
+    monkeypatch.setenv("TAILOR_SHIPPED_PREVIEWS", str(Path(__file__).parent / "_no_shipped_previews"))
     # Project dates from GitHub (ui/github_dates.py) stay off the network; the tests of that
     # path set it back and replace its FETCH seam.
     monkeypatch.setenv("GITHUB_DATES_FETCH", "0")
