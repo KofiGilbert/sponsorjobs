@@ -8719,10 +8719,50 @@
     const skH = skills.map(([k, v]) => `<div class="cv-inline"><b>${esc(k)}:</b> ${esc(v)}</div>`).join("");
     const fname = OB.file || "";
     box.innerHTML = `<div class="ob-dochd">${fname ? `<span class="pv-file">${obFileIcon(fname)}${esc(fname)}</span>` : ""}</div>
-      <div class="paper"><div class="cv-head"><div class="cv-name"${c.name ? "" : " data-empty"}>${esc(c.name || obT("ob.details.namePh", "Your name"))}</div>
+      <div class="ob-sheet"><div class="paper"><div class="ob-docfit"><div class="cv-head"><div class="cv-name"${c.name ? "" : " data-empty"}>${esc(c.name || obT("ob.details.namePh", "Your name"))}</div>
         <div class="cv-contact">${contact}</div></div>
         ${sec(obT("ob.bg.rowExp", "Experience"), expH)}${sec(obT("ob.bg.rowEdu", "Education"), eduH)}${sec(obT("ob.bg.skills", "Skills"), skH)}
-      </div>`;
+      </div></div></div>`;
+    obFitDoc();
+    if (document.fonts && document.fonts.status !== "loaded") document.fonts.ready.then(() => obFitDoc()).catch(() => {});
+    const pane = $("#onboard .ob2-r");
+    if (pane && window.ResizeObserver && !pane._obFit) {
+      pane._obFit = new ResizeObserver(() => { if (OB.step === "background") obFitDoc(); });
+      pane._obFit.observe(pane);
+    }
+  }
+  // (2026-12-19, the owner: "no matter what happens a resume should fit one page", and nothing
+  // scrolls) The page is always one US-letter sheet (8.5:11), drawn at 620 x 802 and scaled down
+  // to fit the pane at any window size. A resume longer than the page is never cut: its content
+  // shrinks (type, lines and spacing together) until it fits the sheet. Re-run on every resize.
+  const OB_PAGE_W = 620, OB_PAGE_H = Math.round(OB_PAGE_W * 11 / 8.5);
+  function obFitDoc() {
+    const box = $("#obDoc"), pane = $("#onboard .ob2-r");
+    const sheet = box && box.querySelector(".ob-sheet"), paper = sheet && sheet.querySelector(".paper");
+    const fit = paper && paper.querySelector(".ob-docfit");
+    if (!fit || box.hidden || !pane || !pane.clientHeight) return;
+    const px = (st, k) => parseFloat(st[k]) || 0;
+    const cs = getComputedStyle(pane), hd = box.querySelector(".ob-dochd");
+    const hdH = hd ? hd.offsetHeight + px(getComputedStyle(hd), "marginBottom") : 0;
+    const availW = pane.clientWidth - px(cs, "paddingLeft") - px(cs, "paddingRight");
+    const availH = pane.clientHeight - px(cs, "paddingTop") - px(cs, "paddingBottom") - hdH;
+    const k = Math.max(0.2, Math.min(1, availW / OB_PAGE_W, availH / OB_PAGE_H));
+    box.style.width = (OB_PAGE_W * k) + "px";
+    sheet.style.height = (OB_PAGE_H * k) + "px";
+    paper.style.transform = k < 1 ? `scale(${k})` : "";
+    // the content box inside the sheet's margins (the page itself is never resized by its text)
+    const ps = getComputedStyle(paper);
+    const innerW = OB_PAGE_W - px(ps, "paddingLeft") - px(ps, "paddingRight") - px(ps, "borderLeftWidth") - px(ps, "borderRightWidth");
+    const innerH = OB_PAGE_H - px(ps, "paddingTop") - px(ps, "paddingBottom") - px(ps, "borderTopWidth") - px(ps, "borderBottomWidth");
+    const fits = z => {
+      fit.style.width = (innerW / z) + "px";
+      fit.style.transform = z < 1 ? `scale(${z})` : "";
+      return fit.offsetHeight * z <= innerH;
+    };
+    if (fits(1)) return;
+    let lo = 0.25, hi = 1;
+    for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
+    fits(lo);
   }
 
   // ---- the steps' answers, saved when the person moves on

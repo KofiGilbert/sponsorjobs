@@ -100,7 +100,7 @@ def test_nothing_is_preselected_and_continue_waits_for_a_pick():
 
 
 def test_the_questions_and_their_choices():
-    rows = re.findall(r'<div class="ob-yn" role="group"(?: aria-labelledby="\w+")? data-ob-q="(\w+)">(.*?)</div>', ONBOARD)
+    rows = re.findall(r'<div class="ob-yn"(?: role="group")?(?: aria-labelledby="\w+")? data-ob-q="(\w+)">(.*?)</div>', ONBOARD)
     got = {}
     for q, body in rows:
         got.setdefault(q, []).extend(re.findall(r'data-v="(\w+)"[^>]*>([^<]+)<', body))
@@ -114,6 +114,9 @@ def test_the_questions_and_their_choices():
     assert got["veteran"] == [("not", "No"), ("protected", "Yes"), ("decline", "Decline to answer")]
     assert got["disability"] == [("no", "No"), ("yes", "Yes"), ("decline", "Decline to answer")]
     assert list(got) == ["over_18", "gender", "race", "veteran", "military_spouse", "disability"]
+    # (2026-12-19) every question is its own fieldset, its question as the legend above the choices
+    qs = _block('<div class="ob-qs">', '<p class="ob-err" id="obQsErr"')
+    assert qs.count('<fieldset class="ob-eq">') == 6 and qs.count('<legend class="ob-eq-t"') == 6 and 'class="ob-q"' not in qs
     # every self-identification code is one basics.py saves (and Autofill matches)
     from autoapply import basics
     for f in ("gender", "veteran", "disability"):
@@ -410,3 +413,14 @@ def test_the_profile_band_is_not_blue():
     css = (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
     band = css[css.index(".ob2 .pv-cover"):].split("}", 1)[0]
     assert "#1E5BFF" not in band and "var(--ink)" in band
+
+
+def test_the_resume_is_always_one_whole_page_that_never_scrolls():
+    # (2026-12-19, the owner: "no matter what happens a resume should fit one page") one US-letter
+    # sheet scaled to the pane, a longer resume's content shrunk to fit it, refit on every resize
+    fit = _fn("obFitDoc")
+    assert "OB_PAGE_W * 11 / 8.5" in APP_JS and "fit.offsetHeight * z <= innerH" in fit and "paper.style.transform" in fit
+    paint = _fn("obPaintDoc")
+    assert 'class="ob-docfit"' in paint and "obFitDoc();" in paint and "new ResizeObserver" in paint
+    assert ".ob2 .ob2-r.ob-doc { place-items: start center; padding: 40px 48px; overflow: hidden; }" in CSS
+    assert ".ob2 .ob-docwrap .paper { width: 620px; max-width: none; height: 802px; min-height: 0; overflow: hidden;" in CSS
