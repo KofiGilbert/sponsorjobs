@@ -29,6 +29,14 @@
     document.addEventListener("error", (e) => {
       const t = e.target;
       if (!(t && t.tagName === "IMG")) return;
+      // A company logo the engine was still looking up when the page asked (it answers within
+      // 3 s and keeps looking): asked once more a little later, when the answer is usually known.
+      if (t.hasAttribute("data-img-retry")) {
+        t.removeAttribute("data-img-retry");
+        const src = t.getAttribute("src") || "";
+        setTimeout(() => { if (t.isConnected) t.src = src + "&again=1"; }, 4000);
+        return;
+      }
       imgSettled(t, false);
       if (t.hasAttribute("data-img-gone")) t.remove();
     }, true);
@@ -41,9 +49,9 @@
     }, true);
   }
   // A company logo that fills its tile edge to edge (Gap's navy square, Payactiv's blue one)
-  // showed a thin light rim in dark mode: the pastel monogram and the white base underneath bled
+  // showed a thin light rim in dark mode: the tile underneath and the white base bled
   // through the rounded corners (Kofi, 2026-12-18). Once a logo has painted, the tile drops the
-  // monogram and takes the logo's own edge colour, so the corners match the logo. The edge is read
+  // plain tile and takes the logo's own edge colour, so the corners match the logo. The edge is read
   // without its corners (many logos have rounded ones) and its usual colour must cover most of it;
   // a see-through or busy edge (a logo on a clear background, a photo) keeps the white tile.
   function logoEdge(img) {
@@ -3255,42 +3263,40 @@
   }
 
   // ---- job-card enrichers -------------------------------------------------------------
-  // Every company gets a real logo via our own /api/logo proxy, with a stable brand-coloured
-  // MONOGRAM (same name -> same hue) painted underneath as the instant, always-there fallback
-  // for any logo that doesn't resolve. The proxy means the browser talks only to our server.
-  function hashHue(s) {
-    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return h % 360;
-  }
-  function initials(name) {
-    const words = (name || "").replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
-    if (!words.length) return "?";
-    return (words[0][0] + (words[1] ? words[1][0] : "")).toUpperCase();
-  }
+  // Every company gets its real logo via our own /api/logo proxy, layered over a plain company
+  // tile: light grey with a simple building in mid grey, shown for any company whose logo does
+  // not load. Never letters (Kofi, 2026-12-18: "CO", "LG", "CH" tiles looked unfinished). The
+  // proxy means the browser talks only to our server.
+  const CO_TILE = `<span class="av-none" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"`
+    + ` stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">`
+    + `<path d="M4 21V5.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1V21"/><path d="M14 9.5h5a1 1 0 0 1 1 1V21"/>`
+    + `<path d="M2.5 21h19"/><path d="M7.5 8h3M7.5 11.5h3M7.5 15h3M17 13h.01M17 16.5h.01"/></svg></span>`;
   // The brand a card shows ("Kraken"), not the legal filing name the sponsor badge matches on
   // ("Payward Inc"); the feed sends it as display_name (sourcing/brands.py). The legal name
   // stays in j.company for matching, skips and the sponsor lookups.
   function coName(j) { return (j && (j.display_name || j.company)) || ""; }
   function logoSrc(j) {
     const co = coName(j) || "?";
-    let host = "";
-    try { host = new URL((j && (j.url || j.posting_url || j.apply_url || j.job_url)) || "").hostname; } catch (e) { host = ""; }
+    let host = "", part = "";
+    try {
+      const u = new URL((j && (j.url || j.posting_url || j.apply_url || j.job_url)) || "");
+      host = u.hostname;
+      part = (u.pathname.split("/").find(Boolean) || "").slice(0, 80);
+    } catch (e) { host = ""; }
     // The company's real website when the row carries it (the feed's company map, 2026-12-18);
-    // otherwise the engine finds it in that map by name, or guesses from the name.
+    // otherwise the engine finds it in that map by name, or reads it from the posting's address:
+    // the host, and the first part of the path, where a hiring system puts the employer's own
+    // name (job-boards.greenhouse.io/adyen). Never the rest of the link.
     const site = (j && typeof j.domain === "string") ? j.domain : "";
-    return `/api/logo?v=3&company=${encodeURIComponent(co)}${host ? `&host=${encodeURIComponent(host)}` : ""}${site ? `&domain=${encodeURIComponent(site)}` : ""}`;
+    return `/api/logo?v=4&company=${encodeURIComponent(co)}${host ? `&host=${encodeURIComponent(host)}` : ""}`
+      + `${part ? `&path=${encodeURIComponent(part)}` : ""}${site ? `&domain=${encodeURIComponent(site)}` : ""}`;
   }
   function companyAvatar(j) {
-    const co = coName(j) || "?";
-    const hue = hashHue(co.toLowerCase());
-    const mono = `<span class="av-mono" style="background:hsl(${hue} 62% 90%);color:hsl(${hue} 55% 32%)">${esc(initials(co))}</span>`;
-    // The proxy 404s on a miss, so onerror cleanly reveals the monogram underneath. It gets the
-    // posting's HOST only (never the full link): when the job lives on the employer's own site
-    // (jobs.cisco.com) that is a confident domain; the server ignores ATS hosts. "v" retires
-    // logos the browser cached under the old, looser matcher ("Umbrella Labs" showed Cisco's).
+    // The proxy 404s on a miss, so the image goes and the plain company tile underneath shows.
+    // "v" retires logos the browser cached under an older matcher or visible-logo check.
     const img = `<img class="av-img" src="${logoSrc(j)}" alt=""`
-      + ` loading="lazy" data-img-fade data-img-gone />`;
-    return `<div class="fr-logo">${mono}${img}</div>`;
+      + ` loading="lazy" data-img-fade data-img-gone data-img-retry />`;
+    return `<div class="fr-logo">${CO_TILE}${img}</div>`;
   }
 
   // Aggregator credit (docs/feed.md, "Aggregator terms"). Remotive and Remote OK let us share
@@ -9844,7 +9850,7 @@
       </div>
     </div>`;
   }
-  // The company's logo (the Jobs page's own avatar), small, with its initials underneath.
+  // The company's logo (the Jobs page's own avatar), small, over the plain company tile.
   function trkAvatar(c) {
     return `<span class="trk-av">${companyAvatar(c)}</span>`;
   }

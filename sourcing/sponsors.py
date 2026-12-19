@@ -1453,7 +1453,11 @@ class SponsorDB:
         cap_exempt decided by cap_exempt_verdict: set when the NAME on the posting reads as a
         university, hospital, research institute or national lab, cleared for a K-12 name or a
         stored flag that is not credible. The record itself is cached; the verdict is per call
-        and never written back."""
+        and never written back. A department or kind of work in the company field ("Information
+        Technology") names no employer, so it matches none (2026-12-18)."""
+        from .employer_domain import is_department_name
+        if is_department_name(company):
+            return None
         rec = self._lookup_record(company)
         if rec:
             verdict = cap_exempt_verdict(company, rec.display_name, rec.naics, rec.cap_exempt)

@@ -28,6 +28,8 @@
   --bg: #131316;
   --surface: #17171b;
   --surface-2: #1c1c21;
+  --co-tile: #2a2a30;     /* the plain company tile (no logo): grey square, building glyph */
+  --co-tile-ink: #7c7c86;
   --row-a: #232328;       /* Word-style list: the darker stripe */
   --row-b: #19191d;       /* ...and the lighter one, alternating */
   --link: #6ea8fe;        /* Word's blue link, used only where we copy Word */
@@ -105,6 +107,8 @@
   --bg: #f7f7f8;
   --surface: #ffffff;
   --surface-2: #f1f1f3;
+  --co-tile: #ececef;
+  --co-tile-ink: #8e8e97;
   --row-a: #e8e8ec;
   --row-b: #f5f5f7;
   --link: #1b5fd1;
@@ -1105,7 +1109,6 @@ button { font-family: inherit; cursor: pointer; }
 .today-list .feed-row:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); }
 .tc-head { display: flex; align-items: flex-start; gap: 16px; }
 .tc-head .fr-logo { width: 64px; height: 64px; border-radius: 12px; border: 1px solid var(--border); background: #fff; }
-.tc-head .av-mono { font-size: 20px; }
 .tc-head .av-img { object-fit: contain; padding: 8px; box-sizing: border-box; background: #fff; }
 .tc-head .fr-logo.has-logo { background: #fff; }
 .tc-co { font-size: 14px; font-weight: 500; color: var(--ink-2); }
@@ -1196,18 +1199,20 @@ button { font-family: inherit; cursor: pointer; }
 .feed-row:hover { background: var(--surface-2); border-color: var(--border-strong); }
 /* Selected reads at a glance: a real border in the ink colour, not a sliver. */
 .feed-row.is-active { background: var(--surface-2); border-color: var(--ink-2); }
-/* Logo tile: a branded MONOGRAM (deterministic colour from the company name — local, instant,
-   private) with an optional real logo layered on top only when the person opts in. Same trick
-   Gmail/Notion use: distinct-looking avatars with zero network calls. */
+/* Logo tile: the company's real logo (app.js companyAvatar) over a plain company tile that shows
+   whenever no logo loads. */
 .fr-logo { position: relative; flex: none; width: 40px; height: 40px; border-radius: 9px; overflow: hidden; }
-.av-mono { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 15px; letter-spacing: .02em; }
+/* No logo: a plain grey tile with a building in mid grey, the same size and corners as a logo.
+   Never the company's letters (Kofi, 2026-12-18). */
+.av-none { position: absolute; inset: 0; display: grid; place-items: center; background: var(--co-tile); color: var(--co-tile-ink); }
+.av-none svg { width: 56%; height: 56%; }
 /* cover (not contain) so the logo fills the tile edge-to-edge -- no white letterbox gaps
    around the edges. The white base only shows for the instant before the image paints. */
 .av-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--logo-bg, #fff); opacity: 0; transition: opacity .2s var(--ease); }
-/* Once a logo has painted, the monogram goes and the tile takes the logo's edge colour (app.js
+/* Once a logo has painted, the plain tile goes and the tile takes the logo's edge colour (app.js
    logoSettle), so no pastel or white rim shows at the rounded corners in dark mode. */
 .fr-logo.has-logo { background: var(--logo-bg, #fff); }
-.fr-logo.has-logo .av-mono { visibility: hidden; }
+.fr-logo.has-logo .av-none { visibility: hidden; }
 .fr-main { min-width: 0; flex: 1; }
 .fr-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }
 /* Company name shrinks + ellipsizes on ONE line (flex:1 + min-width:0), so a long name can't
@@ -1760,7 +1765,6 @@ button { font-family: inherit; cursor: pointer; }
 .view-autoapply .aa-row:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
 .view-autoapply .aa-row.is-active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--ink-2); }
 .view-autoapply .aa-row .fr-logo { width: 36px; height: 36px; border-radius: 8px; }
-.view-autoapply .aa-row .av-mono { font-size: 12.5px; }
 .view-autoapply .aa-row-main { min-width: 0; }
 .view-autoapply .aa-t { font-size: 14px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .view-autoapply .aa-s { display: flex; align-items: center; gap: 8px; margin-top: 3px; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
@@ -1843,7 +1847,6 @@ button { font-family: inherit; cursor: pointer; }
 .view-autoapply .aa-rec { display: flex; align-items: center; gap: 10px; padding: 7px 0; width: 100%; text-align: left; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; }
 .view-autoapply .aa-rec:hover .aa-rec-t { text-decoration: underline; }
 .view-autoapply .aa-rec .fr-logo { width: 28px; height: 28px; border-radius: 7px; }
-.view-autoapply .aa-rec .av-mono { font-size: 11px; }
 .view-autoapply .aa-rec-m { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .view-autoapply .aa-rec-t { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .view-autoapply .aa-rec-s { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -3657,7 +3660,6 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .r1-card.is-solo .r1-label { min-height: 0; padding-bottom: calc(var(--u) * 1.5); margin-bottom: calc(var(--u) * 3); font-size: clamp(11.5px, 1.6cqi, 18px); }
 .r1-id { display: flex; align-items: center; gap: calc(var(--u) * 2); }
 .r1-id .fr-logo { width: calc(var(--u) * 6.5); height: calc(var(--u) * 6.5); border-radius: calc(var(--u) * 1.4); }
-.r1-id .av-mono { font-size: calc(var(--u) * 2.3); }
 .r1-id-t { flex: 1; min-width: 0; }
 .r1-card.is-solo .r1-h { font-size: clamp(25px, 3.6cqi, 44px); line-height: 1.2; letter-spacing: -0.018em; }
 .r1-co { margin: .18em 0 0; font-size: clamp(15px, 2.1cqi, 25px); line-height: 1.35; color: var(--r1-muted); }
@@ -5568,7 +5570,6 @@ html[data-apply-agent="1"] #bbFillHere { display: none !important; }
 .trk-card-co-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trk-av { display: inline-flex; flex: none; }
 .trk-av .fr-logo { width: 18px; height: 18px; border-radius: 4px; }
-.trk-av .av-mono { font-size: 8px; letter-spacing: 0; }
 .trk-card-date { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted);
   white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trk-card-date.is-due { color: var(--trk-warn); font-weight: 600; }

@@ -5532,8 +5532,8 @@ _LOGO_MISS_MAX = 1500          # a miss is a ~650B generated avatar; real logos 
 # company's real website from the feed (sourcing/company_sites.py) as "site:<domain>". The two are
 # looked up differently (a real website needs no own-site check), so neither answer stands in for
 # the other, and a "no logo" remembered for a guess never blocks the real website.
-_LOGO_DIR = _DATA / "logo_cache" / "v4"   # v4: logo.freehire.me first and the site: keys (2026-12-18)
-_LOGO_OLD_DIRS = ("v1", "v2", "v3")       # earlier layouts, removed once in the background
+_LOGO_DIR = _DATA / "logo_cache" / "v5"   # v5: domains from the posting address, the stricter visible check (2026-12-18)
+_LOGO_OLD_DIRS = ("v1", "v2", "v3", "v4")  # earlier layouts, removed once in the background
 _LOGO_SITE = "site:"
 # freehire's logo service (no key) answers every domain with 200 image/webp; for a domain it has
 # no logo for, a generic per-TLD placeholder (a green plus for .com, an "org" badge for .org...).
@@ -5561,8 +5561,10 @@ _LOGO_PENDING: dict = {}       # key -> Future of the lookup running now
 _LOGO_DOWN: dict = {}          # key -> time until which the sources are not asked again
 _LOGO_QUEUE: list = []         # the lookup queue, made with its daemon workers on first use
 _LOGO_WRITES = [0]
-_LOGO_INK_LEVEL = 208          # a pixel "shows" on white when a channel is at least ~48 below 255
-_LOGO_INK_SHARE = 0.015        # ...and a logo needs at least 1.5% of its area showing
+_LOGO_TILE = 64                # the visible-logo check draws on a white tile this many px square
+_LOGO_LUM_GAP = 0.25           # a pixel shows when its luminance is more than this below white
+_LOGO_COVER = 0.12             # ...a logo needs at least 12% of the tile showing
+_LOGO_SPAN = 0.40              # ...spread over at least 40% of its width or height
 _LOGO_EXT = {"image/webp": "webp", "image/x-icon": "ico", "image/png": "png"}
 _LOGO_MIME = {v: k for k, v in _LOGO_EXT.items()}
 # A company name as words, a host's registrable domain, the shared job hosts: one reading of a
@@ -5571,6 +5573,8 @@ from sourcing.employer_domain import SHARED_JOB_HOSTS as _SHARED_JOB_HOSTS  # no
 from sourcing.employer_domain import clean_domain as _clean_domain  # noqa: E402
 from sourcing.employer_domain import company_words as _company_words  # noqa: E402
 from sourcing.employer_domain import registrable_domain as _registrable_domain  # noqa: E402
+from sourcing.employer_domain import hiring_system_domain as _hiring_system_domain  # noqa: E402
+from sourcing.employer_domain import own_site_domain as _own_site_domain  # noqa: E402
 # A school's name usually ENDS in "University" ("DePaul University" -> depaul.edu). Only that
 # word is dropped: "Northwestern College" is not northwestern.edu (Northwestern University).
 _UNI_TAIL = "university"
@@ -5604,31 +5608,34 @@ def _known_brand_domain(words: list) -> str:
     return ""
 
 
-def _employer_host_domain(host: str, words: list) -> str:
-    """The job's own host as the employer's domain, but only when it IS the employer's site:
-    not a shared job host (an ATS or a board), and its name is the company's name or its first
-    word ("Cisco Systems" on jobs.cisco.com)."""
+def _employer_host_domain(host: str, words: list, company: str = "", path: str = "") -> str:
+    """The employer's domain read from the job's own address: the site it posts on when that
+    site's name is the company's (sourcing/employer_domain.own_site_domain: its name, its
+    leading words, its initials, a careers site's brand), else the name it gave itself in a
+    shared hiring system (hiring_system_domain: "capitalone" in capitalone.wd12.myworkdayjobs.com,
+    the slug in job-boards.greenhouse.io/<slug>). "" when neither is the company's name."""
     host = re.sub(r"^[a-z]+://", "", (host or "").strip().lower()).split("/")[0].split(":")[0]
-    dom = _registrable_domain(host)
-    if not dom or not words or dom in _SHARED_JOB_HOSTS:
+    if not host or not words:
         return ""
-    label = dom.split(".")[0]
-    if label == "".join(words) or (len(words) > 1 and label == words[0] and len(label) >= 3):
-        return dom
-    return ""
+    name = company or " ".join(words)
+    dom = _registrable_domain(host)
+    if dom and dom not in _SHARED_JOB_HOSTS:
+        return _own_site_domain(host, name)
+    return _hiring_system_domain(host, name, path)
 
 
-def _guess_company_domain(company: str, host: str = "") -> str:
-    """The employer's domain, or "" when there is no confident match (the board then keeps its
-    letter tile). In order: a curated brand, the job's own host when it is the employer's site,
-    then the exact name with only legal suffixes dropped -> .com, or .edu for "X University"."""
+def _guess_company_domain(company: str, host: str = "", path: str = "") -> str:
+    """The employer's domain, or "" when there is no confident match (the board then shows its
+    plain company tile). In order: a curated brand, the job's own address when it names the
+    employer (_employer_host_domain), then the exact name with only legal suffixes dropped ->
+    .com, or .edu for "X University"."""
     words = _company_words(company)
     if not words:
         return ""
     known = _known_brand_domain(words)
     if known:
         return known
-    own = _employer_host_domain(host, words)
+    own = _employer_host_domain(host, words, company, path)
     if own:
         return own
     if len(words) > 1 and words[-1] == _UNI_TAIL and words[-2] not in _UNI_WORDS:
@@ -5666,28 +5673,40 @@ class _LogoDown(Exception):
 
 
 def _logo_visible(raw: bytes) -> bool:
-    """Can this logo be seen on the white logo tile? False when it is blank, fully transparent,
-    or drawn only in white or near-white (a white-on-transparent favicon made for a dark header,
-    such as AHU Technologies', showed as an empty white tile, 2026-12-17). The image is laid on
-    white and counted: it needs some pixels with a channel clearly below white. A format this
-    cannot read (SVG) is kept, as before."""
+    """Can this logo be seen on the white logo tile? The image is drawn the way the tile shows it
+    (filling a white 64 px square, centred) and a pixel counts as showing when its luminance is
+    more than _LOGO_LUM_GAP below white. A logo needs at least _LOGO_COVER of the tile showing,
+    spread over at least _LOGO_SPAN of its width or height (2026-12-18: faint, tiny and nearly
+    white logos read as an empty tile, so they get the plain company tile instead). A blank,
+    fully transparent or white-on-transparent image (AHU Technologies' favicon, 2026-12-17)
+    fails. A format this cannot read (SVG) is kept, as before."""
     try:
         import io
 
-        from PIL import Image, ImageChops
+        from PIL import Image
         with Image.open(io.BytesIO(raw)) as im:
             im.load()
             rgba = im.convert("RGBA")
-        rgba.thumbnail((64, 64))
-        tile = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        n = _LOGO_TILE
+        w, h = rgba.size
+        if not w or not h:
+            return False
+        scale = n / min(w, h)                          # fill the square, as object-fit: cover does
+        rgba = rgba.resize((max(n, round(w * scale)), max(n, round(h * scale))), Image.LANCZOS)
+        left, top = (rgba.size[0] - n) // 2, (rgba.size[1] - n) // 2
+        rgba = rgba.crop((left, top, left + n, top + n))
+        tile = Image.new("RGBA", (n, n), (255, 255, 255, 255))
         tile.alpha_composite(rgba)
-        r, g, b, _ = tile.split()
-        # each pixel's darkest channel: white stays 255, any colour or grey that shows is well below
-        hist = ImageChops.darker(ImageChops.darker(r, g), b).histogram()
+        lum = tile.convert("RGB").convert("L")         # ITU-R 601 luma, 255 = white
+        cut = round(255 * (1 - _LOGO_LUM_GAP))
+        mask = lum.point(lambda v: 255 if v < cut else 0)
     except Exception:                                 # noqa: BLE001 - unreadable here: keep it
         return True
-    ink = sum(hist[:_LOGO_INK_LEVEL])
-    return ink / max(1, tile.size[0] * tile.size[1]) >= _LOGO_INK_SHARE
+    shown = mask.histogram()[255]
+    box = mask.getbbox()
+    if not box or shown < _LOGO_COVER * n * n:
+        return False
+    return max(box[2] - box[0], box[3] - box[1]) >= _LOGO_SPAN * n
 
 
 def _fh_placeholder_md5(tld: str) -> str:
@@ -5981,14 +6000,15 @@ def _feed_company_domain(company: str) -> str:
         return ""
 
 
-def _logo_key(company: str, host: str = "", domain: str = "") -> str:
+def _logo_key(company: str, host: str = "", domain: str = "", path: str = "") -> str:
     """What /api/logo looks up for a company: its real website when known ("site:<domain>", from
-    the row's own `domain` or the feed's map), else the guessed domain (_guess_company_domain),
-    else "" (no confident domain: no logo)."""
+    the row's own `domain` or the feed's map), else the guessed domain (_guess_company_domain;
+    `host` and `path` are the posting address's host and first path part), else "" (no
+    confident domain: no logo)."""
     site = _clean_domain(domain) or _feed_company_domain(company)
     if site:
         return _LOGO_SITE + site
-    return _guess_company_domain(company, host)
+    return _guess_company_domain(company, host, path)
 
 
 def _logo_domain_of(j: dict) -> str:
@@ -5999,10 +6019,17 @@ def _logo_domain_of(j: dict) -> str:
     link = (j.get("url") or j.get("posting_url") or j.get("apply_url") or j.get("job_url") or "") \
         if isinstance(j, dict) else ""
     try:
-        host = urlsplit(str(link)).hostname or ""
+        parts = urlsplit(str(link))
+        host, path = parts.hostname or "", _first_path_part(parts.path)
     except ValueError:
-        host = ""
-    return _logo_key(str(co), host, str(j.get("domain") or "") if isinstance(j, dict) else "")
+        host = path = ""
+    return _logo_key(str(co), host, str(j.get("domain") or "") if isinstance(j, dict) else "", path)
+
+
+def _first_path_part(path: str) -> str:
+    """The first part of an address's path ("/adyen/jobs/123" -> "adyen"), the same part app.js
+    logoSrc() sends: where a hiring system puts the employer's own name."""
+    return next((p for p in str(path or "").split("/") if p), "")[:80]
 
 
 def _logo_known_missing(j: dict) -> bool:
@@ -6039,7 +6066,7 @@ def _home_logo_rows(rows: list, page, per_page) -> list:
 @app.get("/api/logo")
 def company_logo():
     domain = _logo_key(request.args.get("company", ""), request.args.get("host", ""),
-                       request.args.get("domain", ""))
+                       request.args.get("domain", ""), request.args.get("path", "")[:80])
     if not domain:
         return _logo_none()
     hit = _logo_known(domain)

@@ -82,7 +82,14 @@ def test_a_dark_logo_on_transparent_stays_a_logo(A):
 
 
 def test_a_bright_coloured_logo_on_transparent_stays_a_logo(A):
-    assert A._logo_visible(_png(ink=(255, 215, 0, 255)))                     # yellow
+    assert A._logo_visible(_png(ink=(255, 140, 0, 255)))                     # orange
+    assert A._logo_visible(_png(ink=(0, 160, 80, 255)))                      # green
+
+
+def test_a_pale_yellow_mark_reads_as_faint(A):
+    # 2026-12-18 visible rule: a pixel shows only when its luminance is more than 0.25 below
+    # white; gold (#FFD700) on white is not, so it gets the plain company tile.
+    assert A._logo_visible(_png(ink=(255, 215, 0, 255))) is False
 
 
 def test_an_unreadable_image_is_kept_as_before(A):
