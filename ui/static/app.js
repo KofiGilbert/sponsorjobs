@@ -9854,9 +9854,10 @@
   // Always five columns, so they fit side by side; an empty one keeps its width and says one line.
   function renderTrackerBoard() {
     const host = $("#trkBoard");
-    if (TRK_TOUR_HOLD && TRK_LOADED && !TRK_CARDS.length && !TRK_SAMPLES) TRK_SAMPLES = trkTourSamples();
+    if (TRK_TOUR_HOLD && TRK_LOADED && !TRK_CARDS.length && !TRK_SAMPLES) TRK_SAMPLES = [];   // the tour's story: empty columns first
     const shown = trkVisible().concat(TRK_SAMPLES || []);
     const filtering = !!(TRK_FILTER.q || TRK_FILTER.due || TRK_FILTER.ready);
+    const blank = trkBlank(filtering);
     host.innerHTML = TRK_COLS.map(col => {
       let cards = shown.filter(c => col.stages.includes(c.stage));
       // To apply reads top down by what can be done next: resumes that are ready, then the ones
@@ -9879,11 +9880,11 @@
       const more = older ? `<button class="link-btn trk-col-more" type="button" data-trk-older>${esc(trkT("tracker.showOlder", "Show older ({n})").replace("{n}", older))}</button>` : "";
       return `<section class="trk-col${total ? "" : " is-empty"}" data-col="${col.key}" aria-label="${esc(name)}">
         <h2 class="trk-col-h"><span class="trk-col-name">${esc(name)}</span>${col.check ? `<span class="trk-col-ok">${trkIcon("check")}</span>` : ""}<span class="trk-col-n">${total}</span></h2>
-        <div class="trk-col-cards">${cards.length ? cards.map(trkCardHtml).join("") : (older ? "" : `<div class="trk-col-hint">${esc(hint)}</div>`)}${more}</div>
+        <div class="trk-col-cards">${cards.length ? cards.map(trkCardHtml).join("") : (older ? "" : `<div class="trk-col-hint">${esc(hint)}</div>${blank && col.key === "todo" ? trkStartHtml() : ""}`)}${more}</div>
       </section>`;
     }).join("");
     host.querySelector("[data-trk-older]")?.addEventListener("click", () => { TRK_SHOW_OLDER = true; renderTrackerBoard(); });
-    trkEmptyCard(host);
+    if (blank) trkStartWire();
     host.querySelectorAll(".trk-card").forEach(card => {
       const sid = card.dataset.sid;
       // The whole card opens the side panel (Jira's issue view). It has no buttons of its own.
@@ -9911,23 +9912,22 @@
       });
     });
   }
-  /* (2026-12-18, the owner) A tracker with no job at all: ONE centred card over the faint board,
-     "Your job hunt, in one place", one line, "Find jobs" (black, opens Jobs) and a quiet "Add a job
-     by hand" (there is no form to type a job into the Tracker: it opens Home's box, where a pasted
-     description or link becomes a tailored resume, and the job lands here). Gone as soon as one job
-     is tracked, and never while the tour's samples show or the board has not loaded yet. */
-  function trkEmptyCard(host) {
-    const blank = TRK_LOADED && !TRK_CARDS.length && !TRK_SAMPLES && !TRK_TOUR_HOLD;
-    host.classList?.toggle("is-blank", blank);
-    if (!blank) return;
-    host.insertAdjacentHTML("beforeend", `<div class="trk-empty-wrap"><div class="trk-empty-card" id="trkEmptyCard" role="region" aria-labelledby="trkEmptyH">
-        <h2 class="trk-empty-h" id="trkEmptyH">${esc(trkT("tracker.emptyH", "Your job hunt, in one place"))}</h2>
-        <p class="trk-empty-s">${esc(trkT("tracker.emptyS", "Jobs you save or tailor land here."))}</p>
-        <div class="trk-empty-acts">
-          <button class="btn btn-primary" id="trkEmptyFind" type="button">${esc(trkT("tracker.emptyFind", "Find jobs"))}</button>
-          <button class="link-btn" id="trkEmptyAdd" type="button">${esc(trkT("tracker.emptyAdd", "Add a job by hand"))}</button>
-        </div>
-      </div></div>`);
+  /* (2026-12-18, the owner: the centred "Your job hunt, in one place" box read as a pop-up) A
+     tracker with no job at all looks like every other empty board: the To apply column says its
+     own line, with a small black "Find jobs" (opens Jobs) and a quiet "Add a job by hand" (there is
+     no form to type a job into the Tracker: it opens Home's box, where a pasted description or link
+     becomes a tailored resume, and the job lands here). Only once the board has loaded, gone as
+     soon as one job is tracked, and never while the tour's story plays. */
+  function trkBlank(filtering) {
+    return TRK_LOADED && !TRK_CARDS.length && !filtering && !TRK_SAMPLES && !TRK_TOUR_HOLD;
+  }
+  function trkStartHtml() {
+    return `<div class="trk-col-start">
+        <button class="btn btn-primary btn-sm" id="trkEmptyFind" type="button">${esc(trkT("tracker.emptyFind", "Find jobs"))}</button>
+        <button class="link-btn" id="trkEmptyAdd" type="button">${esc(trkT("tracker.emptyAdd", "Add a job by hand"))}</button>
+      </div>`;
+  }
+  function trkStartWire() {
     $("#trkEmptyFind")?.addEventListener("click", () => navTo("jobs"));
     $("#trkEmptyAdd")?.addEventListener("click", () => {
       navTo("dashboard");
@@ -12883,6 +12883,29 @@
     r1DevPaint(); r1ConnPaint();
     startMicMeter(SCR_STREAM);
     $("#scrToPractice")?.addEventListener("click", () => renderR1Question({ practice: true }));
+  }
+  // (2026-12-18, the owner) the tour's look at the interview: the same device check card, drawn
+  // for a role and company only (no interview is made, nothing is asked of the engine), and the
+  // camera never turned on: no getUserMedia, so no permission prompt; the preview stays in its own
+  // no-camera state, or plays the tour's short clip when the app ships one. Its button does nothing.
+  function r1TourCheck(prep, clip) {
+    SCR_PREP = prep; SCREEN = null; SCR_UPLOADS = {}; SCR_PRACTICE = null;
+    $("#prepList").hidden = true; $("#prepScreen").hidden = false;
+    scrHead("", ""); SCR_PHASE = "check"; SCR_CUR = null;
+    $("#scrStage").innerHTML = r1Stage("check", { body: r1CheckBody(
+      `<button class="r1-btn r1-btn-primary" id="scrToPractice" type="button">${esc(T("r1.toPractice", "Try a practice question"))}</button>`) });
+    SCR_DEV = { cam: [], mic: [] }; SCR_DEV_SEL = { cam: null, mic: null }; SCR_DEV_NOTE = "";
+    r1DevPaint(); r1ConnPaint();
+    const v = $("#scrVideo");
+    if (v && clip) { v.src = clip; v.loop = true; v.muted = true; v.play().catch(() => {}); }
+  }
+  function r1TourCheckEnd() {
+    const v = $("#scrVideo");
+    if (v) { try { v.pause(); } catch { /* gone */ } v.removeAttribute("src"); }
+    if (SCREEN || $("#prepScreen")?.hidden) return;        // a real interview since: left alone
+    $("#scrStage").innerHTML = "";
+    $("#prepScreen").hidden = true; $("#prepList").hidden = false;
+    SCR_PHASE = "idle"; SCR_PREP = null;
   }
   // Screens 4 and 5: a question, in the exact real format. `practice` runs the same screen with the
   // practice prompt: unscored, never saved. The real questions upload after each take.
@@ -20912,7 +20935,7 @@
     { nav: "jobs", name: ["nav.jobs", "Jobs"], demo: tourJobs,
       text: ["orb.tour.jobs", "Filter by visa, open a job to see its sponsor record, then press Tailor & apply."] },
     { nav: "tracker", name: ["nav.tracker", "Tracker"], demo: tourTracker,
-      text: ["orb.tour.tracker", "Every job you tailor moves along here. Open a card for its notes and next steps."] },
+      text: ["orb.tour.tracker", "Jobs land in To apply when you make a resume, move to Applied when you send it, and you drag them along as you hear back."] },
     { nav: "projects", name: ["nav.projects", "Projects"], demo: tourProjects,
       text: ["orb.tour.projects", "Project ideas for your target role. Connect GitHub to build one for your resume."] },
     { nav: "prep", name: ["orb.tour.prepN", "Interview"], demo: tourPrep,
@@ -20997,10 +21020,16 @@
     t.i = i;
     orbTourPaint();
   }
-  // the pointer on the step's sidebar tab, with its name, and a ring on the tab
+  // the pointer ON the step's sidebar tab (where a click goes), with its name, and a ring on the
+  // tab once it lands
   function orbTourRing(step) {
     const tab = document.querySelector(`.nav-item[data-nav="${step.nav}"]`);
-    orbPoint([[tab, step.name[0], step.name[1]]], true);
+    clearTimeout(ORB.ptrTimer); clearTimeout(ORB.ringTimer);
+    ringOff();
+    if (!tab) return null;
+    const ms = orbGlideMs(tab, true);
+    try { window.TailorPointer?.at(tab, OT(step.name[0], step.name[1]), { on: true, stay: true, now: true, glide: ms }); } catch { /* the bubble still says it */ }
+    if (ms) ORB.ringTimer = setTimeout(() => { if (tab.isConnected) ringOn(tab); }, ms + 30); else ringOn(tab);
     return tab;
   }
   function orbTourPaint() {
@@ -21009,17 +21038,41 @@
     orbDemoStop();                          // the last step's demo is undone first
     t.paused = false;
     trkTourSamplesPrep();                            // the samples' logos, checked ahead of the Tracker step
-    trkTourHold(ORB_TOUR[t.i].nav === "tracker");   // before the page paints: no empty card on the tour's Tracker
+    // before the page paints: never an empty board on the tour's Tracker. (2026-12-18, the owner saw
+    // the empty board's box during the tour) Leaving the Tracker, its last picture stays while the
+    // pointer goes to the next tab, and the hold ends only once that page shows
+    const toTrk = ORB_TOUR[t.i].nav === "tracker";
+    if (toTrk || curViewName() !== "tracker") trkTourHold(toTrk);
     // nothing of the last step stays: its ring, its label, and a focus ring left on a sidebar tab
     ringOff();
     const fa = document.activeElement;
     if (fa && fa.closest && fa.closest(".nav-item, .sidebar")) fa.blur();
     const n = ORB_TOUR.length, step = ORB_TOUR[t.i];
-    if (curViewName() !== step.nav) navTo(step.nav);
-    clearTimeout(ORB.tourRingTimer);
+    clearTimeout(ORB.tourRingTimer); clearTimeout(ORB.tourNavTimer);
+    // (2026-12-18, the owner: "you open the page before you click the icon") the pointer glides to
+    // the step's sidebar tab, presses it (the tab's own pressed look, the arrow dips), and only
+    // then does the page change: that press clicks the tab, as a person's would
+    const tab = document.querySelector(`.nav-item[data-nav="${step.nav}"]`);
+    const ms = tab ? orbGlideMs(tab, true) : 0;
+    const here = curViewName() === step.nav;
     orbTourRing(step);
-    // the page draws its parts as it loads: the demo starts once the pointer has shown the tab
-    ORB.tourRingTimer = setTimeout(() => { if (ORB.tour === t && ORB_TOUR[t.i] === step && !t.paused) orbDemoStart(step, t); }, 1100);
+    const live = () => ORB.tour === t && ORB_TOUR[t.i] === step && !t.paused;
+    const demo = (wait) => { ORB.tourRingTimer = setTimeout(() => { if (live()) orbDemoStart(step, t); }, wait); };
+    if (here || !tab) { if (!here) navTo(step.nav); if (!toTrk) trkTourHold(false); demo(ms + 500); }
+    else {
+      ORB.tourNavTimer = setTimeout(() => {
+        if (!live()) return;
+        tab.classList.add("tour-press");
+        try { window.TailorPointer?.press(TOUR_PRESS_MS); } catch { /* the tab still opens */ }
+        ORB.tourNavTimer = setTimeout(() => {
+          tab.classList.remove("tour-press");
+          if (!live()) return;
+          if (curViewName() !== step.nav) tab.click();
+          if (!toTrk) trkTourHold(false);            // the Tracker is off screen now
+          demo(500);                           // the page draws its parts; then the demo
+        }, TOUR_PRESS_MS);
+      }, ms + 60);
+    }
     delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
     const text = el("span", "bb-fill-text is-whole");
@@ -21065,14 +21118,17 @@
      first), so a Back, a Next or a sidebar click in the middle leaves nothing behind. A demo is an
      async function of `d`, its few verbs:
        d.go(el, key, English, on)  the pointer glides to el (labelled) and el gets the ring
-       d.press(el)                 a visible press on el (the action itself is done by the demo)
+       d.press(el)                 a visible press on el, awaited; what it does comes after it
        d.wait(ms), d.find(fn, ms)  a pause; an element the page is still drawing (null if it never comes)
        d.undo(fn)                  put this back when the step ends
      A stopped demo's next wait throws TOUR_STOP, which ends it quietly. Under reduced motion the
      pointer and the cards jump instead of gliding; the pauses stay, so there is time to read. */
   const TOUR_STOP = { stop: true };
+  const TOUR_PRESS_MS = 120;               // a click's press, before what it does
   const tourStill = () => { try { return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); } catch { return false; } };
   function orbDemoStop() {
+    clearTimeout(ORB.tourNavTimer);
+    document.querySelectorAll(".nav-item.tour-press").forEach((x) => x.classList.remove("tour-press"));
     const run = ORB.tourDemo;
     if (!run) return;
     ORB.tourDemo = null;
@@ -21111,11 +21167,16 @@
           await d.wait(200);
         }
       },
-      press: (n) => {
+      // the press: the control's pressed look and the arrow's dip, held ms (a click: TOUR_PRESS_MS);
+      // what the press does comes after it, never before
+      press: async (n, ms) => {
         if (!shown(n)) return;
+        const hold = ms || TOUR_PRESS_MS;
         n.classList.remove("tour-press"); n.getBoundingClientRect(); n.classList.add("tour-press");
-        run.timers.push(setTimeout(() => n.classList.remove("tour-press"), 520));
+        try { window.TailorPointer?.press(hold); } catch { /* the press still shows on the control */ }
+        run.timers.push(setTimeout(() => n.classList.remove("tour-press"), Math.max(520, hold)));
         d.undo(() => n.classList.remove("tour-press"));
+        await d.wait(hold);
       },
       // a sliding sheet: wait until it has stopped moving (its box the same twice running)
       settle: async (n, ms) => {
@@ -21235,19 +21296,16 @@
     box.setAttribute("placeholder", ph);    // the example goes once it has been seen
   }
   // Resumes: a template to start from, then the Recents list.
-  // (2026-12-18, the owner) a ring goes round ONE thing a person would click: the first template
-  // card (its picture and name are one button), once its picture has loaded (up to 30 s), then the
-  // Recents tab. Each ring hugs what it names.
+  // (2026-12-18, the owner) a ring goes round ONE thing a person would click: the paper of the
+  // first template card, its picture only and not its name under it, hugging the page's own
+  // corners; then the Recents tab. The tour waits for that one picture alone, up to 3 s (the
+  // installed app ships the pictures, so it is there at once).
   async function tourCvs(d) {
     const card = await d.find(() => $("#cvsTplStrip > .cvs-tpl:not([hidden])"));
     if (card) {
-      // every template picture on screen first (at most 8 s, then on anyway)
-      const vh = window.innerHeight || 800;
-      const blank = () => [...document.querySelectorAll("#cvsTplStrip > .cvs-tpl:not([hidden]) img")]
-        .filter((im) => { const r = im.getBoundingClientRect(); return r.width > 0 && r.top < vh && r.bottom > 0; })
-        .some((im) => !(im.complete && im.naturalWidth > 0));
-      for (let i = 0; i < 40 && blank(); i++) await d.wait(200);
-      await d.go(card.querySelector(".cvs-tpl-prev") || card, "orb.ptr.template", "Start from a template", true, card);
+      const paper = card.querySelector(".cvs-tpl-prev") || card, im = card.querySelector("img");
+      for (let i = 0; i < 30 && im && !(im.complete && im.naturalWidth > 0); i++) await d.wait(100);
+      await d.go(paper, "orb.ptr.template", "Start from a template", true, paper);
       await d.wait(2200);
     }
     const tab = $("#view-cvs .cvs-recent .cvs-tab");
@@ -21272,7 +21330,7 @@
     await d.find(() => sum, 3000);
     await d.go(sum, "orb.ptr.sponsor", "Sponsorship filter");
     await d.wait(1000);
-    d.press(sum);
+    await d.press(sum);
     dd.open = true;
     await d.wait(600);
     const visa = dd.querySelector('input[data-visa="H-1B"]')?.closest("label");
@@ -21289,7 +21347,7 @@
     const prevSid = SELECTED_SID, top0 = det ? det.scrollTop : 0;
     await d.go(row, "orb.tour.ptr.open", "Open a job", true);
     await d.wait(900);
-    d.press(row);
+    await d.press(row);
     const sid = row.dataset.sid;
     if (sid && SELECTED_SID !== sid) {
       selectJob(sid);
@@ -21321,14 +21379,16 @@
     const tailor = await d.find(() => $("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open], #feedDetail [data-fd-signup]"), 2000);
     if (tailor) await d.go(tailor, "orb.ptr.tailor", "Tailor & apply");
   }
-  // Tracker: on an empty board, three SAMPLE cards (shown only here, never saved, gone when the step
-  // ends), one moving from To apply to Applied, then one opened in the side panel and closed again.
-  // (2026-12-18, the owner: "it must match the exact cards we have in the real app") they are the
-  // first three real jobs of the person's Jobs list on the real card: their title, company, logo,
-  // visa chip and a date. With no jobs loaded there are no samples: the pointer shows Find jobs.
-  const TRK_SAMPLE_STAGES = ["saved", "approved", "interviewing"];
+  // Tracker: on an empty board, two SAMPLE cards (shown only here, never saved, gone when the step
+  // ends) tell how cards get there: one lands in To apply, one in Applied, and that one is dragged
+  // along to Interviewing and Offer (tourTracker). (2026-12-18, the owner: "it must match the exact
+  // cards we have in the real app") they are real jobs of the person's Jobs list on the real card:
+  // their title, company, logo, visa chip and a date. With no jobs loaded there are no samples: the
+  // pointer shows Find jobs.
+  const TRK_SAMPLE_STAGES = ["approved", "applied"];
+  const TRK_TOUR_N = 2;                    // the story's two jobs
   // (2026-12-18, the owner: no letter tiles) only jobs whose real logo loads, by Home's own test
-  // (withLogos): the first 3 such jobs of the Jobs list, read on into its next pages (the same
+  // (withLogos): the first such jobs of the Jobs list (TRK_TOUR_N), read on into its next pages (the same
   // filters, read only) when the page on screen has fewer. Probed once per list; the tour starts
   // the probe on its first step, so the pictures are in by the Tracker step.
   let TRK_TOUR_PICK = null, TRK_TOUR_PICK_FOR = null, TRK_TOUR_PICK_P = null;
@@ -21339,17 +21399,17 @@
     TRK_TOUR_PICK_FOR = key; TRK_TOUR_PICK = null;
     const fit = (j) => j && j.source_id && j.title && coName(j);
     const p = (async () => {
-      let keep = await withLogos((LAST_JOBS || []).filter(fit), 3);
-      for (let pg = (JOBS_PAGE || 1) + 1; keep.length < 3 && pg <= (JOBS_PAGE || 1) + 3; pg++) {
+      let keep = await withLogos((LAST_JOBS || []).filter(fit), TRK_TOUR_N);
+      for (let pg = (JOBS_PAGE || 1) + 1; keep.length < TRK_TOUR_N && pg <= (JOBS_PAGE || 1) + 3; pg++) {
         let more = [];
         try { more = ((await api("/api/jobs?" + feedParams(pg))).jobs || []).filter(fit); } catch { more = []; }
         if (!more.length) break;
-        keep = keep.concat(await withLogos(more, 3 - keep.length));
+        keep = keep.concat(await withLogos(more, TRK_TOUR_N - keep.length));
       }
       return keep;
     })().then((keep) => {
       if (TRK_TOUR_PICK_P !== p) return TRK_TOUR_PICK;
-      TRK_TOUR_PICK = keep.slice(0, 3);
+      TRK_TOUR_PICK = keep.slice(0, TRK_TOUR_N);
       if (TRK_TOUR_HOLD && !TRK_SAMPLES) renderTracker();     // the board was waiting for them
       return TRK_TOUR_PICK;
     });
@@ -21358,7 +21418,7 @@
   }
   function trkTourSamples() {
     const real = TRK_TOUR_PICK_FOR === trkTourKey() ? TRK_TOUR_PICK : null;
-    if (!real || real.length < 3) return null;
+    if (!real || real.length < TRK_TOUR_N) return null;
     const today = new Date().toISOString().slice(0, 10);
     return real.map((j, i) => Object.assign({}, j, { source_id: "sample:" + (i + 1), sample: true,
       stage: TRK_SAMPLE_STAGES[i], stage_at: today }));
@@ -21389,20 +21449,20 @@
       await d.wait(2000);
       await d.go(card, "orb.tour.ptr.openCard", "Open a card", true);
       await d.wait(900);
-      d.press(card);
+      await d.press(card);
       await openTrackerPanel(card.dataset.sid);
       await trkDemoPanel(d);
       await d.go(sel(card.dataset.sid) || $("#trkBoard .trk-card"), "orb.ptr.drag", "Drag a card along", true);
       return;
     }
-    if (!TRK_SAMPLES) {
-      // the logo probe is capped (Home's wait), so this never hangs the step
-      await Promise.race([trkTourSamplesPrep(), d.wait(8000)]);
-      if (!TRK_SAMPLES) TRK_SAMPLES = trkTourSamples();
-    }
-    if (!TRK_SAMPLES) {
-      // no jobs to make samples from: the empty card itself is what the step shows
-      TRK_TOUR_HOLD = false;
+    // (2026-12-18, the owner) how cards get here, as a short story on the empty columns: a job
+    // lands in To apply when a resume is made, the next one in Applied by itself (the confirmation
+    // page marks it), and the pointer drags that one along, Interviewing then Offer, by hand
+    await Promise.race([trkTourSamplesPrep(), d.wait(8000)]);
+    const pick = trkTourSamples();
+    if (!pick) {
+      // no jobs to make samples from: the empty board itself is what the step shows, its Find jobs
+      TRK_SAMPLES = null; TRK_TOUR_HOLD = false;
       renderTracker();
       d.undo(() => { TRK_TOUR_HOLD = true; });
       const find = await d.find(() => $("#trkEmptyFind"), 3000);
@@ -21410,46 +21470,96 @@
       return;
     }
     d.undo(() => {
-      TRK_SAMPLES = null;
+      document.querySelectorAll(".trk-tour-ghost").forEach((g) => g.remove());
       if (String(TRK_OPEN || "").startsWith("sample:")) closeTrackerPanel();
+      // on to another step with the Tracker still showing: its last picture stays until that page
+      // shows (orbTourPaint ends the hold then); the step again: it starts from empty columns
+      const again = ORB.tour && ORB_TOUR[ORB.tour.i] && ORB_TOUR[ORB.tour.i].nav === "tracker";
+      if (!again && ORB.tour && TRK_TOUR_HOLD && curViewName() === "tracker") { renderTrackerBoard(); return; }
+      TRK_SAMPLES = TRK_TOUR_HOLD ? [] : null;
       renderTracker();
     });
+    TRK_SAMPLES = [];
     renderTracker();
-    const a = await d.find(() => sel("sample:1"), 2000);
-    if (!a) return;
-    await d.go(a, "orb.tour.ptr.samples", "Sample jobs, to show how it works");
-    await d.wait(1800);
-    // one card moves along: To apply, then Applied
-    const b = sel("sample:2");
-    await d.go(b, "orb.tour.ptr.move", "Apply, and it moves to Applied");
+    await d.wait(400);
+    const [A, B] = pick;
+    A.stage = "approved"; B.stage = "applied";
+    const arrive = (c, moved) => {                   // drawn with the board, then its rise and fade
+      TRK_SAMPLES = TRK_SAMPLES.concat([c]);
+      renderTrackerBoard();
+      const n = sel(c.source_id);
+      if (n && !d.still) { n.classList.add("is-arriving"); if (moved) n.classList.add("is-just-moved"); }
+    };
+    arrive(A);
+    await d.wait(450);
+    await d.go(sel(A.source_id), "orb.tour.ptr.lands", "Made a resume? It lands here", true);
+    await d.wait(1100);
+    arrive(B, true);
+    await d.wait(450);
+    await d.go(sel(B.source_id), "orb.tour.ptr.byItself", "Applied? It moves here by itself", true);
+    await d.wait(1100);
+    await trkTourDrag(d, B, "interviewing", "orb.tour.ptr.dragAlong", "They called? Drag it along");
+    await d.wait(500);
+    await trkTourDrag(d, B, "offer", "orb.tour.ptr.dragOffer", "Got an offer? Drag it here");
     await d.wait(1000);
-    d.press(b);
+  }
+  // A drag the way a person does it: the pointer onto the card, pressed and held (the board's own
+  // lifted look), then the picture of the card held where the pointer took it, both moved in
+  // the same frame, the column under the pointer in the board's drop look and the card left behind
+  // dimmed (its dragstart look), then the release: the card is drawn in its new column, as a drop
+  // draws it. A sample is never saved: its stage changes on this page only.
+  async function trkTourDrag(d, c, col, key, words) {
+    const P = window.TailorPointer, card = $(`#trkBoard .trk-card[data-sid="${c.source_id}"]`);
+    const dest = $(`#trkBoard .trk-col[data-col="${col}"]`), board = $("#trkBoard");
+    if (!P || !P.drag || !card || !dest || !board) return;
+    await d.go(card, key, words, true, false);       // no ring: it would stay behind when the card moves
+    P.press(0);                                      // pressed and held
+    card.classList.remove("is-arriving", "is-just-moved");
+    card.classList.add("is-lifted");
+    d.undo(() => { try { P.release(); } catch { /* gone with the step */ } });
     await d.wait(250);
-    const r0 = b.getBoundingClientRect();
-    TRK_SAMPLES.find((x) => x.source_id === "sample:2").stage = "applied";
+    const r = card.getBoundingClientRect();
+    const t0 = P.tip() || { x: r.left + 18, y: r.top + r.height / 2 };
+    const ghost = card.cloneNode(true);
+    ghost.classList.add("trk-tour-ghost");
+    ghost.removeAttribute("data-sid"); ghost.removeAttribute("tabindex"); ghost.removeAttribute("id");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.width = r.width + "px"; ghost.style.height = r.height + "px";
+    // whole pixels on both sides (the pointer is drawn on whole pixels too): the card's picture
+    // keeps the very same place under the tip, every frame
+    const offX = Math.round(r.left - t0.x), offY = Math.round(r.top - t0.y);
+    const place = (x, y) => { ghost.style.left = Math.round(x) + offX + "px"; ghost.style.top = Math.round(y) + offY + "px"; };
+    place(t0.x, t0.y);
+    board.appendChild(ghost);
+    card.classList.remove("is-lifted"); card.classList.add("is-dragging");
+    // the words ride along under the card's picture (never on it)
+    P.drag(t0.x, t0.y, { label: OT(key, words), ml: -40, mt: Math.round(r.bottom - t0.y + 14) });
+    const list = dest.querySelector(".trk-col-cards") || dest, lr = list.getBoundingClientRect();
+    const t1 = { x: lr.left + (t0.x - r.left), y: lr.top + (t0.y - r.top) };
+    const cols = [...board.querySelectorAll(".trk-col")];
+    const over = (x) => cols.forEach((k) => { const q = k.getBoundingClientRect(); k.classList.toggle("is-over", x >= q.left && x < q.right); });
+    d.undo(() => { ghost.remove(); cols.forEach((k) => k.classList.remove("is-over")); });
+    const D = d.still ? 0 : 800, start = performance.now();
+    await new Promise((done) => {
+      const frame = (now) => {
+        if (!d.alive()) { done(); return; }
+        const u = D ? Math.min(1, Math.max(0, (now - start) / D)) : 1;
+        const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        const x = t0.x + (t1.x - t0.x) * e, y = t0.y + (t1.y - t0.y) * e;
+        P.drag(x, y);
+        place(x, y);
+        over(x);
+        if (u < 1) requestAnimationFrame(frame); else done();
+      };
+      requestAnimationFrame(frame);
+    });
+    if (!d.alive()) throw TOUR_STOP;
+    await d.wait(120);
+    P.release();
+    cols.forEach((k) => k.classList.remove("is-over"));
+    ghost.remove();
+    c.stage = col;                                   // dropped: drawn in its new column
     renderTrackerBoard();
-    const moved = sel("sample:2");
-    if (moved && !d.still) {
-      const r1 = moved.getBoundingClientRect();
-      moved.style.transition = "none";
-      moved.style.transform = `translate(${Math.round(r0.left - r1.left)}px, ${Math.round(r0.top - r1.top)}px)`;
-      moved.style.zIndex = "2";
-      moved.getBoundingClientRect();         // the start pose takes before the glide
-      moved.style.transition = "transform .75s cubic-bezier(.2,.7,.2,1)";
-      moved.style.transform = "";
-      await d.wait(760);
-      moved.style.transition = ""; moved.style.zIndex = "";
-    }
-    await d.go(sel("sample:2"), "orb.tour.ptr.applied", "Applied");
-    await d.wait(1400);
-    // a card opens its side panel: notes, contacts and what happened when
-    const c = sel("sample:3");
-    await d.go(c, "orb.tour.ptr.openCard", "Open a card", true);
-    await d.wait(900);
-    d.press(c);
-    trkSampleOpen("sample:3");
-    await trkDemoPanel(d);
-    await d.go(sel("sample:3"), "orb.tour.ptr.samples", "Sample jobs, to show how it works");
   }
   // The open side panel: once it has slid fully in (never a pointer on a sheet still moving), Maud's
   // bubble steps left of it, the pointer shows its notes, then presses Close.
@@ -21465,7 +21575,7 @@
     const x = $("#trkPanelClose");
     await d.go(x, "orb.tour.ptr.close", "Close");
     await d.wait(800);
-    d.press(x);
+    await d.press(x);
     d.unring();                              // no ring rides out on the closing panel
     closeTrackerPanel();
     ORB.bubbleShift = 0; orbPush();
@@ -21482,15 +21592,91 @@
     const gh = await d.find(() => $("#projIdeasConnect") || $("#projIdeasGh .proj-gh-on"), 2000);
     if (gh) await d.go(gh, "orb.tour.ptr.github", "Connect GitHub to build it");
   }
-  // Interview: the full mock, then each round on its own.
+  // Interview: a recorded interview set up the way a person does it (2026-12-18, the owner): the
+  // Recorded tile pressed, the role typed and the job description pasted from the tour's real job,
+  // the person's newest resume attached, Start pressed, and the interview's first screen shown.
+  // Nothing is made or metered: no prep, no interview, no history; the camera is never asked for
+  // (r1TourCheck). Everything goes back to the Interview page as it was.
+  // A short clip for the camera tile while that screen shows; while the app ships none, the tile
+  // keeps its real no-camera look.
+  const TOUR_IV_CLIP = "/static/tour/interview-answer.mp4";
+  let TOUR_IV_CLIP_OK = null;
+  function tourIvClip() {
+    if (TOUR_IV_CLIP_OK === null) {
+      TOUR_IV_CLIP_OK = fetch(TOUR_IV_CLIP, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
+    }
+    return TOUR_IV_CLIP_OK;
+  }
+  async function tourNewestResume() {
+    let recs = CV_RECS || [];
+    if (!recs.length) { try { recs = (await api("/api/records")).records || []; } catch { recs = []; } }
+    const r = recs.reduce((a, x) => (!a || Number(x.id) > Number(a.id) ? x : a), null);
+    if (r && r.role) return r.role;
+    // no resume made yet: the one uploaded (the onboarding's resume step), by its file name
+    try { return (await api("/api/uploads/latest-resume")).name || ""; } catch { return ""; }
+  }
   async function tourPrep(d) {
-    // the pointer by each one's name, the ring round the whole choice
-    const mock = await d.find(() => $("#prepFullMock"), 3000);
-    if (mock) { await d.go(mock.querySelector(".prep-guided-t") || mock, "orb.tour.ptr.mock", "Full mock: Round 1, then Round 2", false, mock); await d.wait(2000); }
-    const rec = $("#tileRound1");
-    if (rec) { await d.go(rec.querySelector(".prep-tile-idx") || rec, "orb.tour.ptr.recorded", "Recorded: answer on camera, get a score", false, rec); await d.wait(2000); }
-    const live = $("#tileRound2");
-    if (live) await d.go(live.querySelector(".prep-tile-idx") || live, "orb.tour.ptr.live", "Live: talk with an interviewer", false, live);
+    const tile = await d.find(() => $("#tileRound1"), 3000);
+    if (!tile) return;
+    const later = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
+    const realP = later(tourRealJob(), 4000), cvP = later(tourNewestResume(), 3000), clipP = later(tourIvClip(), 1500);
+    const app0 = PREP_APP, fill0 = PREP_FILL;
+    d.undo(() => {
+      r1TourCheckEnd();
+      const role = $("#prepOpenRole"); if (role) role.blur();
+      const jd = $("#prepOpenJd"); if (jd) jd.blur();
+      PREP_APP = app0; PREP_FILL = fill0;
+      showPrepChoices();
+    });
+    PREP_APP = blankPrepApp();                       // the setup opens empty, and asks the engine nothing
+    PREP_FILL = null;
+    await d.go(tile.querySelector(".prep-tile-idx") || tile, "orb.tour.ptr.recTile", "A recorded interview", false, tile);
+    await d.wait(700);
+    await d.press(tile);
+    tile.click();                                    // the tile's own click: the setup page opens
+    const real = await realP;
+    const role = await d.find(() => $("#prepOpenRole"), 2000), jd = $("#prepOpenJd");
+    if (!role || !jd || !real) return;
+    const title = String(real.job.title || "").trim();
+    await d.go(role, "orb.tour.ptr.role", "The role you are interviewing for", true);
+    try { role.focus({ preventScroll: true }); } catch { /* typed all the same */ }
+    for (let i = 1; i <= title.length; i++) {
+      role.value = title.slice(0, i); PREP_APP.role = role.value;
+      await d.wait(d.still ? 0 : 38);
+    }
+    await d.wait(400);
+    await d.go(jd, "orb.tour.ptr.jd", "Paste the job description", true);
+    try { jd.focus({ preventScroll: true }); } catch { /* pasted all the same */ }
+    await d.wait(250);
+    const text = String((DETAIL_CACHE[real.job.source_id] || {}).jd || real.jd).trim();
+    jd.value = text; PREP_APP.jd = text;             // one paste: all of it at once, the box at its end
+    jd.scrollTop = jd.scrollHeight;
+    await d.wait(700);
+    try { jd.scrollTo({ top: 0, behavior: d.still ? "auto" : "smooth" }); } catch { jd.scrollTop = 0; }
+    await d.wait(500);
+    jd.blur();
+    PREP_APP.company = coName(real.job) || "";
+    const cv = await cvP, attach = $("#view-prep .prep-open-attach");
+    if (cv && attach) {
+      // pressed, never clicked: the file window never opens; the field takes the newest resume
+      await d.go(attach, "orb.tour.ptr.attach", "Attach the resume you used", true);
+      await d.wait(500);
+      await d.press(attach);
+      PREP_APP.cvName = cv;
+      renderPrepOpen();                              // the field drawn again, with the name in it
+      const again = $("#view-prep .prep-open-attach");
+      if (again) await d.go(again, "orb.tour.ptr.attach", "Attach the resume you used", true);
+      await d.wait(900);
+    }
+    const start = $("#prepStart");
+    if (!start) return;
+    await d.go(start, "orb.tour.ptr.startIv", "Start interview");
+    await d.wait(500);
+    await d.press(start);
+    r1TourCheck({ id: null, role: title, company: PREP_APP.company }, (await clipP) ? TOUR_IV_CLIP : "");
+    const frame = await d.find(() => $("#r1Frame"), 1500);
+    if (frame) await d.go(frame, "orb.tour.ptr.onCamera", "Answer on camera, get a score", true, false);
+    await d.wait(3000);
   }
   function orbShowNudge(n) {
     const box = $("#orbMsg");

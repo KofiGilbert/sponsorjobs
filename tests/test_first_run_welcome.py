@@ -116,7 +116,7 @@ def test_the_tour_never_moves_or_draws_maud():
     # scrolling column), hugging the one thing it rings, nothing moved
     assert "#tourRings .tour-ring-box" in CSS and "border: 2px solid #1E5BFF" in CSS
     assert "const RING_GAP = 2" in JS and "function ringOn(" in JS and "function ringOff(" in JS
-    assert "orbPoint(" in _fn("orbTourRing")
+    assert "ringOn(tab)" in _fn("orbTourRing")
     # the demos move the Autofill pointer only, never Maud, and say "stop" on every way out
     demo = JS[JS.index("  const TOUR_STOP"):JS.index("  function orbShowNudge(n) {")]
     assert "window.TailorPointer" in demo and "glide: ms" in demo
@@ -147,7 +147,8 @@ def test_the_words_in_every_language():
         # Maud's bubble: the welcome and each step stay short
         assert len(d["orb.welcome"]) <= 110, lang
         for k in keys[4:10]:
-            assert len(d[k]) <= 110, (lang, k)
+            # (2026-12-18) the Tracker step is the owner's own sentence for its story: a little longer
+            assert len(d[k]) <= (145 if k == "orb.tour.tracker" else 110), (lang, k)
 
 
 # --------------------------------------------------------------------------- C. page lines
@@ -214,7 +215,8 @@ def test_maud_points_with_the_autofill_pointer():
 def test_the_tour_points_at_each_tab_and_esc_does_not_end_it():
     ring = _fn("orbTourRing")
     assert 'document.querySelector(`.nav-item[data-nav="${step.nav}"]`)' in ring
-    assert "orbPoint([[tab, step.name[0], step.name[1]]], true)" in ring
+    # the pointer ON the tab (where a press goes), with its name
+    assert "{ on: true, stay: true, now: true, glide: ms }" in ring and "OT(step.name[0], step.name[1])" in ring
     # (2026-12-18, the owner) the tour is required: Esc neither skips nor ends it
     assert 'if (e.key !== "Escape" || !ORB.tour) return;' not in JS
     orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
@@ -335,9 +337,10 @@ def test_each_step_starts_clean_and_the_label_rides_with_its_target():
     # the bubble gives focus back only to a box being typed in, never to Back or Next
     orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
     assert "/^(INPUT|TEXTAREA)$/.test(act.tagName)" in orb
-    # the Resumes step waits for the template pictures on screen (8 s at most)
+    # the Resumes step waits for the one picture it rings (3 s at most), and rings the paper alone
     cvs = _fn("tourCvs")
-    assert "naturalWidth > 0" in cvs and "i < 40" in cvs
+    assert "naturalWidth > 0" in cvs and "i < 30" in cvs and "d.wait(100)" in cvs
+    assert 'true, paper);' in cvs
 
 
 def test_the_tour_shows_real_jobs_never_invented_ones():
@@ -351,10 +354,18 @@ def test_the_tour_shows_real_jobs_never_invented_ones():
 def test_the_tours_tracker_never_flashes_the_empty_card():
     # the hold is set before the page is opened, and the board gets the samples in the same paint
     paint = _fn("orbTourPaint")
-    assert paint.index('trkTourHold(ORB_TOUR[t.i].nav === "tracker")') < paint.index("navTo(step.nav)")
+    assert paint.index('trkTourHold(toTrk)') < paint.index("navTo(step.nav)")
+    # leaving the Tracker step: the hold ends only once the next page shows (the owner saw the empty
+    # board during the glide to the next tab)
+    assert 'if (toTrk || curViewName() !== "tracker") trkTourHold(toTrk);' in paint
+    assert "tab.click();\n          if (!toTrk) trkTourHold(false);" in paint
+    assert 'curViewName() === "tracker") { renderTrackerBoard(); return; }' in _fn("tourTracker")
     assert "trkTourHold(false);" in _fn("orbTourClear")
-    assert "!TRK_TOUR_HOLD" in _fn("trkEmptyCard")
-    assert "TRK_SAMPLES = trkTourSamples();" in _fn("renderTrackerBoard")
+    assert "!TRK_TOUR_HOLD" in _fn("trkBlank") and "TRK_LOADED" in _fn("trkBlank")
+    # no floating empty card at all: the empty board is the To apply column's own line and buttons
+    assert "trk-empty-card" not in JS and "trk-empty-wrap" not in JS and "trkEmptyCard" not in JS
+    assert "tracker.emptyH" not in JS
+    assert "TRK_SAMPLES = [];" in _fn("renderTrackerBoard")      # the story starts on empty columns
     # outside the tour, only the engine's answer says the board is empty (never the local copy)
     load = _fn("loadTracker")
     assert "TRK_LOADED = true" not in load
@@ -362,9 +373,9 @@ def test_the_tours_tracker_never_flashes_the_empty_card():
 
 
 def test_samples_have_real_logos_and_rings_only_go_round_things_to_click():
-    # the samples are the first 3 jobs whose real logo loads, by Home's own test (no letter tiles)
+    # the samples are the first jobs whose real logo loads, by Home's own test (no letter tiles)
     prep = _fn("trkTourSamplesPrep")
-    assert "withLogos((LAST_JOBS || []).filter(fit), 3)" in prep and "feedParams(pg)" in prep
+    assert "withLogos((LAST_JOBS || []).filter(fit), TRK_TOUR_N)" in prep and "feedParams(pg)" in prep
     assert "trkTourSamplesPrep();" in _fn("orbTourPaint")
     # a line to read gets the pointer and its words, never a ring
     assert "ring === false ? null" in JS
@@ -381,3 +392,44 @@ def test_a_label_never_sits_on_the_pages_words():
     assert "new MutationObserver(refit)" in ov and "const REFIT_MS = 250;" in ov
     assert 'setInterval(() => { if (cur && shown) follow(); }, 500)' in ov   # the place followed, no full refit
     assert "fitAt = 0; fit(m);" in ov                  # a new target is placed afresh
+
+
+def test_every_page_change_comes_from_the_pointers_press():
+    paint = _fn("orbTourPaint")
+    # the pointer reaches the tab, presses it (its own pressed look, the arrow's dip), then clicks it
+    assert paint.index('tab.classList.add("tour-press")') < paint.index("window.TailorPointer?.press(TOUR_PRESS_MS)") < paint.index("tab.click()")
+    assert "}, ms + 60);" in paint and "}, TOUR_PRESS_MS);" in paint
+    assert "clearTimeout(ORB.tourNavTimer);" in _fn("orbDemoStop")
+    css = (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
+    assert ".nav-item.tour-press { box-shadow: none !important; animation: none; transform: scale(0.98); }" in css
+    # in a page, a press is awaited before what it does
+    for fn, line in (("tourJobs", "await d.press(sum);\n    dd.open = true;"), ("tourJobs", "await d.press(row);"),
+                     ("trkDemoPanel", "await d.press(x);"), ("tourPrep", "await d.press(tile);\n    tile.click();")):
+        assert line in _fn(fn), (fn, line)
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert "function press(ms)" in ov and "function drag(x, y, opts)" in ov and ".p.down svg { transform: scale(.84); }" in ov
+
+
+def test_the_tracker_story_drags_like_a_person():
+    t = _fn("tourTracker")
+    assert t.index('"Made a resume? It lands here"') < t.index('"Applied? It moves here by itself"') < t.index('"They called? Drag it along"')
+    assert 'trkTourDrag(d, B, "offer", "orb.tour.ptr.dragOffer", "Got an offer? Drag it here")' in t
+    assert "TRK_SAMPLES = TRK_TOUR_HOLD ? [] : null;" in t          # Back into the step: empty again
+    drag = _fn("trkTourDrag")
+    # pressed and held with the board's lifted look, then card and pointer move in the same frame
+    assert drag.index("P.press(0);") < drag.index('card.classList.add("is-lifted");') < drag.index("await d.wait(250);")
+    assert "P.drag(x, y);\n        place(x, y);" in drag and "requestAnimationFrame(frame)" in drag
+    assert 'card.classList.add("is-dragging")' in drag and 'classList.toggle("is-over"' in drag
+    assert "P.release();" in drag and "renderTrackerBoard();" in drag
+    assert "trkMove(" not in drag and "api(" not in drag                     # a sample is never saved
+
+
+def test_the_interview_step_makes_nothing_and_asks_for_no_camera():
+    p = _fn("tourPrep")
+    for banned in ("startFromSetup", "/api/preps", "/api/screens", "getUserMedia", "prepOpenCvFile", "attach.click"):
+        assert banned not in p, banned
+    assert "r1TourCheck(" in p and "PREP_APP = app0; PREP_FILL = fill0;" in p and "showPrepChoices();" in p
+    chk = _fn("r1TourCheck")
+    assert "getUserMedia" not in chk and "r1OpenStream" not in chk and "api(" not in chk
+    assert 'const TOUR_IV_CLIP = "/static/tour/interview-answer.mp4";' in JS
+    assert "await d.wait(3000);" in p and '"Answer on camera, get a score", true, false)' in p

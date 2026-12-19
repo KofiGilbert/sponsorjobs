@@ -66,13 +66,13 @@ const prelude = `
   const HOSTS = {};
 `;
 const body = [konst("TRK_IC", "}"), konst("TRK_COLS", "]"), konst("TRK_REASON", "}")].concat(["trkRenderDueChip", "trkIcon", "trkColOf", "trkColName", "trkDropStage", "trkDropOn", "trkState",
-  "trkCloseReason", "trkLozHtml", "trkBuilt", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkSampleLoz", "trkEmptyCard", "trkPanelActions",
+  "trkCloseReason", "trkLozHtml", "trkBuilt", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkSampleLoz", "trkBlank", "trkStartHtml", "trkStartWire", "trkPanelActions",
   "trkLinkForm", "trkIsExpired", "trkPanelAsk", "trkStatusSelect", "trkClosedRecently", "renderTrackerBoard", "renderTrackerTable"].map(fn)).join("\n");
 const api = new Function(`${prelude}\n${body}\n
   return { TRK_COLS, trkColOf, trkDropStage, trkDropOn, trkState, trkAction, trkVisible, trkCardDate, trkCardHtml, trkPanelActions, trkPanelAsk,
     trkStatusSelect, renderTrackerBoard, renderTrackerTable, MOVES, HOSTS, setCards: (c) => { TRK_CARDS = c; }, TRK_FILTER,
     trkRenderDueChip,
-    showOlder: (v) => { TRK_SHOW_OLDER = v; } };`)();
+    showOlder: (v) => { TRK_SHOW_OLDER = v; }, setLoaded: (v) => { TRK_LOADED = v; }, setHold: (v) => { TRK_TOUR_HOLD = v; } };`)();
 // A day this many days back, as the engine sends it (local calendar).
 const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -234,6 +234,21 @@ api.setCards([saved]);
 api.renderTrackerBoard();
 eq((host.innerHTML.match(/<section class="trk-col/g) || []).length, 5, "empty columns stay");
 eq((host.innerHTML.match(/class="trk-col-hint"/g) || []).length, 4, "each empty column says one line");
+// ---- a tracker with no job: no box over the board, To apply's own line with Find jobs under it
+api.setCards([]);
+api.renderTrackerBoard();
+assert(!/trkEmptyFind/.test(host.innerHTML), "not loaded yet: no Find jobs");
+api.setLoaded(true);
+api.renderTrackerBoard();
+const blankTodo = host.innerHTML.split('data-col="applied"')[0];
+assert(/Jobs you save or tailor land here<\/div>\s*<div class="trk-col-start">/.test(blankTodo), "the empty board: To apply's line, then its buttons");
+assert(/id="trkEmptyFind"/.test(blankTodo) && /id="trkEmptyAdd"/.test(blankTodo), "Find jobs and Add a job by hand, in To apply");
+eq((host.innerHTML.match(/trk-col-start/g) || []).length, 1, "only To apply carries them");
+assert(!/trk-empty|is-blank/.test(host.innerHTML), "no centred box, nothing faint");
+api.setHold(true);
+api.renderTrackerBoard();
+assert(!/trkEmptyFind|trkEmptyAdd/.test(host.innerHTML), "the tour's story: no Find jobs or Add a job");
+api.setHold(false); api.setLoaded(false);
 
 // ---- the table: the same lozenges, no controls in a row
 api.setCards(ALL);
