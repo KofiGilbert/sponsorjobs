@@ -27,7 +27,7 @@ const LINE = "Your choice: answer “" + NAME + "”, then I'll carry on.";
 // ---- 1. the bar ----------------------------------------------------------------------------------
 function bar() {
   const src = "const T = (k, f) => f; const FILL_CTX = { company: '' }; let TRAIL_CLOSED = false, AGENT_LIVE = true;\n"
-    + "let NEEDS_N = 0; let said = []; const say = (m) => said.push(m); const $ = () => null; const didButton = () => {};\n"
+    + "let NEEDS_N = 0; let said = []; const say = (m) => said.push(m); const $ = () => null; const didButton = () => {}; const tourFillQuiet = () => false;\n"
     + "const window = { tailorShell: { guideStep: async () => ({ n: 0 }) } };\n"
     + "const applyMessage = (r) => (r && r.agent && r.agent.message) || '';\n"
     + cut("  function guideLine(r) {", "  let GUIDE_MSG = null;")
