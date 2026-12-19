@@ -282,6 +282,7 @@ function ensurePane() {
   // pane_preload.js: notices the person signing in on a job site (saved sign-ins, 2026-12-02).
   // It runs in its own isolated world and gives the site nothing.
   pane = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "pane_preload.js") } });
+  try { pane.setBackgroundColor("#ffffff"); } catch { /* older Electron: its default */ }   // no black frame before a page draws
   win.contentView.addChildView(pane);
   if (orb) orb.raise();                     // the Orb stays above the pane (orb_view.js)
   const wc = pane.webContents;

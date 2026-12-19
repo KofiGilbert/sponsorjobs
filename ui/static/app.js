@@ -21670,6 +21670,7 @@
     if (P && P.applyOn && P.applyOn()) document.getElementById("bbLeave")?.click();
     else if (P && P.isOpen && P.isOpen("browser")) P.close();
     try { window.tailorShell?.closeBrowser?.(); } catch { /* the pane closes with the app */ }
+    orbDeskEnd();                    // the practice application is over: Maud puts the computer away
   }
   async function tourTailorApply(d, btn) {
     const sid = btn.dataset.fdTailor;
