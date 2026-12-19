@@ -3759,15 +3759,45 @@ def templates_suggest():
     return jsonify(_suggest_template(jd))
 
 
-def _template_preview_pdf(name):
-    """Render (or reuse the cached) preview PDF of a template filled with NEUTRAL
-    placeholder data (John Doe), through the SAME one-page-fitting path the real app
-    uses. Deterministic, cached by content hash. Returns the path or None."""
+# Template previews shipped inside the installed app (2026-12-18). On a brand-new account every
+# template compiled on first view, all at once, and the Resumes page showed blank white cards for
+# 11 seconds (measured on a fast Mac with a fresh data folder). The release build now renders
+# every template's preview with the frozen engine itself (`SponsorJobs --prerender-previews`,
+# .github/workflows/release.yml) and ships them here. The files are named by the same key as the
+# cache, which hashes the template's .tex, its manifest sections and the page builder, so a changed
+# template never shows an old picture: its key is new, nothing shipped matches, and it compiles.
+SHIPPED_PREVIEWS = ROOT / "dist-data" / "template-previews"
+
+
+def _shipped_previews() -> Path:
+    """The shipped previews folder; TAILOR_SHIPPED_PREVIEWS points it elsewhere (the tests keep a
+    dev checkout's own prerendered folder out of every other test this way)."""
+    return Path(os.environ.get("TAILOR_SHIPPED_PREVIEWS") or SHIPPED_PREVIEWS)
+
+
+# The release ships each preview's PDF and its picture at every width the template cards ask for:
+# 440 px for the Resumes strip, 600 px for the More templates page. Only the big preview window,
+# whose width follows the screen, renders from the shipped PDF (a fraction of a second).
+SHIPPED_WIDTHS = (440, 600)
+WARM_WIDTHS = (440, 600)
+_PREVIEW_LOCKS: dict[str, threading.RLock] = {}
+_PREVIEW_LOCKS_GUARD = threading.Lock()
+
+
+def _preview_lock(tname: str) -> threading.RLock:
+    """One lock per template, so the start-up warm-up and a page request never compile or render
+    the same preview at the same time (the second waits and reuses the first one's file)."""
+    with _PREVIEW_LOCKS_GUARD:
+        return _PREVIEW_LOCKS.setdefault(tname, threading.RLock())
+
+
+def _template_preview_spec(name):
+    """Everything a template's preview is built from, and the cache key over all of it:
+    (tex, template name, sample profile, sections, headings, key)."""
     import hashlib
     import json as _json
 
     from intake.template_manifest import headings, load_manifest, sections
-    from tailoring.assembler import assemble_cv
     tex, tname = _load_template(name)
     profile = _placeholder_profile()
     man = load_manifest(tname)
@@ -3789,12 +3819,128 @@ def _template_preview_pdf(name):
     builder = _module_fingerprint(_asm)
     key = hashlib.sha1((tex + _json.dumps(profile, sort_keys=True)
                         + repr(secs) + repr(sorted(heads.items()))).encode("utf-8") + builder).hexdigest()[:10]
-    out_pdf = WORKDIR / f"preview-{tname}-{key}.pdf"
-    if not out_pdf.exists():
-        WORKDIR.mkdir(parents=True, exist_ok=True)
-        assemble_cv(tex, profile, "", None, WORKDIR,
-                    jobname=out_pdf.stem, tailor=False, sections=secs, headings=heads)
+    return tex, tname, profile, secs, heads, key
+
+
+def _adopt_shipped_preview(out_pdf: Path) -> bool:
+    """Copy the shipped preview named like `out_pdf` (and its shipped PNGs) into the cache.
+    False when the app ships none for this key (a dev run, or a template changed since the build).
+    The PDF keeps its build time and the PNGs are copied after it, so each PNG counts as fresh."""
+    shipped = _shipped_previews()
+    src = shipped / out_pdf.name
+    if not src.is_file():
+        return False
+    import shutil
+    try:
+        out_pdf.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out_pdf.with_name(out_pdf.name + ".part")
+        shutil.copy2(src, tmp)
+        os.replace(tmp, out_pdf)
+        for png in shipped.glob(out_pdf.stem + "*.png"):
+            dst = out_pdf.with_name(png.name)
+            tmp = dst.with_name(dst.name + ".part")
+            shutil.copyfile(png, tmp)
+            os.replace(tmp, dst)
+    except OSError:
+        return False
+    return out_pdf.exists()
+
+
+def _template_preview_pdf(name, workdir=None, adopt=True):
+    """Render (or reuse the cached) preview PDF of a template filled with NEUTRAL
+    placeholder data (John Doe), through the SAME one-page-fitting path the real app
+    uses. Deterministic, cached by content hash; a fresh install starts from the previews it
+    ships (SHIPPED_PREVIEWS). Returns the path or None."""
+    from tailoring.assembler import assemble_cv
+    tex, tname, profile, secs, heads, key = _template_preview_spec(name)
+    workdir = Path(workdir or WORKDIR)
+    out_pdf = workdir / f"preview-{tname}-{key}.pdf"
+    if out_pdf.exists():
+        return out_pdf
+    with _preview_lock(tname):
+        if not out_pdf.exists() and not (adopt and _adopt_shipped_preview(out_pdf)):
+            workdir.mkdir(parents=True, exist_ok=True)
+            assemble_cv(tex, profile, "", None, workdir,
+                        jobname=out_pdf.stem, tailor=False, sections=secs, headings=heads)
     return out_pdf if out_pdf.exists() else None
+
+
+def _template_thumb_png(name, w: int = 440, workdir=None, adopt=True):
+    """The first-page PNG of a template's preview at width `w`, rendered once and cached beside
+    the PDF (440 is the plain `.png`, other widths `-<w>.png`). None when it cannot render."""
+    out_pdf = _template_preview_pdf(name, workdir=workdir, adopt=adopt)
+    if not out_pdf:
+        return None
+    png = out_pdf.with_suffix(".png") if w == 440 else out_pdf.with_name(f"{out_pdf.stem}-{w}.png")
+    with _preview_lock(png.name):
+        if not (png.exists() and png.stat().st_mtime >= out_pdf.stat().st_mtime):
+            from tailoring.preview import render_thumbnail_png
+            render_thumbnail_png(out_pdf, png, width=w, dpi=220 if w <= 1600 else 300)
+    return png if png.exists() else None
+
+
+def warm_template_previews(widths=WARM_WIDTHS) -> int:
+    """Make sure every template's preview is ready before anyone opens the Resumes page: one
+    template at a time (never all at once, which is what made the first view slow), the strip's
+    featured templates first. Shipped previews are only copied, so on an installed app this is
+    quick. Returns how many could not render. Never raises."""
+    failed = 0
+    try:
+        names = [t["name"] for t in sorted(_templates(), key=lambda t: (not t["featured"], t["order"], t["name"]))]
+    except Exception:                             # noqa: BLE001 - a warm-up only
+        return 0
+    for n in names:
+        try:
+            for w in widths:
+                if _template_thumb_png(n, w) is None:
+                    failed += 1
+                    break
+        except Exception:                         # noqa: BLE001 - the page still renders it on demand
+            failed += 1
+    return failed
+
+
+def _start_template_warmup() -> None:
+    """The warm-up runs on one background thread from engine start (main)."""
+    threading.Thread(target=warm_template_previews, name="template-previews", daemon=True).start()
+
+
+def prerender_template_previews(out_dir=None, widths=SHIPPED_WIDTHS, check: bool = False) -> list[str]:
+    """Release build step: render every template's preview PDF and PNGs (at `widths`) into
+    `out_dir` (default the shipped previews folder), the folder the installed app reads first. Run by the
+    FROZEN engine (`SponsorJobs --prerender-previews`), so the file names carry the installed
+    app's own key. `check=True` builds nothing and only reports templates whose shipped files
+    are missing. Returns the names that failed (empty when all are there)."""
+    import shutil
+    import tempfile
+    out = Path(out_dir or _shipped_previews())
+    names = [t["name"] for t in _templates()]
+    failed: list[str] = []
+    if check:
+        for n in names:
+            _tex, tname, _prof, _secs, _heads, key = _template_preview_spec(n)
+            stem = f"preview-{tname}-{key}"
+            want = [out / f"{stem}.pdf"] + [out / (f"{stem}.png" if w == 440 else f"{stem}-{w}.png") for w in widths]
+            if not all(f.is_file() and f.stat().st_size > 0 for f in want):
+                failed.append(n)
+        return failed
+    out.mkdir(parents=True, exist_ok=True)
+    for old in list(out.glob("preview-*.pdf")) + list(out.glob("preview-*.png")):
+        old.unlink(missing_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="sj-previews-"))
+    try:
+        for n in names:
+            pdf = _template_preview_pdf(n, workdir=work, adopt=False)
+            pngs = [_template_thumb_png(n, w, workdir=work, adopt=False) for w in widths] if pdf else []
+            if not pdf or not pngs or not all(pngs):
+                failed.append(n)
+                continue
+            shutil.copy2(pdf, out / pdf.name)
+            for png in pngs:
+                shutil.copyfile(png, out / png.name)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return failed
 
 
 def _module_fingerprint(mod) -> bytes:
@@ -3842,18 +3988,12 @@ def template_thumb(name):
     preview window fill edge-to-edge (an image has no PDF-viewer grey gutter, and Chromium's
     viewer ignored every fit option inside a frame, 2026-10-26). `?w=` picks the width; each
     width is cached alongside the preview PDF."""
-    out_pdf = _template_preview_pdf(name)
-    if not out_pdf:
-        return ("", 404)
     w = _thumb_width(request.args.get("w"))
-    png = out_pdf.with_suffix(".png") if w == 440 else out_pdf.with_name(f"{out_pdf.stem}-{w}.png")
     try:
-        if not (png.exists() and png.stat().st_mtime >= out_pdf.stat().st_mtime):
-            from tailoring.preview import render_thumbnail_png
-            render_thumbnail_png(out_pdf, png, width=w, dpi=220 if w <= 1600 else 300)
+        png = _template_thumb_png(name, w)
     except Exception:
         return ("", 404)
-    if not png.exists():
+    if not png:
         return ("", 404)
     resp = send_file(png, mimetype="image/png", max_age=0)
     resp.headers["Cache-Control"] = "no-store"
@@ -24384,6 +24524,7 @@ def main() -> None:
     start_auto_updater()   # keep the job feed fresh on its own (only if RESUME_AGENT_AUTOUPDATE=1)
     start_background_loop()  # closed postings, Auto's notices, the Autopilot (every 30 s)
     _start_feed_download()  # the job list downloads in the background from launch, never in a request
+    _start_template_warmup()  # every template preview ready before the Resumes page asks (2026-12-18)
     server_only = "--server-only" in sys.argv or os.environ.get("TAILOR_SERVER_ONLY") == "1"
     # TAILOR_PORT lets a test engine run beside the installed app (which owns 57000). Without
     # it, a second engine fails to start and its caller's requests land on the installed app's

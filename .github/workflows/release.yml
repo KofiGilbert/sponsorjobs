@@ -145,6 +145,17 @@ jobs:
         shell: bash
         run: python packaging/latex_check.py --as-installed dist/SponsorJobs --out .tinytex/check
 
+      # Every template's preview ships inside the app, so a new account's Resumes page shows the
+      # templates at once instead of blank cards while each one compiles (2026-12-18). The FROZEN
+      # engine renders them with the bundled LaTeX, so the files carry the installed app's own
+      # cache key, then a second run checks that each template finds its shipped preview.
+      - name: Pre-render the template previews
+        shell: bash
+        run: |
+          exe=dist/SponsorJobs/SponsorJobs; [ -f "$exe.exe" ] && exe="$exe.exe"
+          "$exe" --prerender-previews
+          "$exe" --prerender-previews --check
+
       # The installer file names carry package.json's version (SponsorJobs-Setup-<v>.exe,
       # SponsorJobs-<v>-arm64.dmg). Make that the tag's version so the asset matches the release.
       - name: Set the shell version from the tag
