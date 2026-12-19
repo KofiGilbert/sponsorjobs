@@ -371,3 +371,10 @@ def test_samples_have_real_logos_and_rings_only_go_round_things_to_click():
     jobs = _fn("tourJobs")
     assert '"Does it sponsor your visa?", true, false)' in jobs
     assert '"Project ideas for that role", !cat, false)' in _fn("tourProjects")
+
+
+def test_a_label_never_sits_on_the_pages_words():
+    ov = (ROOT / "extension/pointer_overlay.js").read_text(encoding="utf-8")
+    assert "function textLines(" in ov and "const wc = over(words, L, T), pc = over(press, L, T);" in ov
+    assert "new MutationObserver(" in ov
+    assert "fitAt = 0; fit(m);" in ov                  # a new target is placed afresh

@@ -251,7 +251,22 @@
     }, true);
   } catch (e) { /* no document */ }
   // a window the site opens later (no scroll): looked for twice a second while a pointer is out
-  try { setInterval(() => { if (cur && shown) follow(); }, 500); } catch (e) { /* no timers */ }
+  // ...and the label's place looked at again (the page may have moved under it: a card sliding in)
+  try { setInterval(() => { if (cur && shown) { cur.fitted = ""; follow(); } }, 500); } catch (e) { /* no timers */ }
+  // (2026-12-18) and at once when the page itself changes (cards drawn in under a resting label):
+  // one look per frame at most, so a busy page costs no more than the throttle in fit() allows
+  let refitFrame = 0;
+  try {
+    new MutationObserver(() => {
+      if (!cur || !shown || refitFrame) return;
+      refitFrame = requestAnimationFrame(() => {
+        refitFrame = 0;
+        if (!cur || !shown) return;
+        if (Date.now() - fitAt > 80) fitAt = 0;        // the page changed: measure it again now
+        cur.fitted = ""; follow();
+      });
+    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  } catch (e) { /* no document */ }
   // (2026-11-27, the owner: "Your turn: check and submit" read "Your turn: check and" at the
   // pane's right edge) The label always stays whole inside the page: when it would run past the
   // right edge it moves left, under the arrow; past the bottom, above it. Worked out from where
@@ -272,42 +287,143 @@
     // (2026-12-12, the owner: the label sat on Walmart's SMS text and its "Read more" link) the label
     // never covers something the person can press: the first of a few places (as above, under the
     // arrow, above, to the left) that covers none, else the one that covers least
+    // the page's words are measured at most every 120 ms (a scroll moves the label many times a
+    // second): in between it keeps its last clear place, and looks again once the page is still
+    const now = Date.now();
+    if (now - fitAt < 120 && fitBest) {
+      tag.style.marginLeft = fitBest.ml + "px";
+      tag.style.marginTop = fitBest.mt + "px";
+      clearTimeout(fitAgain);
+      fitAgain = setTimeout(() => { fitAt = 0; if (cur && shown) { cur.fitted = ""; follow(); } }, 140);
+      return;
+    }
     const best = clearSpot(m, w, h, ml, mt, vw, vh);
+    fitAt = now; fitBest = best;
     tag.style.marginLeft = best.ml + "px";
     tag.style.marginTop = best.mt + "px";
   }
+  let fitAt = 0, fitBest = null, fitAgain = null;
   const PRESSABLE = "a[href], button, input:not([type='hidden']), select, textarea, label, summary, [role='button'], [role='link'], "
     + "[role='checkbox'], [role='radio'], [role='combobox'], [role='option'], [role='switch'], [role='tab'], [contenteditable='true']";
   function pressables(vw, vh) {
     const out = [];
     try {
+      const it = cur && cur.el, fade = new Map();
       for (const n of document.querySelectorAll(PRESSABLE)) {
-        if (ours(n)) continue;
+        if (ours(n) || (it && n !== it && n.contains && n.contains(it))) continue;   // may sit on a tile holding the target, never on the target
         const r = n.getBoundingClientRect();
         if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue;
+        if (!drawn(n, fade)) continue;                    // a control on a page not open is not there
         out.push(r);
         if (out.length > 600) break;
       }
     } catch (e) { /* no document */ }
     return out;
   }
+  // (2026-12-18, the owner: the tour's "Does it sponsor your visa?" sat on the job's Pay line) nor
+  // any words on the page: every line of visible text is measured too (its own line boxes, so the
+  // blank space beside a short line stays free)
+  // is it really drawn: visible, and not see-through (its own or any parent's opacity)
+  function drawn(e, fade) {
+    const alpha = (x) => {
+      if (!x || x === document.documentElement) return 1;
+      if (fade.has(x)) return fade.get(x);
+      const v = (parseFloat(getComputedStyle(x).opacity) || 0) * alpha(x.parentElement);
+      fade.set(x, v);
+      return v;
+    };
+    try { return getComputedStyle(e).visibility === "visible" && alpha(e) >= 0.05; } catch (err) { return true; }
+  }
+  function textLines(vw, vh) {
+    const out = [];
+    try {
+      // what the page really draws: a hidden or see-through part (visibility, opacity), and the
+      // part of a scrolled pane outside its box, are left out; a part not drawn at all
+      // (display: none, a page not open) is skipped whole
+      const fade = new Map(), box = new Map(), ALL = { l: -1e9, t: -1e9, r: 1e9, b: 1e9 };
+      const alpha = (e) => {
+        if (!e || e === document.documentElement) return 1;
+        if (fade.has(e)) return fade.get(e);
+        const v = (parseFloat(getComputedStyle(e).opacity) || 0) * alpha(e.parentElement);
+        fade.set(e, v);
+        return v;
+      };
+      const clip = (e) => {
+        if (!e || e === document.documentElement) return ALL;
+        if (box.has(e)) return box.get(e);
+        const up = clip(e.parentElement), cs = getComputedStyle(e);
+        let c = up;
+        if (/(hidden|auto|scroll|clip)/.test(cs.overflowX + " " + cs.overflowY)) {
+          const r = e.getBoundingClientRect();
+          c = { l: Math.max(up.l, r.left), t: Math.max(up.t, r.top), r: Math.min(up.r, r.right), b: Math.min(up.b, r.bottom) };
+        }
+        box.set(e, c);
+        return c;
+      };
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+        // (a page not open here is see-through and hidden, not display: none: skipped whole too)
+        acceptNode: (x) => {
+          if (x.nodeType !== 1) return NodeFilter.FILTER_ACCEPT;
+          if (ours(x) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(x.tagName) || !x.getClientRects().length) return NodeFilter.FILTER_REJECT;
+          const cs = getComputedStyle(x);
+          return cs.opacity === "0" || cs.visibility !== "visible" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+        },
+      });
+      const range = document.createRange();
+      let n = 0;
+      for (let t = walk.nextNode(); t && n < 3000; t = walk.nextNode()) {
+        const el = t.parentElement;
+        if (!el || !/\S/.test(t.nodeValue || "")) continue;
+        n++;
+        if (getComputedStyle(el).visibility !== "visible" || alpha(el) < 0.05) continue;
+        const c = clip(el);
+        range.selectNodeContents(t);
+        for (const q of range.getClientRects()) {
+          const r = { left: Math.max(q.left, c.l), top: Math.max(q.top, c.t), right: Math.min(q.right, c.r), bottom: Math.min(q.bottom, c.b) };
+          if (r.right - r.left < 2 || r.bottom - r.top < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue;
+          out.push(r);
+        }
+      }
+    } catch (e) { /* no document */ }
+    return out;
+  }
   function clearSpot(m, w, h, ml0, mt0, vw, vh) {
     const base = m.x + ARROW_W + GAP_X;
-    const cands = [[ml0, mt0], [-(ARROW_W + GAP_X), ARROW_H], [ml0, -(h + 4)], [-(w + ARROW_W + 2 * GAP_X), 0], [-(w + ARROW_W + 2 * GAP_X), -(h + 4)]];
-    const rects = pressables(vw, vh);
-    let best = null;
+    const LEFT = -(w + ARROW_W + 2 * GAP_X), UP = -(h + 4);
+    // where it is asked to go, then left of the arrow, above, below, right (each also nudged)
+    const cands = [[ml0, mt0], [LEFT, 0], [LEFT, UP], [LEFT, ARROW_H - 8], [ml0, UP], [-(ARROW_W + GAP_X), UP],
+      [-(ARROW_W + GAP_X), ARROW_H], [ml0, ARROW_H], [0, 0], [0, UP], [0, ARROW_H],
+      [LEFT, -(2 * h + 8)], [-(ARROW_W + GAP_X), -(2 * h + 8)], [LEFT, 2 * h + 8], [-(ARROW_W + GAP_X), ARROW_H + h + 8]];
+    const press = pressables(vw, vh), words = textLines(vw, vh);
+    const over = (rects, L, T) => {
+      let c = 0;
+      for (const r of rects) {
+        const x = Math.min(L + w, r.right) - Math.max(L, r.left), y = Math.min(T + h, r.bottom) - Math.max(T, r.top);
+        if (x > 0 && y > 0) c += x * y;
+      }
+      return c;
+    };
+    // none of those clear: the nearest clear place further up or down (a column of text often has
+    // blank space a few lines away), nearest first
+    const far = [];
+    for (let k = 1; k <= 7; k++) {
+      for (const dy of [ARROW_H + k * (h + 6), -(k + 1) * (h + 6)]) {
+        for (const dx of [0, -(ARROW_W + GAP_X), LEFT, ml0]) far.push([dx, dy, Math.abs(dy) + Math.abs(dx) / 2]);
+      }
+    }
+    far.sort((x, y) => x[2] - y[2]);
+    for (const [dx, dy] of far) cands.push([dx, dy]);
+    // never on words when any place avoids them; among those, the one over the fewest controls
+    let best = null, clear = null;
     for (const [ml, mt] of cands) {
       const L = base + ml, T = m.y + mt;
       if (L < EDGE || T < EDGE || L + w > vw - EDGE || T + h > vh - EDGE) continue;     // whole inside the page
-      let cover = 0;
-      for (const r of rects) {
-        const x = Math.min(L + w, r.right) - Math.max(L, r.left), y = Math.min(T + h, r.bottom) - Math.max(T, r.top);
-        if (x > 0 && y > 0) cover += x * y;
-      }
-      if (!cover) return { ml, mt };
-      if (!best || cover < best.cover) best = { ml, mt, cover };
+      const wc = over(words, L, T), pc = over(press, L, T);
+      if (!wc && !pc) return { ml, mt };
+      if (!wc && (!clear || pc < clear.pc)) clear = { ml, mt, pc };
+      if (!best || wc < best.wc || (wc === best.wc && pc < best.pc)) best = { ml, mt, wc, pc };
     }
-    return best || { ml: ml0, mt: mt0 };
+    return clear || best || { ml: ml0, mt: mt0 };
   }
   function show(m, glide) {
     if (!ensure()) return;
@@ -328,7 +444,7 @@
     // beside the button it points into (see spot), else the usual place
     tag.style.marginLeft = m.shift ? Math.max(0, m.shift) + "px" : "";
     tag.style.marginTop = m.side === "on" ? (m.shift ? "-6px" : Math.max(24, 24 + (m.drop || 0)) + "px") : "";
-    fit(m);
+    fitAt = 0; fit(m);                                // a new target: its place is worked out afresh
     // a glide carries no words: the new label shows when the pointer lands on what it names
     if (glideUntil) tag.style.visibility = "hidden";
     wrap.style.transform = "translate(" + m.x + "px, " + m.y + "px)";

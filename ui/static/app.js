@@ -1090,6 +1090,35 @@
   // loads at all (offline): then the strip says there is nothing new rather than show initials
   // (Kofi, 2026-12-17).
   const HOME_LOGO_WAIT = 4000;      // ms
+  // (2026-12-18, the owner) a logo that loads but barely shows on its white tile (Second Avenue's
+  // small pale wordmark) counts as no logo: laid on white in a 64 px tile, as the tile shows it
+  // (cover), its marks with real contrast (luminance at least 0.25 below white) must fill 12% of the
+  // tile and reach across 40% of it. Gap, Deloitte and UTOPIA pass; Second Avenue (4%) does not.
+  const LOGO_TILE = 64, LOGO_INK_DIFF = 0.25, LOGO_MIN_COVER = 0.12, LOGO_MIN_SPAN = 0.4;
+  function logoInkStats(px, n) {
+    let ink = 0, x0 = n, y0 = n, x1 = -1, y1 = -1;
+    for (let i = 0; i < n * n; i++) {
+      const a = px[i * 4 + 3] / 255, on = (v) => v * a + 255 * (1 - a);   // on the white tile
+      const lum = (0.2126 * on(px[i * 4]) + 0.7152 * on(px[i * 4 + 1]) + 0.0722 * on(px[i * 4 + 2])) / 255;
+      if (1 - lum <= LOGO_INK_DIFF) continue;
+      ink++;
+      const x = i % n, y = (i - x) / n;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    return { cover: ink / (n * n), span: x1 < 0 ? 0 : Math.max(x1 - x0 + 1, y1 - y0 + 1) / n };
+  }
+  const logoInkOk = (st) => st.cover >= LOGO_MIN_COVER && st.span >= LOGO_MIN_SPAN;
+  function logoShows(im) {
+    try {
+      const n = LOGO_TILE, c = document.createElement("canvas");
+      c.width = c.height = n;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      g.fillStyle = "#fff"; g.fillRect(0, 0, n, n);
+      const s = Math.max(n / im.naturalWidth, n / im.naturalHeight), w = im.naturalWidth * s, h = im.naturalHeight * s;
+      g.drawImage(im, (n - w) / 2, (n - h) / 2, w, h);
+      return logoInkOk(logoInkStats(g.getImageData(0, 0, n, n).data, n));
+    } catch { return true; }                 // cannot be read here: judged by loading alone, as before
+  }
   function withLogos(rows, want = 12) {
     if (!rows.length) return Promise.resolve(rows);
     return new Promise(resolve => {
@@ -1111,7 +1140,7 @@
       };
       rows.forEach((j, i) => {
         const im = new Image();
-        im.onload = () => { ok[i] = im.naturalWidth > 0; seen[i] = true; check(); };
+        im.onload = () => { ok[i] = im.naturalWidth > 0 && logoShows(im); seen[i] = true; check(); };
         im.onerror = () => { seen[i] = true; check(); };
         im.src = logoSrc(j);
       });
