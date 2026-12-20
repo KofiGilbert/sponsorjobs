@@ -21175,9 +21175,15 @@
         ORB.tourNavTimer = setTimeout(() => {
           tab.classList.remove("tour-press");
           if (!live()) return;
-          tourApplyPendingRun();                     // the practice form closes in the same move
+          // the practice form closes in the same move: the page under it changes first, with no
+          // cross-fade (the resume page it held would fade out over the new page), then Apply mode
+          // and the Browser close (opening another page already leaves Apply mode)
+          const cut = !!ORB.tourApplyPending;
+          if (cut) document.body.classList.add("tour-cut");
           if (curViewName() !== step.nav) tab.click();
           if (!toTrk) trkTourHold(false);            // the Tracker is off screen now
+          tourApplyPendingRun();
+          if (cut) requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("tour-cut")));
           ORB.tourNavHoldUntil = 0;                  // the held move is made: the resume page may go back
           say();
           demo(500);                           // the page draws its parts; then the demo

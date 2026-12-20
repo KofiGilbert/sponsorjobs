@@ -264,7 +264,10 @@ def test_the_computer_goes_away_when_the_fill_ends_and_the_next_page_waits_for_i
     assert "if (!ORB.tourDeskOut) { tourApplyClose(); return; }" in soon and "ORB.tourApplyPending = tourApplyClose;" in soon
     assert "setTimeout(tourApplyPendingRun, TOUR_DESK_AWAY_MAX_MS + 4500)" in soon      # closed anyway
     paint = _fn(JS, "orbTourPaint")
-    assert paint.index("tourApplyPendingRun();                     // the practice form closes") < paint.index("if (curViewName() !== step.nav) tab.click();")
+    i = paint.index('if (cut) document.body.classList.add("tour-cut");')
+    assert i < paint.index("if (curViewName() !== step.nav) tab.click();") < paint.index("tourApplyPendingRun();\n          if (cut)")
+    css = (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
+    assert "body.tour-cut .view { transition: none !important; }" in css
     assert "tourApplyPendingRun();" in _fn(JS, "orbTourClear")
     paint = _fn(JS, "orbTourPaint")
     assert "S.orbComputerAway(TOUR_DESK_AWAY_MAX_MS)" in paint and "ORB.tourDeskOut = false;" in paint
