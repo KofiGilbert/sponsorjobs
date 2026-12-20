@@ -234,3 +234,35 @@ def test_the_practice_forms_plan_asks_no_model(eng, monkeypatch):
     by = {o["ref"]: o for o in d["ops"]}
     assert by["f1"]["text"] == "Priya" and by["f2"]["text"] == "priya@example.com"
     assert "f3" not in by and any(x["ref"] == "f3" for x in d["left"])   # left for the person
+
+
+def test_the_practice_forms_upload_without_a_resume_is_the_sample_under_a_resume_name(eng, monkeypatch):
+    A, _ = eng
+    sample = A.WORKDIR / "preview-shetty-test.pdf"
+    A.WORKDIR.mkdir(parents=True, exist_ok=True)
+    sample.write_bytes(b"%PDF-1.4 sample")
+    monkeypatch.setattr(A, "_template_preview_pdf", lambda name, **k: sample if name == "shetty" else None)
+    got = A._tour_resume_file()
+    assert got.endswith(".pdf") and "preview-shetty" not in got
+
+
+# --------------------------------------------------------------------------- Maud's computer
+def test_the_computer_goes_away_when_the_fill_ends_and_the_next_page_waits_for_it():
+    # (2026-12-19, the owner: "when Maud is done typing on her computer for autofill, the computer
+    # should go off screen before you click to the tracker page")
+    body = _fn(JS, "tourAutofill")
+    assert body.index("unfill();\n    orbDeskEnd();") < body.index("await d.wait(1300);")
+    assert "ORB.tourDeskOut = true;" in body
+    paint = _fn(JS, "orbTourPaint")
+    assert "S.orbComputerAway(TOUR_DESK_AWAY_MAX_MS)" in paint and "ORB.tourDeskOut = false;" in paint
+    assert "if (away) away.then(() => { if (live()) press(); }); else press();" in paint
+    assert paint.index("orbDemoStop();") < paint.index("S.orbComputerAway(")      # the fill's undo first
+    assert "const TOUR_DESK_AWAY_MAX_MS = 4000;" in JS
+    orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
+    view = (ROOT / "shell-electron/orb_view.js").read_text(encoding="utf-8")
+    pre = (ROOT / "shell-electron/preload.js").read_text(encoding="utf-8")
+    assert "window.__orbComputerAway = (ms) =>" in orb
+    assert '"getcomp", "type", "desk", "deskwait", "deskturn", "deskturnback", "putcomp"' in orb
+    assert "computerAway(ms)" in view and "window.__orbComputerAway" in view
+    assert 'orbComputerAway: (ms) => ipcRenderer.invoke("orb:computer-away", ms)' in pre
+    assert 'ipcMain.handle("orb:computer-away", (e, ms) => (fromApp(e) && orb && orb.computerAway' in MAIN

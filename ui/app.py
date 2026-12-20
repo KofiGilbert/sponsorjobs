@@ -16923,7 +16923,12 @@ def _tour_resume_file() -> str:
         out = _template_preview_pdf(_TOUR_TEMPLATE)
     except Exception:          # noqa: BLE001
         out = None
-    return str(out) if out else ""
+    if not out:
+        return ""
+    try:                       # named as the person's own resume would be, never "preview-shetty-..."
+        return str(upload_copy(out, WORKDIR / "tour" / "upload", export_filename(_person_name(None), "resume")))
+    except Exception:          # noqa: BLE001
+        return str(out)
 
 
 def _tour_plan(fields):

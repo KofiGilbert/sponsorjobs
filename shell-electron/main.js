@@ -3829,6 +3829,8 @@ ipcMain.on("orb:celebrate", (e, size) => {
 ipcMain.on("orb:set", (e, payload) => { if (fromApp(e) && ensureOrb()) { orb.set(payload); orbAvoidWatch(); } });
 // (2026-12-19) the tour's Tailor & apply asks when Maud's writing is on screen (orb_view.js workShown)
 ipcMain.handle("orb:work-shown", (e, ms) => (fromApp(e) && orb && orb.workShown ? orb.workShown(ms) : { shown: false }));
+// (2026-12-19) the tour's next page waits until Maud's computer is off screen (orb_view.js computerAway)
+ipcMain.handle("orb:computer-away", (e, ms) => (fromApp(e) && orb && orb.computerAway ? orb.computerAway(ms) : true));
 // (2026-12-03, Kofi: "stop shifting the orb around") nothing on the page moves the Orb: it stays in
 // the window's bottom right, or where the person dragged it (orb_view.js). No avoid watch.
 function orbAvoidWatch() {}

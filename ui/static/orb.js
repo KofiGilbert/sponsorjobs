@@ -532,6 +532,21 @@
     };
     tick();
   });
+  // (2026-12-19, the owner: "when Maud is done typing on her computer for autofill, the computer
+  // should go off screen before you click to the tracker page") resolves true once no computer clip
+  // is on screen (getting it out, typing, waiting at it, turning, putting it away); true at once
+  // with nothing to wait for (no scenes, no computer clips, reduced motion); false after ms.
+  const COMPUTER = new Set(["getcomp", "type", "desk", "deskwait", "deskturn", "deskturnback", "putcomp"]);
+  window.__orbComputerAway = (ms) => new Promise((resolve) => {
+    if (!ready || reduceMotion || !hasComputer()) { resolve(true); return; }
+    const t0 = Date.now(), cap = Math.max(0, Number(ms) || 0);
+    const tick = () => {
+      if (!COMPUTER.has(cur)) { resolve(true); return; }
+      if (Date.now() - t0 >= cap) { resolve(false); return; }
+      setTimeout(tick, 40);
+    };
+    tick();
+  });
   function scenesReady() {
     if (ready) return;
     ready = true; root.classList.add("has-scenes"); update(); report();
