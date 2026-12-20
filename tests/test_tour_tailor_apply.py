@@ -251,8 +251,12 @@ def test_the_computer_goes_away_when_the_fill_ends_and_the_next_page_waits_for_i
     # (2026-12-19, the owner: "when Maud is done typing on her computer for autofill, the computer
     # should go off screen before you click to the tracker page")
     body = _fn(JS, "tourAutofill")
-    assert body.index("unfill();\n    orbDeskEnd();") < body.index("await d.wait(1300);")
-    assert "ORB.tourDeskOut = true;" in body
+    assert body.index("unfill();\n") < body.index("ORB.tourFillOver = true;\n    orbDeskEnd();") < body.index("await d.wait(1300);")
+    assert "ORB.tourDeskOut = true;" in body and "ORB.tourFillOver = true;" in body
+    # the practice bar's last words no longer keep her typing once the fill is over
+    assert "if (ORB.tourFillOver) return \"\";" in _fn(JS, "orbBarMood")
+    # the resume page waits for the held move instead of sending the tour back to Jobs
+    assert "Math.max(until, ORB.tourNavHoldUntil || 0)" in _fn(JS, "tourResumeBack")
     paint = _fn(JS, "orbTourPaint")
     assert "S.orbComputerAway(TOUR_DESK_AWAY_MAX_MS)" in paint and "ORB.tourDeskOut = false;" in paint
     assert "if (away) away.then(() => { if (live()) press(); }); else press();" in paint

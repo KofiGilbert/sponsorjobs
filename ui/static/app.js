@@ -20409,6 +20409,9 @@
     // Maud on it is display:none (its words show in her bubble), so a size test made every mood blank
     // and she never turned to the person. The pane being on screen is what counts.
     if (!(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"))) return "";
+    // the tour's practice fill is over: its bar's last words keep Maud at work no longer, so her
+    // computer goes away while the form still shows (tourAutofill)
+    if (ORB.tourFillOver) return "";
     return OrbCore.mood({ hidden: false, text: (bar.querySelector(".bb-fill-text") || bar).textContent || "",
                           wall: bar.classList.contains("is-wall"), input: !!bar.querySelector("input"),
                           primary: !!bar.querySelector(".btn-primary"), spin: !!bar.querySelector(".act-spin, .bb-trail") });
@@ -21153,6 +21156,9 @@
     const away = ORB.tourDeskOut && S && S.orbComputerAway
       ? S.orbComputerAway(TOUR_DESK_AWAY_MAX_MS).catch(() => true) : null;
     ORB.tourDeskOut = false;
+    // while it waits, the tour's resume page is not sent back to its own page (tourResumeBack)
+    ORB.tourNavHoldUntil = away ? Date.now() + TOUR_DESK_AWAY_MAX_MS + 4500 : 0;
+    if (away) away.finally(() => { ORB.tourNavHoldUntil = 0; });
     const demo = (wait) => { ORB.tourRingTimer = setTimeout(() => { if (live()) orbDemoStart(step, t); }, wait); };
     // (2026-12-18, the owner) the bubble's words and count change with the page, in the same
     // moment it shows (after the tab's press), never ahead of it over the old page
@@ -21717,7 +21723,7 @@
     const until = Date.now() + 6000;
     ORB.tourViewTimer = setInterval(() => {
       if (curViewName() !== "resume") { done(); return; }
-      if (Date.now() > until) { done(); navTo(from0 || "jobs"); }
+      if (Date.now() > Math.max(until, ORB.tourNavHoldUntil || 0)) { done(); navTo(from0 || "jobs"); }
     }, 50);
   }
   // Apply mode and the Browser closed, as the person's own Back would
@@ -21827,6 +21833,7 @@
     P.enterApply({ origin: "resume", sid: null });
     // from here Maud has her computer out: the tour's next page waits until it is away (orbTourPaint)
     ORB.tourDeskOut = true;
+    d.undo(() => { ORB.tourFillOver = false; });
     // the bar's Autofill, working, as on a person's own Apply
     const fh = $("#bbFillHere"), fh0 = fh ? { hidden: fh.hidden, text: fh.textContent, dis: fh.disabled } : null;
     if (fh && !APPLY_AGENT) { fh.hidden = false; fh.disabled = true; fh.textContent = T("aa.filling", "Filling\u2026"); }
@@ -21837,7 +21844,9 @@
                             finish: false, tour: true, tourEnd: OT("orb.tour.ptr.submit", "You press Submit") });
     } catch { /* the step goes on */ }
     unfill();
-    orbDeskEnd();                            // the fill is over: the computer goes away now, not at the step's end
+    // the fill is over: the computer goes away now, not at the step's end
+    ORB.tourFillOver = true;
+    orbDeskEnd();
     if (fh && fh0 && d.alive()) { fh.disabled = fh0.dis; fh.textContent = fh0.text; }
     if (ORB.tourFill) { ORB.tourFill = false; ORB.tourFillUntil = Date.now() + 5000; }
     await d.wait(1300);                      // the pointer rests on Submit, with its words
