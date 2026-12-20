@@ -262,6 +262,8 @@ def test_the_computer_goes_away_when_the_fill_ends_and_the_next_page_waits_for_i
     view = (ROOT / "shell-electron/orb_view.js").read_text(encoding="utf-8")
     pre = (ROOT / "shell-electron/preload.js").read_text(encoding="utf-8")
     assert "window.__orbComputerAway = (ms) =>" in orb
+    # a put away playing at the cap finishes (bounded): never cut off half way
+    assert 'if (past >= 0 && !(cur === "putcomp" && past < PUTCOMP_MAX_MS)) { resolve(false); return; }' in orb
     assert '"getcomp", "type", "desk", "deskwait", "deskturn", "deskturnback", "putcomp"' in orb
     assert "computerAway(ms)" in view and "window.__orbComputerAway" in view
     assert 'orbComputerAway: (ms) => ipcRenderer.invoke("orb:computer-away", ms)' in pre

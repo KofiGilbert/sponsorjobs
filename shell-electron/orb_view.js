@@ -371,13 +371,14 @@ function createOrb(deps) {
       return Promise.race([ask, new Promise((res) => setTimeout(() => res({ shown: false }), cap + 500))]);
     },
     // (2026-12-19) the tour: resolves once Maud's computer is off screen (orb.js __orbComputerAway);
-    // true at once when she is off, hidden or not loaded, and never later than ms
+    // true at once when she is off, hidden or not loaded; never later than ms, or ms plus the rest of
+    // a put away already playing then (at most 4 s more)
     computerAway(ms) {
       const cap = Math.max(0, Math.min(num(ms, 0), 10000));
       if (!view || !ready || !state.visible || !cap) return Promise.resolve(true);
       const ask = view.webContents.executeJavaScript(
         `window.__orbComputerAway ? window.__orbComputerAway(${cap}) : true`, true).catch(() => true);
-      return Promise.race([ask, new Promise((res) => setTimeout(() => res(false), cap + 500))]);
+      return Promise.race([ask, new Promise((res) => setTimeout(() => res(false), cap + 4500))]);
     },
     // A click (or a wheel turn) on the view's clear part, in the Orb page's pixels: where it lands in
     // the window, so main.js hands it to the site or the app under it.
