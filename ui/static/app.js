@@ -21002,7 +21002,7 @@
      nothing plays and every wait for a line is over at once, so the tour keeps its silent timing.
      window.__maudVoice logs each line's start and end (Date.now()), for the end-to-end film. */
   const MAUD_VOICE_DIR = "/static/tour/voice/";
-  const MAUD_VOICE_LINES = ["welcome", "home", "resumes", "jobs", "writes", "resume", "fill", "submit", "tracker", "projects", "interview"];
+  const MAUD_VOICE_LINES = ["welcome", "home", "resumes", "resumes_kept", "jobs", "jobs_opt", "jobs_h1b", "jobs_gc", "jobs_more", "jobs_open", "jobs_record", "jobs_tailor", "writes", "resume", "fill_press", "fill", "fill_yours", "submit", "tracker", "tracker_applied", "tracker_drag", "projects", "projects_github", "interview", "interview_setup", "interview_ready"];
   const MAUD_VOICE_VOLUME = 0.7;
   const MAUD_VOICE_CAP_MS = 20000;         // a line that never ends (a stalled file) lets go after this
   // the state rides on ORB (set up before this part of the page runs: a mute from Settings may come first)
@@ -21691,9 +21691,12 @@
       await d.go(paper, "orb.ptr.template", "Start from a template", true, paper);
       await d.wait(2200);
     }
-    const tab = $("#view-cvs .cvs-recent .cvs-tab");
+    // (2026-12-20, the owner) the ring goes round the whole Recents area under the tab, the list it names
+    const tab = $("#view-cvs .cvs-recent .cvs-tab"), area = $("#view-cvs .cvs-recent");
     if (tab) {
-      await d.go(tab, "orb.tour.ptr.recents", "Every resume you make is kept here");
+      await d.said(TOUR_LINE_WAIT_MS);         // (2026-12-20) Maud's line as the pointer gets there
+      maudSay("resumes_kept");
+      await d.go(tab, "orb.tour.ptr.recents", "Every resume you make is kept here", false, area);
       await d.wait(1600);
     }
   }
@@ -21716,13 +21719,23 @@
     await d.press(sum);
     dd.open = true;
     await d.wait(400);
-    // (2026-12-18, the owner) H-1B is really ticked (its own change: the list shows H-1B jobs), and
-    // unticked again when the step ends
-    const box = dd.querySelector('input[data-visa="H-1B"]'), visa = box && box.closest("label");
-    if (visa) {
-      await d.go(visa, "orb.tour.ptr.visa", "Pick the visas you need, like H-1B");
+    // (2026-12-20, the owner: "clicking a few and naming and discussing like you are on F-1 or OPT or
+    // looking for a job that sponsors H-1B") a few visas are really ticked, each as Maud names who it
+    // is for (OR within the facet: the list only grows), and all unticked again when the step ends;
+    // then the others pointed at, not ticked
+    const VISA_TICKS = [["STEM-OPT", "jobs_opt", "orb.tour.ptr.visaOpt", "On F-1 OPT? STEM OPT"],
+                        ["H-1B", "jobs_h1b", "orb.tour.ptr.visaH1b", "Need sponsorship? H-1B"],
+                        ["GREEN-CARD", "jobs_gc", "orb.tour.ptr.visaGc", "Staying for good? Green Card"]];
+    let visa = null;
+    for (const [code, line, key, words] of VISA_TICKS) {
+      const box = dd.querySelector(`input[data-visa="${code}"]`), lab = box && box.closest("label");
+      if (!lab) continue;
+      visa = lab;
+      await d.said(TOUR_LINE_WAIT_MS);
+      maudSay(line);
+      await d.go(lab, key, words);
       await d.wait(250);
-      await d.press(visa);
+      await d.press(lab);
       if (!box.checked) {
         const list0 = LAST_JOBS;
         box.click();                                 // the checkbox's own change: the list reloads
@@ -21730,6 +21743,13 @@
         await d.find(() => (LAST_JOBS !== list0 ? document.body : null), 4000);
       }
     }
+    const more = dd.querySelector('input[data-visa="E-3"]'), moreLab = more && more.closest("label");
+    if (moreLab) {
+      await d.said(TOUR_LINE_WAIT_MS);
+      maudSay("jobs_more");
+      await d.go(moreLab, "orb.tour.ptr.visaMore", "E-3, TN and H-1B1 too", false, false);
+    }
+    await d.said(TOUR_LINE_WAIT_MS);
     // (2026-12-18, the owner: the job opened must show its description) the best-known employer on
     // screen with a clear logo whose full description is there, looked up while the ticked box
     // shows; none: the job already open
@@ -21742,6 +21762,10 @@
     const row = real && [...document.querySelectorAll("#feedList .feed-row")].find((r) => r.dataset.sid === real.job.source_id);
     const det = $("#feedDetail");
     const prevSid = SELECTED_SID, top0 = det ? det.scrollTop : 0;
+    // (2026-12-20, the owner: "it should go with her voice so users can follow") each of Maud's Jobs
+    // lines starts as the pointer does what it says, after the line before it has ended
+    await d.said(TOUR_LINE_WAIT_MS);
+    maudSay("jobs_open");
     if (row) {                                       // none with a clear logo: the job already open
       await d.go(row, "orb.tour.ptr.open", "Open a job", true);
       await d.wait(250);
@@ -21767,6 +21791,8 @@
     // it opens through its own click, and the record inside is shown year by year (2026-12-18)
     const rec = await d.find(() => $('#feedDetail .pz-fold[data-fold="visa"] .pz-fold-b'), 2500);
     if (rec) {
+      await d.said(TOUR_LINE_WAIT_MS);
+      maudSay("jobs_record");
       await d.go(rec, "orb.tour.ptr.record", "Its sponsor record, from government data", true);
       await d.wait(250);
       await d.press(rec);
@@ -21795,6 +21821,8 @@
       try { det.scrollTo({ top: 0, behavior: d.still ? "auto" : "smooth" }); } catch { det.scrollTop = 0; }
       await d.wait(d.still ? 150 : 650);
     }
+    await d.said(TOUR_LINE_WAIT_MS);
+    if (tailor) maudSay("jobs_tailor");
     if (tailor) await d.go(tailor, "orb.ptr.tailor", "Tailor & apply");
     if (tailor && tailor.matches("[data-fd-tailor]")) await tourTailorApply(d, tailor);
   }
@@ -21988,23 +22016,52 @@
     const unfill = () => { if (filling) { filling = false; orbFilling(-1); } };
     d.undo(() => { if (filling) { try { S.fillStop && S.fillStop(); } catch { /* the pane closes anyway */ } } unfill(); });
     P.enterApply({ origin: "resume", sid: null });
+    const url = location.origin + TOUR_FORM_URL;
+    const fh = $("#bbFillHere"), fh0 = fh ? { hidden: fh.hidden, text: fh.textContent, dis: fh.disabled } : null;
+    d.undo(() => { if (fh && fh0) { fh.hidden = fh0.hidden; fh.disabled = fh0.dis; fh.textContent = fh0.text; } });
+    // (2026-12-20, the owner: "name the feature so users understand they have to click it") the form
+    // opens first, then Maud names the bar's Autofill this page as the pointer presses it (pressed,
+    // never clicked: the tour starts the fill itself)
+    let loaded = false;
+    if (S.openAndWait) { try { const o = await S.openAndWait(url); loaded = !!(o && o.ok); } catch { loaded = false; } }
+    if (!d.alive()) return;
+    if (fh && !APPLY_AGENT) {
+      fh.hidden = false; fh.disabled = false;
+      fh.textContent = T("bb.fillHere", "Autofill this page");
+      await d.said(TOUR_LINE_WAIT_MS);
+      maudSay("fill_press");
+      // the button's own words name it (the pane would cover words under it): the ring and the arrow
+      await d.go(fh, "", "", true);
+      await d.said(TOUR_LINE_WAIT_MS);
+      await d.press(fh);
+      d.unring();
+      try { window.TailorPointer?.hide(); } catch { /* the site covers it */ }
+      // the bar's Autofill, working, as on a person's own Apply
+      fh.disabled = true; fh.textContent = T("aa.filling", "Filling\u2026");
+    }
     // from here Maud has her computer out: the tour's next page waits until it is away (orbTourPaint)
     ORB.tourDeskOut = true;
-    // the bar's Autofill, working, as on a person's own Apply
-    const fh = $("#bbFillHere"), fh0 = fh ? { hidden: fh.hidden, text: fh.textContent, dis: fh.disabled } : null;
-    if (fh && !APPLY_AGENT) { fh.hidden = false; fh.disabled = true; fh.textContent = T("aa.filling", "Filling\u2026"); }
-    d.undo(() => { if (fh && fh0) { fh.hidden = fh0.hidden; fh.disabled = fh0.dis; fh.textContent = fh0.text; } });
     orbFilling(+1);
     // (2026-12-20) Maud's lines: "fill" when she types and the form starts filling (the shell says
     // when: tour:moment), "submit" once the pointer is on Submit, which waits for the fill line
     let filled = false;
     ORB.tourMoment = (m) => { if (m === "fill" && !filled && d.alive()) { filled = true; maudSay("fill"); } };
     d.undo(() => { ORB.tourMoment = null; });
+    // (2026-12-20, the owner: explain Autofill better) once the fill line is said, the pointer rests on
+    // the question only the person can answer while Maud says she leaves those, and remembers every
+    // answer; then on to Submit
+    const tourFillYours = async () => {
+      await maudSaid(TOUR_LINE_WAIT_MS);
+      if (!d.alive()) return;
+      try { await S.tourPointYours?.(OT("orb.tour.ptr.yours2", "Only you can answer this")); } catch { /* on to Submit */ }
+      maudSay("fill_yours");
+      await maudSaid(TOUR_LINE_WAIT_MS + 2000);
+    };
     let res = null;
     try {
-      res = await S.assistApply({ url: location.origin + TOUR_FORM_URL, recordId: null, resumePath: "", submit: false, here: false,
+      res = await S.assistApply({ url, loaded, recordId: null, resumePath: "", submit: false, here: false,
                                   finish: false, tour: true, tourEnd: OT("orb.tour.ptr.submit", "You press Submit"),
-                                  beforeEnd: () => maudSaid(TOUR_LINE_WAIT_MS) });
+                                  beforeEnd: tourFillYours });
     } catch { /* the step goes on */ }
     ORB.tourMoment = null;
     unfill();
@@ -22122,8 +22179,13 @@
     await d.wait(1100);
     arrive(B, true);
     await d.wait(450);
+    // (2026-12-20, the owner: teach the drag as she drags) each line as the pointer does it
+    await d.said(TOUR_LINE_WAIT_MS);
+    maudSay("tracker_applied");
     await d.go(sel(B.source_id), "orb.tour.ptr.byItself", "Applied? It moves here by itself", true);
     await d.wait(1100);
+    await d.said(TOUR_LINE_WAIT_MS);
+    maudSay("tracker_drag");
     await trkTourDrag(d, B, "interviewing", "orb.tour.ptr.dragAlong", "They called? Drag it along");
     await d.wait(500);
     await trkTourDrag(d, B, "offer", "orb.tour.ptr.dragOffer", "Got an offer? Drag it here");
@@ -22218,6 +22280,8 @@
     const it = idea && (idea.querySelector(".proj-idea-t, h3, h4") || idea);
     if (idea) { await d.go(it, "orb.tour.ptr.ideasPicked", "Ideas picked for your target role", true, false); await d.wait(2000); }
     const gh = await d.find(() => $("#projIdeasConnect") || $("#projIdeasGh .proj-gh-on"), 2000);
+    await d.said(TOUR_LINE_WAIT_MS);         // (2026-12-20) Maud's line as the pointer gets there
+    if (gh) maudSay("projects_github");
     if (gh) await d.go(gh, "orb.tour.ptr.github", "Connect GitHub to build it");
   }
   // Interview: a recorded interview set up the way a person does it (2026-12-18, the owner): the
@@ -22243,7 +22307,28 @@
     // no resume made yet: the one uploaded (the onboarding's resume step), by its file name
     try { return (await api("/api/uploads/latest-resume")).name || ""; } catch { return ""; }
   }
-  async function tourPrep(d) {
+  // the tour's right-click menu on a text box: drawn in the app's own menu style at the middle of the box,
+// hidden until the right-click shows it; the tour removes it after the press
+function tourPasteMenu(box) {
+  const r = box.getBoundingClientRect();
+  const m = document.createElement("div");
+  m.className = "trk-menu tour-ctx"; m.hidden = true;
+  m.setAttribute("aria-hidden", "true");
+  m.innerHTML = [["cut", "Cut"], ["copy", "Copy"], ["paste", "Paste"]]
+    .map(([k, w]) => `<button type="button" class="trk-menu-item" data-act="${k}" tabindex="-1">${esc(T("tour.menu." + k, w))}</button>`)
+    .join("");
+  // where a right-click menu opens: just below and right of the pointer's tip (the box's middle if none)
+  let t = null;
+  try { t = window.TailorPointer?.tip?.(); } catch { t = null; }
+  const ax = t ? t.x : r.left + r.width / 2, ay = t ? t.y : r.top + r.height / 2;
+  const x = Math.min(ax + 4, (window.innerWidth || 0) - 190);
+  const y = Math.min(ay + 4, (window.innerHeight || 0) - 130);
+  m.style.left = Math.max(8, x) + "px"; m.style.top = Math.max(8, y) + "px";
+  document.body.appendChild(m);
+  return m;
+}
+
+async function tourPrep(d) {
     const tile = await d.find(() => $("#tileRound1"), 3000);
     if (!tile) return;
     const later = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
@@ -22267,6 +22352,10 @@
     const role = await d.find(() => $("#prepOpenRole"), 2000), jd = $("#prepOpenJd");
     if (!role || !jd) return;
     const title = String((real && real.job.title) || "").trim();
+    // (2026-12-20, the owner) Maud says what to give the practice (title, job description, the resume
+    // sent) as the pointer fills each one, then "You're ready" on Start: each line after the one before
+    await d.said(TOUR_LINE_WAIT_MS);
+    maudSay("interview_setup");
     if (real) {
       await d.go(role, "orb.tour.ptr.role", "The role you are interviewing for", true);
       try { role.focus({ preventScroll: true }); } catch { /* typed all the same */ }
@@ -22279,11 +22368,23 @@
       try { jd.focus({ preventScroll: true }); } catch { /* pasted all the same */ }
       await d.wait(250);
       const text = String((DETAIL_CACHE[real.job.source_id] || {}).jd || real.jd).trim();
-      jd.value = text; PREP_APP.jd = text;             // one paste: all of it at once, the box at its end
-      jd.scrollTop = jd.scrollHeight;
-      await d.wait(700);
-      try { jd.scrollTo({ top: 0, behavior: d.still ? "auto" : "smooth" }); } catch { jd.scrollTop = 0; }
-      await d.wait(500);
+      // (2026-12-20, the owner) a paste a person can follow: a right-click on the box opens a small
+      // Cut / Copy / Paste menu, the pointer presses Paste, and the text is simply there, the box at its
+      // top (the old jump to the end and glide back read as a glitch)
+      await d.press(jd);
+      const menu = tourPasteMenu(jd);             // opened where the right-click was
+      d.undo(() => menu.remove());
+      menu.hidden = false;
+      await d.wait(350);
+      const paste = menu.querySelector("[data-act=paste]");
+      await d.go(paste, "", "", true, false);
+      await d.wait(300);
+      await d.press(paste);
+      menu.remove();
+      jd.value = text; PREP_APP.jd = text;
+      jd.scrollTop = 0;
+      try { jd.setSelectionRange(0, 0); } catch { /* the caret is a detail */ }
+      await d.wait(900);
       jd.blur();
       PREP_APP.company = coName(real.job) || "";
     }
@@ -22307,6 +22408,8 @@
     // (2026-12-18, the owner) the camera check with no camera reads as broken to a new person: until
     // the app ships the clip, the step ends on Start, for the person to press when ready
     const clip = await clipP;
+    await d.said(TOUR_LINE_WAIT_MS);
+    maudSay("interview_ready");
     if (!clip) { await d.go(start, "orb.tour.ptr.startReady", "Press Start when you're ready"); return; }
     await d.go(start, "orb.tour.ptr.startIv", "Start interview");
     await d.wait(500);

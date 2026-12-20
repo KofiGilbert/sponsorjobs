@@ -3033,6 +3033,18 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
   _fillBusy++;                       // the agent's own navigations never let the application go
   return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { _fillBusy--; }).then(ended);
 });
+// (2026-12-20, the owner) before Submit, the pointer rests on the practice form's question only the
+// person can answer (data-tour-yours), while Maud says she leaves those for them
+ipcMain.handle("tour:point-yours", async (_e, label) => {
+  const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
+  if (!wc || !isTourForm(wc.getURL() || "")) return false;
+  const js = `(async () => { const b = document.querySelector("[data-tour-yours]"), P = window.TailorPointer;
+    if (!b || !P) return false;
+    const r = b.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) { b.scrollIntoView({ block: "center", behavior: "smooth" }); await new Promise((d) => setTimeout(d, 450)); }
+    return P.at(b, ${JSON.stringify(String(label || "").slice(0, 80))}, { stay: true, on: true }); })()`;
+  return fillKeys.capped(wc.executeJavaScript(js, true).catch(() => false), 3000);
+});
 async function tourEnd(label) {
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
   if (!wc || !isTourForm(wc.getURL() || "")) return;

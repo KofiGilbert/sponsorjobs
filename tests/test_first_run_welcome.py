@@ -540,7 +540,7 @@ def test_the_jobs_step_waits_for_each_line_2026_12_20():
     assert tailor.index('maudSay("writes")') < tailor.index("await d.said(TOUR_LINE_WAIT_MS);         // the cut")
     assert tailor.index("SJWorkspace.tourShow") < tailor.index('maudSay("resume")')
     fill = _fn("tourAutofill")
-    assert 'maudSay("fill")' in fill and "beforeEnd: () => maudSaid(TOUR_LINE_WAIT_MS)" in fill
+    assert 'maudSay("fill")' in fill and "beforeEnd: tourFillYours" in fill
     assert fill.index("await S.assistApply(") < fill.index('maudSay("submit")')
     pre = (ROOT / "shell-electron/preload.js").read_text(encoding="utf-8")
     assert "const { beforeEnd, ...o } = opts || {};" in pre and 'onTourMoment: (cb) => ipcRenderer.on("tour:moment"' in pre
@@ -558,3 +558,86 @@ def test_maud_looks_at_the_person_during_the_tour_2026_12_20():
     assert "function tourLook()" in orb and "setTimeout(tourLook, 0);" in orb
     # when it ends, back to where the pointer is
     assert "else if (lastPtr && mayLook()) pointerAt(lastPtr.x, lastPtr.y, true);" in orb
+
+
+def test_interview_step_says_what_to_give_2026_12_20():
+    # (the owner) the Interview step tells the person to type the title, paste the job description and
+    # attach the resume they sent, as the pointer fills each, then "You're ready" on Start
+    prep = _fn("tourPrep")
+    setup = prep.index('maudSay("interview_setup")')
+    assert prep.index("await d.said(TOUR_LINE_WAIT_MS);") < setup < prep.index('"orb.tour.ptr.role"')
+    ready = prep.index('maudSay("interview_ready")')
+    assert prep.index('"orb.tour.ptr.attach"') < ready < prep.index('"orb.tour.ptr.startReady"')
+    assert prep.rindex("await d.said(TOUR_LINE_WAIT_MS);", 0, ready) > setup
+
+
+def test_jobs_lines_follow_the_pointer_2026_12_20():
+    # (the owner) each Jobs line starts as the pointer does what it says: open, record, Tailor & apply
+    jobs = _fn("tourJobs")
+    for line, ptr in (("jobs_open", '"orb.tour.ptr.open"'), ("jobs_record", '"orb.tour.ptr.record"'),
+                      ("jobs_tailor", '"orb.ptr.tailor"')):
+        say = jobs.index(f'maudSay("{line}")')
+        assert jobs.rindex("await d.said(TOUR_LINE_WAIT_MS);", 0, say) < say < jobs.index(ptr)
+
+
+def test_tracker_lines_teach_the_drag_2026_12_20():
+    # (the owner) Maud says the card moves by itself on applying, and to drag it, as the pointer drags
+    trk = _fn("tourTracker")
+    a, g = trk.index('maudSay("tracker_applied")'), trk.index('maudSay("tracker_drag")')
+    assert a < trk.index('"orb.tour.ptr.byItself"') < g < trk.index('"orb.tour.ptr.dragAlong"')
+
+
+def test_resumes_and_projects_lines_follow_the_pointer_2026_12_20():
+    cvs = _fn("tourCvs")
+    assert cvs.index('maudSay("resumes_kept")') < cvs.index('"orb.tour.ptr.recents"')
+    proj = _fn("tourProjects")
+    assert proj.index('if (gh) maudSay("projects_github")') < proj.index('"orb.tour.ptr.github"')
+
+
+def test_autofill_explained_with_the_persons_question_2026_12_20():
+    # (the owner: explain Autofill better) after the fill line, the pointer rests on the question only
+    # the person can answer while Maud says she leaves those and remembers every answer; then Submit
+    af = _fn("tourAutofill")
+    assert "beforeEnd: tourFillYours" in af
+    yours = af[af.index("const tourFillYours"):af.index("let res = null;")]
+    assert yours.index("await maudSaid(TOUR_LINE_WAIT_MS);") < yours.index("S.tourPointYours") < yours.index('maudSay("fill_yours")')
+    assert "data-tour-yours" in (ROOT / "ui/static/tour/apply-form.html").read_text(encoding="utf-8")
+    main = (ROOT / "shell-electron/main.js").read_text(encoding="utf-8")
+    pre = (ROOT / "shell-electron/preload.js").read_text(encoding="utf-8")
+    assert 'ipcMain.handle("tour:point-yours"' in main and "isTourForm(wc.getURL()" in main
+    assert 'tourPointYours: (label) => ipcRenderer.invoke("tour:point-yours", label)' in pre
+
+
+def test_autofill_button_named_and_pressed_2026_12_20():
+    # (the owner) the tour names the bar's "Autofill this page" as the pointer presses it, form open first
+    af = _fn("tourAutofill")
+    say = af.index('maudSay("fill_press")')
+    assert af.index("S.openAndWait(url)") < say < af.index('await d.go(fh, "", "", true);') < af.index("await d.press(fh);")
+    assert af.index("await d.press(fh);") < af.index("orbFilling(+1);") < af.index("await S.assistApply(")
+    assert "res = await S.assistApply({ url, loaded," in af
+
+
+def test_jobs_names_a_few_visas_2026_12_20():
+    # (the owner) a few visas ticked, each as Maud names who it is for; the others pointed at
+    jobs = _fn("tourJobs")
+    for code, line in (("STEM-OPT", "jobs_opt"), ("H-1B", "jobs_h1b"), ("GREEN-CARD", "jobs_gc")):
+        assert f'["{code}", "{line}",' in jobs
+    loop = jobs[jobs.index("for (const [code, line, key, words] of VISA_TICKS)"):]
+    assert loop.index("maudSay(line);") < loop.index("await d.go(lab, key, words);") < loop.index("box.click();")
+    assert "d.later(() => { if (box.checked) box.click(); });" in loop
+    assert jobs.index('maudSay("jobs_more")') < jobs.index('"orb.tour.ptr.visaMore"')
+
+
+def test_jd_pasted_by_right_click_2026_12_20():
+    """(2026-12-20, the owner) the job description is pasted the way a person pastes: a right-click
+    menu with Paste pressed, then the text is there at the top, no jump to the end and back."""
+    prep = JS[JS.index("async function tourPrep("):]
+    prep = prep[:prep.index('const start = $("#prepStart")')]
+    assert "tourPasteMenu(jd)" in prep
+    assert 'menu.querySelector("[data-act=paste]")' in prep
+    assert prep.index("await d.press(paste)") < prep.index("jd.value = text")
+    assert "jd.scrollTop = jd.scrollHeight" not in prep
+    assert "d.undo(() => menu.remove())" in prep
+    for lang in ("en", "de", "es", "fr", "pt"):
+        words = json.loads((ROOT / "ui/static/locales" / f"{lang}.json").read_text(encoding="utf-8"))
+        assert words.get("tour.menu.paste")
