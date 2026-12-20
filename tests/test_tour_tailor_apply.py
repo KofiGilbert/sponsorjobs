@@ -6,8 +6,8 @@ apply and continue with the auto fill just flying through a form you drew"
 
 1. The Jobs step presses Tailor & apply for real; the click is the tour's (no tailoring, no model,
    no credit, no record); Maud writes for a moment; the cut is the real resume page.
-2. The resume page shows the person's own resume: the newest one made, else the saved profile in
-   the Classic template (no model), else the Classic template's own picture.
+2. The resume page always shows the Classic template's full sample page, never the person's own
+   resume or profile ("A full page John Doe is always the same and never glitches").
 3. Its Apply opens the real Apply mode on a practice form the app ships, never the internet; the
    real Autofill fills it from saved answers only (no model call) and never presses its Submit.
 4. Everything goes back when the step ends.
@@ -82,8 +82,8 @@ def test_the_tours_autofill_is_the_real_one_on_the_practice_form():
         assert part in call, part
     assert 'const TOUR_FORM_URL = "/static/tour/apply-form.html";' in JS
     # put back, the fill first: Stop, then Apply mode and the Browser closed
-    assert "S.fillStop && S.fillStop()" in body and "d.undo(tourApplyClose);" in body
-    assert body.index("d.undo(tourApplyClose);") < body.index("S.fillStop && S.fillStop()")
+    assert "S.fillStop && S.fillStop()" in body and "d.undo(tourApplyCloseSoon);" in body
+    assert body.index("d.undo(tourApplyCloseSoon);") < body.index("S.fillStop && S.fillStop()")
     close = _fn(JS, "tourApplyClose")
     assert 'getElementById("bbLeave")?.click()' in close and "closeBrowser" in close
 
@@ -107,10 +107,16 @@ def test_the_tours_resume_page_is_put_back_and_followed():
     assert "tourApply: () => {" in JS
 
 
-def test_the_tours_resume_picture_is_real_data_first():
+def test_the_tours_resume_picture_is_always_the_full_sample():
+    # (2026-12-19, the owner: "we should put our best foot forward in a tour, not half page resume
+    # ... A full page John Doe is always the same and never glitches")
     body = _fn(JS, "tourResumeSrc")
-    assert 'api("/api/tour/resume")' in body and "TOUR_RESUME_FALLBACK" in body
-    assert 'const TOUR_RESUME_FALLBACK = "/api/templates/shetty/thumb.png?w=1600";' in JS
+    assert 'const TOUR_RESUME = "/api/templates/shetty/thumb.png?w=1600";' in JS
+    assert "im.src = TOUR_RESUME;" in body
+    assert "api(" not in body and "/api/tour/resume" not in JS     # never the person's resume
+    # loaded ahead of the step, so the cut is instant
+    assert "tourResumeSrc();" in _fn(JS, "orbTourPaint")
+    assert "const pic = tourResumeSrc();" in _fn(JS, "tourTailorApply")
 
 
 # --------------------------------------------------------------------------- the shell side
@@ -185,22 +191,28 @@ def test_is_tour_form_is_the_engines_own_page_only(eng):
     assert not A._is_tour_form("")
 
 
-def test_tour_resume_without_a_profile_is_the_classic_template(eng):
+def test_the_engine_has_no_personal_tour_resume_picture(eng):
     _, c = eng
-    d = c.get("/api/tour/resume").get_json()
-    assert d == {"kind": "template", "src": "/api/templates/shetty/thumb.png?w=1600"}
+    assert c.get("/api/tour/resume").status_code == 404
+    assert c.get("/api/tour/resume.png").status_code == 404
 
 
-def test_tour_resume_prefers_the_newest_resume_made(eng):
-    A, c = eng
+def test_nothing_personal_is_rendered_for_the_tour(eng):
+    """No profile render and no picture route: the page never depends on what the person saved."""
+    A, _ = eng
+    assert not hasattr(A, "_tour_profile_pdf") and not hasattr(A, "tour_resume")
+    assert not hasattr(A, "tour_resume_png")
+
+
+def test_the_practice_forms_upload_is_the_newest_resume_made(eng):
+    A, _ = eng
     from ui.records import CVRecords
     recs = CVRecords(A.DB_PATH)
     rid = recs.add("Engineer", "Acme", 70, "", data={})
     recs.close()
     A.WORKDIR.mkdir(parents=True, exist_ok=True)
     (A.WORKDIR / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 test resume")
-    d = c.get("/api/tour/resume").get_json()
-    assert d == {"kind": "record", "src": f"/api/cv.png?job=cv-{rid}"}
+    assert A._tour_resume_file().lower().endswith(".pdf")
 
 
 def test_the_practice_forms_plan_asks_no_model(eng, monkeypatch):
@@ -222,3 +234,53 @@ def test_the_practice_forms_plan_asks_no_model(eng, monkeypatch):
     by = {o["ref"]: o for o in d["ops"]}
     assert by["f1"]["text"] == "Priya" and by["f2"]["text"] == "priya@example.com"
     assert "f3" not in by and any(x["ref"] == "f3" for x in d["left"])   # left for the person
+
+
+def test_the_practice_forms_upload_without_a_resume_is_the_sample_under_a_resume_name(eng, monkeypatch):
+    A, _ = eng
+    sample = A.WORKDIR / "preview-shetty-test.pdf"
+    A.WORKDIR.mkdir(parents=True, exist_ok=True)
+    sample.write_bytes(b"%PDF-1.4 sample")
+    monkeypatch.setattr(A, "_template_preview_pdf", lambda name, **k: sample if name == "shetty" else None)
+    got = A._tour_resume_file()
+    assert got.endswith(".pdf") and "preview-shetty" not in got
+
+
+# --------------------------------------------------------------------------- Maud's computer
+def test_the_computer_goes_away_when_the_fill_ends_and_the_next_page_waits_for_it():
+    # (2026-12-19, the owner: "when Maud is done typing on her computer for autofill, the computer
+    # should go off screen before you click to the tracker page")
+    body = _fn(JS, "tourAutofill")
+    assert body.index("unfill();\n") < body.index("ORB.tourFillOver = true;\n    orbDeskEnd();") < body.index("await d.wait(1300);")
+    assert "ORB.tourDeskOut = true;" in body and "ORB.tourFillOver = true;" in body
+    # the practice bar's last words no longer keep her typing once the fill is over
+    assert "if (ORB.tourFillOver) return \"\";" in _fn(JS, "orbBarMood")
+    # the resume page waits for the held move instead of sending the tour back to Jobs
+    assert "Math.max(until, ORB.tourNavHoldUntil || 0)" in _fn(JS, "tourResumeBack")
+    assert "ORB.tourNavHoldUntil = 0;                  // the held move is made" in _fn(JS, "orbTourPaint")
+    # the practice form stays on screen until then, and closes in the same move as the tab's click:
+    # no frame of the resume page in between
+    soon = _fn(JS, "tourApplyCloseSoon")
+    assert "if (!ORB.tourDeskOut) { tourApplyClose(); return; }" in soon and "ORB.tourApplyPending = tourApplyClose;" in soon
+    assert "setTimeout(tourApplyPendingRun, TOUR_DESK_AWAY_MAX_MS + 4500)" in soon      # closed anyway
+    paint = _fn(JS, "orbTourPaint")
+    i = paint.index('if (cut) document.body.classList.add("tour-cut");')
+    assert i < paint.index("if (curViewName() !== step.nav) tab.click();") < paint.index("tourApplyPendingRun();\n          if (cut)")
+    css = (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
+    assert "body.tour-cut .view { transition: none !important; }" in css
+    assert "tourApplyPendingRun();" in _fn(JS, "orbTourClear")
+    paint = _fn(JS, "orbTourPaint")
+    assert "S.orbComputerAway(TOUR_DESK_AWAY_MAX_MS)" in paint and "ORB.tourDeskOut = false;" in paint
+    assert "if (away) away.then(() => { if (live()) press(); }); else press();" in paint
+    assert paint.index("orbDemoStop();") < paint.index("S.orbComputerAway(")      # the fill's undo first
+    assert "const TOUR_DESK_AWAY_MAX_MS = 4000;" in JS
+    orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
+    view = (ROOT / "shell-electron/orb_view.js").read_text(encoding="utf-8")
+    pre = (ROOT / "shell-electron/preload.js").read_text(encoding="utf-8")
+    assert "window.__orbComputerAway = (ms) =>" in orb
+    # a put away playing at the cap finishes (bounded): never cut off half way
+    assert 'if (past >= 0 && !(cur === "putcomp" && past < PUTCOMP_MAX_MS)) { resolve(false); return; }' in orb
+    assert '"getcomp", "type", "desk", "deskwait", "deskturn", "deskturnback", "putcomp"' in orb
+    assert "computerAway(ms)" in view and "window.__orbComputerAway" in view
+    assert 'orbComputerAway: (ms) => ipcRenderer.invoke("orb:computer-away", ms)' in pre
+    assert 'ipcMain.handle("orb:computer-away", (e, ms) => (fromApp(e) && orb && orb.computerAway' in MAIN

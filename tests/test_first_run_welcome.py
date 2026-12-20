@@ -419,7 +419,7 @@ def test_every_page_change_comes_from_the_pointers_press():
     paint = _fn("orbTourPaint")
     # the pointer reaches the tab, presses it (its own pressed look, the arrow's dip), then clicks it
     assert paint.index('tab.classList.add("tour-press")') < paint.index("window.TailorPointer?.press(TOUR_PRESS_MS)") < paint.index("tab.click()")
-    assert "}, ms + 60);" in paint and "}, TOUR_PRESS_MS);" in paint
+    assert "setTimeout(pressTab, Math.max(0, ms + 60 - (Date.now() - t0)))" in paint and "}, TOUR_PRESS_MS);" in paint
     assert "clearTimeout(ORB.tourNavTimer);" in _fn("orbDemoStop")
     css = (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
     assert ".nav-item.tour-press { box-shadow: none !important; animation: none; transform: scale(0.98); }" in css

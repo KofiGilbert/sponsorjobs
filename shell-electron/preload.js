@@ -122,6 +122,8 @@ contextBridge.exposeInMainWorld("tailorShell", {
   celebrate: (size) => ipcRenderer.send("orb:celebrate", size === "big" ? "big" : "light"),
   // (2026-12-19) the tour: resolves once Maud's work is seen on screen ({ shown, left, put })
   orbWorkShown: (ms) => ipcRenderer.invoke("orb:work-shown", ms),
+  // (2026-12-19) the tour: resolves once Maud's computer is off screen (true), false after ms
+  orbComputerAway: (ms) => ipcRenderer.invoke("orb:computer-away", ms),
   // Is the app window in front? (an OS notification is only for a window out of sight)
   isFocused: () => ipcRenderer.invoke("app:focused"),
   // (2026-12-02) Job-site sign-ins (saved by themselves once they work): Settings' list (no

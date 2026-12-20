@@ -301,6 +301,8 @@ button { font-family: inherit; cursor: pointer; }
   transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease), visibility var(--dur);
 }
 .view.is-active { opacity: 1; visibility: visible; transform: none; }
+/* the tour's cut from its practice form to the next step's page: no cross-fade (app.js orbTourPaint) */
+body.tour-cut .view { transition: none !important; }
 .view-builder { padding: 0; display: flex; flex-direction: column; }
 
 /* ---------------------------------------------------------------- dashboard */

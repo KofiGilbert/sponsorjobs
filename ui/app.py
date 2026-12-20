@@ -16876,7 +16876,9 @@ def browser_job_latest():
 # page ... then click apply and continue with the auto fill just flying through a form you drew")
 # The tour's Jobs step ends on the resume page and the real Autofill on a practice form the app
 # ships (ui/static/tour/apply-form.html, served from here, never from the internet). Nothing is
-# tailored, no model is asked, no credit is spent and no record is made.
+# tailored, no model is asked, no credit is spent and no record is made. The resume page always
+# shows the Classic template's full sample page (app.js TOUR_RESUME), never the person's own (the
+# owner, 2026-12-19: "A full page John Doe is always the same and never glitches").
 _TOUR_FORM_PATH = "/static/tour/apply-form.html"
 _TOUR_TEMPLATE = "shetty"                   # Classic
 
@@ -16906,96 +16908,27 @@ def _tour_record_pdf():
     return None, None
 
 
-def _tour_profile_pdf():
-    """The person's saved profile in the Classic template, rendered as is (no model, no tailoring,
-    the same one-page fitting a build uses), cached by its content. None without a saved profile or
-    when it cannot be rendered."""
-    import hashlib
-    import json as _json
-    mem = _memory().load("default") or {}
-    prof = mem.get("profile") or {}
-    if not (prof.get("experience") or (prof.get("identity") or {}).get("name")):
-        return None
-    profile = _saved_full_profile() or {}
-    from intake.template_manifest import headings, load_manifest, sections
-    from tailoring import assembler as _asm
-    tex, tname = _load_template(_TOUR_TEMPLATE)
-    man = load_manifest(tname)
-    secs, heads = sections(man), headings(man)
-    key = hashlib.sha1((tex + _json.dumps(profile, sort_keys=True, default=str) + repr(secs)
-                        + repr(sorted(heads.items()))).encode("utf-8") + _module_fingerprint(_asm)).hexdigest()[:10]
-    work = WORKDIR / "tour"
-    out = work / f"tour-resume-{key}.pdf"
-    if out.exists():
-        return out
-    with _preview_lock("tour-resume"):
-        if not out.exists():
-            try:
-                work.mkdir(parents=True, exist_ok=True)
-                _asm.assemble_cv(tex, profile, "", None, work, jobname=out.stem, tailor=False,
-                                 sections=secs, headings=heads)
-            except Exception:      # noqa: BLE001 - the template's own picture is shown instead
-                traceback.print_exc()
-    return out if out.exists() else None
-
-
-@app.get("/api/tour/resume")
-@_guard
-def tour_resume():
-    """What the tour's resume page shows, real data first: the person's newest tailored resume, else
-    their saved profile in the Classic template, else the Classic template's own picture. Read-only
-    (a profile picture is rendered once into the build folder's cache)."""
-    rec, pdf = _tour_record_pdf()
-    if pdf is not None:
-        return _nostore(jsonify({"kind": "record", "src": f"/api/cv.png?job=cv-{int(rec['id'])}"}))
-    try:
-        out = _tour_profile_pdf()
-    except Exception:          # noqa: BLE001
-        traceback.print_exc()
-        out = None
-    if out is not None:
-        return _nostore(jsonify({"kind": "profile", "src": f"/api/tour/resume.png?k={out.stem[-10:]}"}))
-    return _nostore(jsonify({"kind": "template", "src": f"/api/templates/{_TOUR_TEMPLATE}/thumb.png?w=1600"}))
-
-
-@app.get("/api/tour/resume.png")
-@_guard
-def tour_resume_png():
-    """Page 1 of the tour's profile resume (``/api/tour/resume`` says when there is one)."""
-    import io
-    out = _tour_profile_pdf()
-    if out is None:
-        return ("", 404)
-    try:
-        dpi = max(36, min(300, int(float(request.args.get("dpi", 144)))))
-    except (TypeError, ValueError):
-        dpi = 144
-    resp = send_file(io.BytesIO(_pdf_page_png(out, dpi)), mimetype="image/png", max_age=0)
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
-
-
 def _tour_resume_file() -> str:
     """The resume file the practice form's upload box takes: the newest tailored resume, else the
-    profile's tour picture, else the newest resume the person uploaded. "" when there is none."""
+    newest resume the person uploaded, else the Classic template's full sample page (the page the
+    tour's resume step shows). "" when there is none. Nothing is rendered for it."""
     rec, pdf = _tour_record_pdf()
     if rec is not None:
         return _resume_upload_path(rec)
-    try:
-        out = _tour_profile_pdf()
-    except Exception:          # noqa: BLE001
-        out = None
-    if out is not None:
-        try:
-            return str(upload_copy(out, WORKDIR / "tour" / "upload",
-                                   export_filename(_person_name(None), "resume")))
-        except Exception:      # noqa: BLE001
-            return str(out)
     if UPLOADS_DIR.is_dir():
         files = sorted(f for f in UPLOADS_DIR.iterdir() if f.is_file() and f.suffix.lower() in {".pdf", ".docx", ".doc"})
         if files:
             return str(files[-1])
-    return ""
+    try:
+        out = _template_preview_pdf(_TOUR_TEMPLATE)
+    except Exception:          # noqa: BLE001
+        out = None
+    if not out:
+        return ""
+    try:                       # named as the person's own resume would be, never "preview-shetty-..."
+        return str(upload_copy(out, WORKDIR / "tour" / "upload", export_filename(_person_name(None), "resume")))
+    except Exception:          # noqa: BLE001
+        return str(out)
 
 
 def _tour_plan(fields):

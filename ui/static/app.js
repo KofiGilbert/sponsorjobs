@@ -20409,6 +20409,9 @@
     // Maud on it is display:none (its words show in her bubble), so a size test made every mood blank
     // and she never turned to the person. The pane being on screen is what counts.
     if (!(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"))) return "";
+    // the tour's practice fill is over: its bar's last words keep Maud at work no longer, so her
+    // computer goes away while the form still shows (tourAutofill)
+    if (ORB.tourFillOver) return "";
     return OrbCore.mood({ hidden: false, text: (bar.querySelector(".bb-fill-text") || bar).textContent || "",
                           wall: bar.classList.contains("is-wall"), input: !!bar.querySelector("input"),
                           primary: !!bar.querySelector(".btn-primary"), spin: !!bar.querySelector(".act-spin, .bb-trail") });
@@ -21078,6 +21081,8 @@
   function orbTourClear(done) {
     clearTimeout(ORB.tourRingTimer);
     orbDemoStop();
+    tourApplyPendingRun();                 // the tour is over: the practice form closes now
+    ORB.tourDeskOut = false;
     orbPointClear();
     ORB.tour = null;
     trkTourHold(false);
@@ -21147,26 +21152,45 @@
     const here = curViewName() === step.nav;
     orbTourRing(step);
     const live = () => ORB.tour === t && ORB_TOUR[t.i] === step && !t.paused;
+    // Maud's computer from the practice fill goes off screen before the tab is pressed (at most
+    // TOUR_DESK_AWAY_MAX_MS); the pointer glides there meanwhile
+    const S = window.tailorShell;
+    const away = ORB.tourDeskOut && S && S.orbComputerAway
+      ? S.orbComputerAway(TOUR_DESK_AWAY_MAX_MS).catch(() => true) : null;
+    ORB.tourDeskOut = false;
+    // while it waits, the tour's resume page is not sent back to its own page (tourResumeBack)
+    ORB.tourNavHoldUntil = away ? Date.now() + TOUR_DESK_AWAY_MAX_MS + 4500 : 0;
     const demo = (wait) => { ORB.tourRingTimer = setTimeout(() => { if (live()) orbDemoStart(step, t); }, wait); };
     // (2026-12-18, the owner) the bubble's words and count change with the page, in the same
     // moment it shows (after the tab's press), never ahead of it over the old page
     const say = () => { if (ORB.tourSay === say) ORB.tourSay = null; orbTourSay(t, step); };
     ORB.tourSay = say;
-    if (here || !tab) { if (!here) navTo(step.nav); if (!toTrk) trkTourHold(false); say(); demo(ms + 500); }
+    if (here || !tab) { tourApplyPendingRun(); if (!here) navTo(step.nav); if (!toTrk) trkTourHold(false); say(); demo(ms + 500); }
     else {
-      ORB.tourNavTimer = setTimeout(() => {
+      const t0 = Date.now();
+      const pressTab = () => {
         if (!live()) return;
         tab.classList.add("tour-press");
         try { window.TailorPointer?.press(TOUR_PRESS_MS); } catch { /* the tab still opens */ }
         ORB.tourNavTimer = setTimeout(() => {
           tab.classList.remove("tour-press");
           if (!live()) return;
+          // the practice form closes in the same move: the page under it changes first, with no
+          // cross-fade (the resume page it held would fade out over the new page), then Apply mode
+          // and the Browser close (opening another page already leaves Apply mode)
+          const cut = !!ORB.tourApplyPending;
+          if (cut) document.body.classList.add("tour-cut");
           if (curViewName() !== step.nav) tab.click();
           if (!toTrk) trkTourHold(false);            // the Tracker is off screen now
+          tourApplyPendingRun();
+          if (cut) requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("tour-cut")));
+          ORB.tourNavHoldUntil = 0;                  // the held move is made: the resume page may go back
           say();
           demo(500);                           // the page draws its parts; then the demo
         }, TOUR_PRESS_MS);
-      }, ms + 60);
+      };
+      const press = () => { ORB.tourNavTimer = setTimeout(pressTab, Math.max(0, ms + 60 - (Date.now() - t0))); };
+      if (away) away.then(() => { if (live()) press(); }); else press();
     }
   }
   function orbTourSay(t, step) {
@@ -21656,7 +21680,7 @@
      page ... then click apply and continue with the auto fill just flying through a form you drew")
      Tailor & apply is pressed for real (its click, which the tour takes: nothing is tailored, no
      model is asked, no credit is spent, no record is made); Maud writes for a moment; the real resume
-     page opens with the person's own resume (tourResumeSrc); its Apply is pressed (taken the same
+     page opens with the Classic template's full sample page (tourResumeSrc); its Apply is pressed (taken the same
      way) and opens the app's real Apply mode on a practice form the app ships
      (/static/tour/apply-form.html, never the internet), which the real Autofill fills quickly from the
      saved profile. It ends with the pointer on the form's Submit, which is never pressed. Every part
@@ -21670,26 +21694,24 @@
   // she gets her computer out as the form opens and types before its first field
   const TOUR_WRITE_SEEN_MS = 2500, TOUR_WRITE_CAP_MS = 7000, TOUR_WRITE_END_EARLY_MS = 400;
   const TOUR_APPLY_LEAD_MS = 900, TOUR_APPLY_HOLD_MAX_MS = 3000;
-  const TOUR_RESUME_FALLBACK = "/api/templates/shetty/thumb.png?w=1600";   // the Classic template's own sample
+  // (2026-12-19, the owner: "when Maud is done typing on her computer for autofill, the computer
+  // should go off screen before you click to the tracker page") the computer goes away as soon as
+  // the practice fill ends; a step move while it is still out waits for it, at most this long
+  const TOUR_DESK_AWAY_MAX_MS = 4000;
+  // (2026-12-19, the owner: "we should put our best foot forward in a tour, not half page resume ...
+  // A full page John Doe is always the same and never glitches") the resume page always shows the
+  // Classic template's own full sample page, never the person's resume or profile
+  const TOUR_RESUME = "/api/templates/shetty/thumb.png?w=1600";
   function tourFillQuiet() { return !!ORB.tourFill || Date.now() < (ORB.tourFillUntil || 0); }
-  // the resume page's picture, real data first (GET /api/tour/resume: the newest resume made, else the
-  // saved profile in the Classic template, else that template's sample), loaded once per tour
+  // the resume page's picture, loaded ahead (once per tour) so the cut is instant
   function tourResumeSrc() {
     const t = ORB.tour || null;
     if (ORB.tourResume && ORB.tourResume.t === t) return ORB.tourResume.p;
-    const load = (src) => new Promise((res) => {
+    const p = new Promise((res) => {
       const im = new Image();
-      im.onload = () => res(true); im.onerror = () => res(false);
-      im.src = src;
+      im.onload = () => res(TOUR_RESUME); im.onerror = () => res(null);
+      im.src = TOUR_RESUME;
     });
-    const p = (async () => {
-      let r = null;
-      try { r = await api("/api/tour/resume"); } catch { r = null; }
-      let src = (r && typeof r.src === "string" && r.src.startsWith("/api/")) ? r.src : TOUR_RESUME_FALLBACK;
-      if (/^\/api\/(cv|tour\/resume)\.png/.test(src) && !/[?&]dpi=/.test(src)) src += (src.includes("?") ? "&" : "?") + "dpi=216";
-      if (await load(src)) return src;
-      return src !== TOUR_RESUME_FALLBACK && await load(TOUR_RESUME_FALLBACK) ? TOUR_RESUME_FALLBACK : null;
-    })();
     ORB.tourResume = { t, p };
     p.then((src) => { if (!src && ORB.tourResume && ORB.tourResume.p === p) ORB.tourResume = null; });
     return p;
@@ -21710,7 +21732,7 @@
     const until = Date.now() + 6000;
     ORB.tourViewTimer = setInterval(() => {
       if (curViewName() !== "resume") { done(); return; }
-      if (Date.now() > until) { done(); navTo(from0 || "jobs"); }
+      if (Date.now() > Math.max(until, ORB.tourNavHoldUntil || 0)) { done(); navTo(from0 || "jobs"); }
     }, 50);
   }
   // Apply mode and the Browser closed, as the person's own Back would
@@ -21720,6 +21742,24 @@
     else if (P && P.isOpen && P.isOpen("browser")) P.close();
     try { window.tailorShell?.closeBrowser?.(); } catch { /* the pane closes with the app */ }
     orbDeskEnd();                    // the practice application is over: Maud puts the computer away
+    ORB.tourFillOver = false;
+  }
+  // (2026-12-19) the step ends while Maud's computer is still out: the practice form stays on screen
+  // while she puts it away, and closes in the same moment the next step's tab is pressed (orbTourPaint),
+  // never showing the resume page in between. Closed anyway once the wait is over.
+  function tourApplyCloseSoon() {
+    if (!ORB.tourDeskOut) { tourApplyClose(); return; }
+    ORB.tourFillOver = true;         // the practice bar's words keep her at work no longer
+    orbDeskEnd();
+    ORB.tourApplyPending = tourApplyClose;
+    clearTimeout(ORB.tourApplyPendingTimer);
+    ORB.tourApplyPendingTimer = setTimeout(tourApplyPendingRun, TOUR_DESK_AWAY_MAX_MS + 4500);
+  }
+  function tourApplyPendingRun() {
+    clearTimeout(ORB.tourApplyPendingTimer);
+    const f = ORB.tourApplyPending;
+    ORB.tourApplyPending = null;
+    if (f) { try { f(); } catch { /* the pane closes with the app */ } }
   }
   async function tourTailorApply(d, btn) {
     const sid = btn.dataset.fdTailor;
@@ -21813,11 +21853,13 @@
     // words about the practice page stay unsaid a moment longer
     ORB.tourFill = true;
     d.undo(() => { if (ORB.tourFill) { ORB.tourFill = false; ORB.tourFillUntil = Date.now() + 5000; } });
-    d.undo(tourApplyClose);
+    d.undo(tourApplyCloseSoon);
     let filling = true;
     const unfill = () => { if (filling) { filling = false; orbFilling(-1); } };
     d.undo(() => { if (filling) { try { S.fillStop && S.fillStop(); } catch { /* the pane closes anyway */ } } unfill(); });
     P.enterApply({ origin: "resume", sid: null });
+    // from here Maud has her computer out: the tour's next page waits until it is away (orbTourPaint)
+    ORB.tourDeskOut = true;
     // the bar's Autofill, working, as on a person's own Apply
     const fh = $("#bbFillHere"), fh0 = fh ? { hidden: fh.hidden, text: fh.textContent, dis: fh.disabled } : null;
     if (fh && !APPLY_AGENT) { fh.hidden = false; fh.disabled = true; fh.textContent = T("aa.filling", "Filling\u2026"); }
@@ -21828,6 +21870,9 @@
                             finish: false, tour: true, tourEnd: OT("orb.tour.ptr.submit", "You press Submit") });
     } catch { /* the step goes on */ }
     unfill();
+    // the fill is over: the computer goes away now, not at the step's end
+    ORB.tourFillOver = true;
+    orbDeskEnd();
     if (fh && fh0 && d.alive()) { fh.disabled = fh0.dis; fh.textContent = fh0.text; }
     if (ORB.tourFill) { ORB.tourFill = false; ORB.tourFillUntil = Date.now() + 5000; }
     await d.wait(1300);                      // the pointer rests on Submit, with its words
