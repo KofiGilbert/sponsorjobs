@@ -67,9 +67,60 @@ def test_near_identical_bullets_in_the_material_print_once():
     again = BUILT.replace("stress-test demand surges.", "stress-test surges in demand.")
     p["projects"][0]["bullets"] = [BUILT, again, SHOWED]
     assert _dedupe_entry_bullets(p) == 1
-    assert p["projects"][0]["bullets"] == [BUILT, SHOWED]
+    assert p["projects"][0]["bullets"] == [again, SHOWED]
     # Nothing else in the profile is touched.
     assert p["experience"] == PROFILE["experience"]
+
+
+BANK_FIRST = ("Turned complex retail and digital banking data into evidence-based advice that "
+              "helped senior leaders agree priorities.")
+BANK_SECOND = ("Turned complex banking data into clear, evidence-based recommendations that "
+               "aligned senior leadership on priorities.")
+BANK_DIFFERENT = ("Analyzed banking data to detect fraudulent transactions and alert the risk "
+                  "team to suspicious account activity.")
+
+
+def test_the_banking_variants_collapse_to_the_newer_one():
+    assert F.near_duplicate(BANK_FIRST, BANK_SECOND)
+    assert F.dedupe_bullets([BANK_FIRST, BANK_SECOND]) == [BANK_SECOND]
+
+
+def test_the_duplicate_winner_prefers_job_terms_then_the_newer_variant():
+    more_terms = lambda b: 2 if b == BANK_SECOND else 0
+    more_first = lambda b: 1 if b == BANK_FIRST else 0
+    assert F.dedupe_bullets([BANK_FIRST, BANK_SECOND], score=more_terms) == [BANK_SECOND]
+    assert F.dedupe_bullets([BANK_FIRST, BANK_SECOND], score=more_first) == [BANK_FIRST]
+
+
+def test_entry_dedupe_keeps_the_best_bullet_before_the_role_budget():
+    p = {"experience": [{"org": "Bank", "roles": [{"title": "Analyst", "bullets": [
+        BANK_FIRST, BANK_SECOND, BANK_DIFFERENT]}]}]}
+    terms = {"recommendations", "aligned", "leadership"}
+    assert _dedupe_entry_bullets(p, terms) == 1
+    assert p["experience"][0]["roles"][0]["bullets"] == [BANK_SECOND, BANK_DIFFERENT]
+
+
+def test_role_budget_selection_never_takes_both_banking_variants():
+    from tailoring.assembler import normalize_profile, select_roles_for_jd
+    p = normalize_profile({"experience": [{"org": "Bank", "title": "Analyst",
+                                          "dates": "2024 to Present",
+                                          "bullets": [BANK_FIRST, BANK_SECOND, BANK_DIFFERENT]}]})
+    original = copy.deepcopy(p)
+    out = select_roles_for_jd(p, "recommendations aligned leadership")
+    assert out["experience"][0]["bullets"] == [BANK_SECOND, BANK_DIFFERENT]
+    assert p == original
+
+
+def test_genuinely_different_bullets_that_share_words_both_stay():
+    assert not F.near_duplicate(BANK_FIRST, BANK_DIFFERENT)
+    assert F.dedupe_bullets([BANK_FIRST, BANK_DIFFERENT]) == [BANK_FIRST, BANK_DIFFERENT]
+
+
+def test_near_duplicate_requires_the_same_numbers():
+    a = "Turned complex banking data into advice that raised retention by 20%."
+    b = "Turned complex banking data into advice that raised retention by 35%."
+    assert not F.near_duplicate(a, b)
+    assert F.dedupe_bullets([a, b]) == [a, b]
 
 
 class _CopyingLLM(FakeLLM):
