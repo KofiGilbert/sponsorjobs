@@ -20577,6 +20577,9 @@
       // (2026-12-18) the tour's side panel demo: the bubble opens this far left of Maud (page px), so
       // it does not cover the panel being shown; Maud stays where she is
       shift: bubble ? Math.round(ORB.bubbleShift || 0) : 0,
+      // (2026-12-20, the owner: "isn't she supposed to be looking at the user rather than looking
+      // away?") from the welcome to Done Maud looks at the person, not at the pointer (orb.js)
+      tour: !!(ORB.welcomeOn || ORB.tour),
     };
     const key = JSON.stringify(payload);
     if (key === ORB.lastKey) return;             // nothing changed: no message
@@ -20615,6 +20618,7 @@
   function orbApplyConfig() {
     const cfg = ORB.cfg || {};
     const on = !!(ORB_SHELL && OrbCore && (cfg.enabled || ORB.visit));
+    if (cfg.muted) maudHush();            // muted (her menu, Settings, the tour's button): her voice stops now
     ORB.on = on && ORB.ready;
     document.documentElement.classList.toggle("orb-on", ORB.on);
     if (ORB.on && !ORB.visit) orbDaily();
@@ -20664,6 +20668,7 @@
   function orbHideMsg() {
     const box = $("#orbMsg");
     if (box) { box.hidden = true; box.textContent = ""; delete box.dataset.ask; }
+    if (ORB.welcomeOn) maudHush();         // the hello taken away: its line stops too
     ORB.nudge = null; ORB.intro = ""; ORB.welcomeOn = false;
     if (ORB.tour) orbTourClear();          // anything that takes the bubble ends the tour too
     orbPointClear();                       // and the pointer and rings go with the words
@@ -20988,6 +20993,118 @@
       orbPush();
     }, 4000);
   }
+  /* ---------------------------------------------------------------- Maud's voice (2026-12-20)
+     The owner: "she will take the user through a tour that will psychologically prepare them to
+     enjoy using the app". Maud's recorded lines (ui/static/tour/voice/<line>.mp3, the final takes)
+     play in the app's own window, ONE at a time: a new
+     line, Back, Next, Done or the tour going away stops the one playing at once. Muted (Maud's
+     own "muted" preference, the same one as her menu's Mute and Settings, kept across launches)
+     nothing plays and every wait for a line is over at once, so the tour keeps its silent timing.
+     window.__maudVoice logs each line's start and end (Date.now()), for the end-to-end film. */
+  const MAUD_VOICE_DIR = "/static/tour/voice/";
+  const MAUD_VOICE_LINES = ["welcome", "home", "resumes", "jobs", "writes", "resume", "fill", "submit", "tracker", "projects", "interview"];
+  const MAUD_VOICE_VOLUME = 0.7;
+  const MAUD_VOICE_CAP_MS = 20000;         // a line that never ends (a stalled file) lets go after this
+  // the state rides on ORB (set up before this part of the page runs: a mute from Settings may come first)
+  function maudV() { return ORB.voice || (ORB.voice = { els: {}, line: "", end: null }); }
+  function maudMuted() { return !!(ORB.cfg && ORB.cfg.muted); }
+  function maudVoiceLog(line, ev) {
+    try {
+      const l = (window.__maudVoice = window.__maudVoice || []);
+      l.push({ line, ev, t: Date.now() });
+      if (l.length > 200) l.shift();
+    } catch { /* the log is only for checks */ }
+  }
+  function maudVoiceEl(line) {
+    let a = maudV().els[line];
+    if (!a) {
+      a = new Audio();
+      a.preload = "auto";
+      a.src = MAUD_VOICE_DIR + line + ".mp3";
+      maudV().els[line] = a;
+    }
+    return a;
+  }
+  // the lines loaded ahead (the welcome shows), so each starts on its moment
+  function maudVoicePrep() {
+    if (!ORB_SHELL || maudMuted()) return;
+    for (const line of MAUD_VOICE_LINES) { try { maudVoiceEl(line); } catch { /* loaded when said */ } }
+  }
+  // the line playing stops now (its wait is over)
+  function maudHush() {
+    const v = maudV(), line = v.line, end = v.end;
+    if (!line) return;
+    v.line = ""; v.end = null;
+    const a = v.els[line];
+    if (a) { try { a.pause(); a.currentTime = 0; } catch { /* stopped anyway */ } }
+    maudVoiceLog(line, "stopped");
+    if (end) end();
+  }
+  // say one line: resolves when it has ended (true), or at once when muted, stopped or unplayable
+  function maudSay(line) {
+    maudHush();
+    if (!ORB_SHELL || !line || maudMuted() || !MAUD_VOICE_LINES.includes(line)) return Promise.resolve(false);
+    let a;
+    try { a = maudVoiceEl(line); } catch { return Promise.resolve(false); }
+    return new Promise((res) => {
+      let over = false, cap = 0;
+      const off = () => { a.removeEventListener("playing", onPlay); a.removeEventListener("ended", onEnd); a.removeEventListener("error", onErr); };
+      const finish = (ok, ev) => {
+        if (over) return;
+        over = true; clearTimeout(cap); off();
+        if (maudV().end === mine) { maudV().line = ""; maudV().end = null; if (ev) maudVoiceLog(line, ev); }
+        res(ok);
+      };
+      const mine = () => finish(false, "");          // maudHush: it logged "stopped" itself
+      let played = false;
+      const onPlay = () => { if (!played && maudV().end === mine) { played = true; maudVoiceLog(line, "playing"); } };
+      const onEnd = () => finish(true, "ended");
+      const onErr = () => finish(false, "error");
+      maudV().line = line; maudV().end = mine;
+      a.addEventListener("playing", onPlay); a.addEventListener("ended", onEnd); a.addEventListener("error", onErr);
+      cap = setTimeout(() => { try { a.pause(); } catch { /* let go anyway */ } finish(false, "cap"); }, MAUD_VOICE_CAP_MS);
+      try {
+        a.volume = MAUD_VOICE_VOLUME;
+        a.currentTime = 0;
+        const p = a.play();
+        if (p && p.catch) p.catch(() => finish(false, "blocked"));
+      } catch { finish(false, "blocked"); }
+    });
+  }
+  // the line playing has ended (or ms have gone by); at once when none plays
+  function maudSaid(ms) {
+    const v = maudV();
+    if (!v.line || !v.end) return Promise.resolve();
+    return new Promise((res) => {
+      const line = v.line, until = Date.now() + Math.max(0, ms || 0);
+      const look = () => { if (v.line !== line || Date.now() >= until) res(); else setTimeout(look, 40); };
+      look();
+    });
+  }
+  // the shell's word for a moment of the tour's practice fill ("fill": Maud types, the first field is next)
+  try { window.tailorShell?.onTourMoment?.((m) => { if (ORB.tourMoment) ORB.tourMoment(String(m || "")); }); } catch { /* no shell */ }
+  // the bar's speaker button: Mute Maud / Unmute Maud, kept in her preferences
+  function maudMuteBtn() {
+    const b = el("button", "btn btn-sm btn-ghost bb-mute");
+    b.type = "button";
+    const paint = () => {
+      const m = maudMuted();
+      b.classList.toggle("is-muted", m);
+      const w = m ? OT("orb.tour.unmute", "Unmute Maud") : OT("orb.tour.mute", "Mute Maud");
+      b.setAttribute("aria-label", w); b.setAttribute("title", w);
+    };
+    paint();
+    b.addEventListener("click", () => {
+      const m = !maudMuted();
+      ORB.cfg = Object.assign({}, ORB.cfg || {}, { muted: m });
+      if (m) maudHush(); else maudVoicePrep();
+      paint();
+      orbPush();
+      orbSettings({ muted: m, from: "tour" });
+    });
+    return b;
+  }
+
   /* ---------------------------------------------------------------- Maud's welcome and tour (2026-12-18)
      Kofi, as a brand-new tester: "she should have welcomed me to the app, like thank you for choosing
      SponsorJobs, I am your personal assistant ... and give me a tour of the app and how things work,
@@ -21006,19 +21123,15 @@
      A tour that did not reach Done (the app was quit) comes back at the next start (ORB_TOUR_DUE). */
   const ORB_WELCOME_KEY = "sj_orb_welcome";
   const ORB_TOUR_DUE = "sj_orb_tour_due";
+  // (2026-12-20, the owner) Maud SAYS each step in her recorded voice (MAUD_VOICE): the corner bubble
+  // keeps only the step count, Back, Next (Done) and her mute button. `voice` names the step's line.
   const ORB_TOUR = [
-    { nav: "dashboard", name: ["orb.tour.homeN", "Home"], demo: tourHome,
-      text: ["orb.tour.home", "Paste a job description or a link here, then press Start tailoring."] },
-    { nav: "cvs", name: ["nav.cvs", "Resumes"], demo: tourCvs,
-      text: ["orb.tour.cvs", "Start a resume from a template. Every resume you make is kept in Recents."] },
-    { nav: "jobs", name: ["nav.jobs", "Jobs"], demo: tourJobs,
-      text: ["orb.tour.jobs", "Filter by visa, open a job to see its sponsor record, then press Tailor & apply."] },
-    { nav: "tracker", name: ["nav.tracker", "Tracker"], demo: tourTracker,
-      text: ["orb.tour.tracker", "Jobs land in To apply when you make a resume, move to Applied when you send it, and you drag them along as you hear back."] },
-    { nav: "projects", name: ["nav.projects", "Projects"], demo: tourProjects,
-      text: ["orb.tour.projects", "Project ideas for your target role. Connect GitHub to build one for your resume."] },
-    { nav: "prep", name: ["orb.tour.prepN", "Interview"], demo: tourPrep,
-      text: ["orb.tour.prep", "Practice a full mock interview, or one round: recorded or live."] },
+    { nav: "dashboard", name: ["orb.tour.homeN", "Home"], demo: tourHome, voice: "home" },
+    { nav: "cvs", name: ["nav.cvs", "Resumes"], demo: tourCvs, voice: "resumes" },
+    { nav: "jobs", name: ["nav.jobs", "Jobs"], demo: tourJobs, voice: "jobs" },
+    { nav: "tracker", name: ["nav.tracker", "Tracker"], demo: tourTracker, voice: "tracker" },
+    { nav: "projects", name: ["nav.projects", "Projects"], demo: tourProjects, voice: "projects" },
+    { nav: "prep", name: ["orb.tour.prepN", "Interview"], demo: tourPrep, voice: "interview" },
   ];
   function orbTourDue() { try { return !!localStorage.getItem(ORB_TOUR_DUE); } catch { return false; } }
   // the welcome waiting for its moment, showing, or the tour running: nothing else takes the bubble
@@ -21056,7 +21169,8 @@
     delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
     const t = el("span", "bb-fill-text is-whole");
-    t.textContent = OT("orb.welcome", "Thank you for choosing SponsorJobs. I'm Maud, your assistant. Here is a quick look around.");
+    // (2026-12-20) the words of Maud's recorded hello, said as it shows
+    t.textContent = OT("orb.welcome", "Hi, I'm Maud. Job hunting on a visa is hard work. Let me show you how we make it lighter.");
     box.appendChild(t);
     // one way on: the tour (no "Not now", the owner 2026-12-18)
     const go = el("button", "btn btn-sm btn-primary");
@@ -21070,6 +21184,8 @@
     orbFlash("attention", 900);
     clearTimeout(ORB.nudgeTimer);
     orbPush();
+    maudVoicePrep();
+    maudSay("welcome");
     return true;
   }
   function orbTourStart() {
@@ -21079,6 +21195,7 @@
     orbTourPaint();
   }
   function orbTourClear(done) {
+    maudHush();                            // Done, or the tour gone some other way: her voice stops now
     clearTimeout(ORB.tourRingTimer);
     orbDemoStop();
     tourApplyPendingRun();                 // the tour is over: the practice form closes now
@@ -21105,7 +21222,7 @@
     if (ORB.tourView && ORB.tourView === name) return;   // the page the step's own demo opened (the resume page)
     const i = ORB_TOUR.findIndex((x) => x.nav === name);
     if (i < 0) {
-      t.paused = true; orbDemoStop(); orbPointClear();
+      t.paused = true; maudHush(); orbDemoStop(); orbPointClear();
       if (ORB.tourSay) ORB.tourSay();                // the step's own words, waiting with Back and Next
       return;
     }
@@ -21129,6 +21246,7 @@
     const t = ORB.tour, box = $("#orbMsg");
     if (!t || !box) return;
     ORB.tourSay = null;                     // a step's words still waiting for their page: replaced
+    maudHush();                             // Back or Next: the line playing stops at once
     orbDemoStop();                          // the last step's demo is undone first
     t.paused = false;
     trkTourSamplesPrep();                            // the samples' logos, checked ahead of the Tracker step
@@ -21163,9 +21281,11 @@
     const demo = (wait) => { ORB.tourRingTimer = setTimeout(() => { if (live()) orbDemoStart(step, t); }, wait); };
     // (2026-12-18, the owner) the bubble's words and count change with the page, in the same
     // moment it shows (after the tab's press), never ahead of it over the old page
-    const say = () => { if (ORB.tourSay === say) ORB.tourSay = null; orbTourSay(t, step); };
+    // (2026-12-20) and Maud's line for the step starts then too (voice: not when a step's bar only
+    // waits on a page outside the tour, orbTourFollow)
+    const say = (voice) => { if (ORB.tourSay === say) ORB.tourSay = null; orbTourSay(t, step); if (voice) maudSay(step.voice); };
     ORB.tourSay = say;
-    if (here || !tab) { tourApplyPendingRun(); if (!here) navTo(step.nav); if (!toTrk) trkTourHold(false); say(); demo(ms + 500); }
+    if (here || !tab) { tourApplyPendingRun(); if (!here) navTo(step.nav); if (!toTrk) trkTourHold(false); say(true); demo(ms + 500); }
     else {
       const t0 = Date.now();
       const pressTab = () => {
@@ -21185,7 +21305,7 @@
           tourApplyPendingRun();
           if (cut) requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("tour-cut")));
           ORB.tourNavHoldUntil = 0;                  // the held move is made: the resume page may go back
-          say();
+          say(true);
           demo(500);                           // the page draws its parts; then the demo
         }, TOUR_PRESS_MS);
       };
@@ -21193,19 +21313,16 @@
       if (away) away.then(() => { if (live()) press(); }); else press();
     }
   }
+  // (2026-12-20, the owner) the corner bubble during the steps is a slim bar: no words (Maud says the
+  // step in her voice), only the count, her mute button, Back and Next (Done on the last)
   function orbTourSay(t, step) {
     const box = $("#orbMsg");
-    if (!box || ORB.tour !== t) return;
+    if (!box || ORB.tour !== t || !step) return;
     const n = ORB_TOUR.length, at = t.i;
     delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
-    const text = el("span", "bb-fill-text is-whole");
-    const b = el("b");
-    b.textContent = OT(step.name[0], step.name[1]) + ": ";   // "Home: Paste a job ..." (Kofi, 2026-12-18)
-    text.appendChild(b);
-    text.appendChild(document.createTextNode(OT(step.text[0], step.text[1])));
-    box.appendChild(text);
-    const row = el("span", "bb-row");
+    const row = el("span", "bb-row bb-tourbar");
+    row.appendChild(maudMuteBtn());
     const count = el("span", "bb-count");
     count.textContent = OT("orb.tour.count", "{n} of {m}").replace("{n}", t.i + 1).replace("{m}", n);
     row.appendChild(count);
@@ -21244,6 +21361,7 @@
        d.go(el, key, English, on)  the pointer glides to el (labelled) and el gets the ring
        d.press(el)                 a visible press on el, awaited; what it does comes after it
        d.wait(ms), d.find(fn, ms)  a pause; an element the page is still drawing (null if it never comes)
+       d.said(ms)                  Maud's line playing has ended (at most ms; at once when muted)
        d.undo(fn)                  put this back when the step ends
        d.later(fn)                 put this back once its page has gone (what the person sees, like
                                    the typed example or the ticked H-1B, stays until the page changes)
@@ -21318,6 +21436,11 @@
       }),
       undo: (fn) => { run.undo.push(fn); },
       later: (fn) => { run.later.push(fn); },
+      said: async (ms) => {
+        if (!alive()) throw TOUR_STOP;
+        await maudSaid(ms);
+        if (!alive()) throw TOUR_STOP;
+      },
       find: async (fn, ms) => {
         for (let left = ms || 3000; ; left -= 200) {
           if (!alive()) throw TOUR_STOP;
@@ -21698,6 +21821,8 @@
   // should go off screen before you click to the tracker page") the computer goes away as soon as
   // the practice fill ends; a step move while it is still out waits for it, at most this long
   const TOUR_DESK_AWAY_MAX_MS = 4000;
+  // (2026-12-20) the Jobs step's next move waits for Maud's line playing to end, at most this long
+  const TOUR_LINE_WAIT_MS = 10000;
   // (2026-12-19, the owner: "we should put our best foot forward in a tour, not half page resume ...
   // A full page John Doe is always the same and never glitches") the resume page always shows the
   // Classic template's own full sample page, never the person's resume or profile
@@ -21766,6 +21891,7 @@
     const job = (LAST_JOBS || []).find((x) => x.source_id === sid) || null;
     const pic = tourResumeSrc();
     await d.wait(400);
+    await d.said(TOUR_LINE_WAIT_MS);         // (2026-12-20) Maud's Jobs line is over before the press
     await d.press(btn);
     // the press is a click: the tour takes it (tailorJob), nothing starts
     let took = false;
@@ -21793,6 +21919,7 @@
     await d.go(btn, "orb.tour.ptr.writes", "Maud writes your resume", false, false);   // words only: no ring
     const seenAt = await seen;
     if (!d.alive()) return;
+    maudSay("writes");                       // (2026-12-20) as Maud is seen writing on her board
     if (seenAt && seenAt.shown) {
       const at = Date.now(), left = Math.max(0, Number(seenAt.left) || 0) * 1000, put = Math.max(0, Number(seenAt.put) || 0) * 1000;
       // her writing ends just before the board's get-out clip does: she puts it away straight from
@@ -21806,6 +21933,7 @@
       await d.wait(Math.max(0, 2600 - (Date.now() - t0)));
     }
     const src = await Promise.race([pic, new Promise((r) => setTimeout(() => r(null), 1500))]);
+    await d.said(TOUR_LINE_WAIT_MS);         // the cut waits for the writing line
     unwrite();
     if (!src) { unbusy(); return; }
     // the cut: the resume page, written (Maud's little celebration, as when a real one is ready)
@@ -21820,6 +21948,7 @@
     if (!shown) { ORB.tourView = ""; return; }
     orbCelebrate();
     const page = await d.find(() => (curViewName() === "resume" ? $("#rwPage") : null), 1500);
+    maudSay("resume");                       // the full resume page shows
     if (page) {
       await d.wait(300);
       await d.go(page, "orb.tour.ptr.ready", "Your resume is ready", true, false);   // to read: no ring
@@ -21830,6 +21959,7 @@
     // Maud puts the board away while the resume shows: Apply when it is about away
     const hold = (ORB.tourBoardAway || 0) - Date.now() - TOUR_APPLY_LEAD_MS;
     if (hold > 0) await d.wait(Math.min(hold, TOUR_APPLY_HOLD_MAX_MS));
+    await d.said(TOUR_LINE_WAIT_MS);
     await d.go(apply, "orb.ptr.apply", "Apply");
     await d.wait(200);
     await d.press(apply);
@@ -21865,17 +21995,27 @@
     if (fh && !APPLY_AGENT) { fh.hidden = false; fh.disabled = true; fh.textContent = T("aa.filling", "Filling\u2026"); }
     d.undo(() => { if (fh && fh0) { fh.hidden = fh0.hidden; fh.disabled = fh0.dis; fh.textContent = fh0.text; } });
     orbFilling(+1);
+    // (2026-12-20) Maud's lines: "fill" when she types and the form starts filling (the shell says
+    // when: tour:moment), "submit" once the pointer is on Submit, which waits for the fill line
+    let filled = false;
+    ORB.tourMoment = (m) => { if (m === "fill" && !filled && d.alive()) { filled = true; maudSay("fill"); } };
+    d.undo(() => { ORB.tourMoment = null; });
+    let res = null;
     try {
-      await S.assistApply({ url: location.origin + TOUR_FORM_URL, recordId: null, resumePath: "", submit: false, here: false,
-                            finish: false, tour: true, tourEnd: OT("orb.tour.ptr.submit", "You press Submit") });
+      res = await S.assistApply({ url: location.origin + TOUR_FORM_URL, recordId: null, resumePath: "", submit: false, here: false,
+                                  finish: false, tour: true, tourEnd: OT("orb.tour.ptr.submit", "You press Submit"),
+                                  beforeEnd: () => maudSaid(TOUR_LINE_WAIT_MS) });
     } catch { /* the step goes on */ }
+    ORB.tourMoment = null;
     unfill();
+    if (d.alive() && res) maudSay("submit");
     // the fill is over: the computer goes away now, not at the step's end
     ORB.tourFillOver = true;
     orbDeskEnd();
     if (fh && fh0 && d.alive()) { fh.disabled = fh0.dis; fh.textContent = fh0.text; }
     if (ORB.tourFill) { ORB.tourFill = false; ORB.tourFillUntil = Date.now() + 5000; }
     await d.wait(1300);                      // the pointer rests on Submit, with its words
+    await d.said(TOUR_LINE_WAIT_MS);         // and Maud's last words of the step are said
   }
   // Tracker: on an empty board, two SAMPLE cards (shown only here, never saved, gone when the step
   // ends) tell how cards get there: one lands in To apply, one in Applied, and that one is dragged

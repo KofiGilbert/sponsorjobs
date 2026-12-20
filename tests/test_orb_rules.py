@@ -328,7 +328,9 @@ def test_autofill_waits_for_the_orb_to_write():
     assert "orbFilling(+1)" in app[i:i + 1300] and "orbFilling(-1)" in app[i:i + 1300]
     # (2026-12-19, the owner: "Maud's animation is late with her typing animation") the first-run
     # tour's practice form waits for her typing too, with its own cap
-    assert "ready: () => (orb && orb.whenWriting ? orb.whenWriting(_tourRun ? TOUR_READY_MS : ORB_READY_MS) : null)" in main
+    assert "const w = orb && orb.whenWriting ? orb.whenWriting(_tourRun ? TOUR_READY_MS : ORB_READY_MS) : null;" in main
+    # (2026-12-20) the tour's walk tells the app page when it starts (Maud's "fill" line)
+    assert 'if (!_tourRun) return w;' in main and 'win.webContents.send("tour:moment", "fill")' in main
     assert "const TOUR_READY_MS = 10000;" in main
     assert "const ORB_READY_MS = 7000;" in main
     assert "whenWriting(ms)" in view and "cap + 500" in view

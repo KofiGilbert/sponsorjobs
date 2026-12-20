@@ -150,6 +150,19 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-bubble .bb-fill .bb-details { color: rgba(255, 255, 255, .82); margin-right: auto; }
 /* (2026-12-18) the tour's "2 of 6": plain words at the start of the button row, not a link */
 .orb-bubble .bb-fill .bb-count { color: rgba(255, 255, 255, .82); margin-right: auto; font-weight: 500; }
+/* (2026-12-20, the owner) the tour's steps: Maud says them in her voice, so the bubble is a slim
+   bar of controls only: her speaker (mute), the count, Back, Next */
+.orb-bubble:has(> .bb-fill > .bb-tourbar) { padding: 6px 7px 6px 6px; border-radius: 12px; }
+.orb-bubble .bb-fill .bb-row.bb-tourbar { flex-wrap: nowrap; gap: 6px; justify-content: flex-start; }
+.orb-bubble .bb-fill .bb-tourbar .bb-count { margin-right: auto; padding-right: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.orb-bubble .bb-fill .bb-tourbar .btn { padding: 4px 11px; }
+.orb-bubble .bb-fill .bb-tourbar .bb-mute { width: 28px; height: 26px; padding: 0; flex: 0 0 auto; border-color: transparent;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
+.orb-bubble .bb-fill .bb-tourbar .bb-mute::before { content: ""; width: 16px; height: 16px; background: currentColor;
+  -webkit-mask: var(--bb-speaker) center / 16px 16px no-repeat; mask: var(--bb-speaker) center / 16px 16px no-repeat;
+  --bb-speaker: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5 6 9H3v6h3l5 4V5z' fill='black'/%3E%3Cpath d='M15.5 8.5a5 5 0 0 1 0 7'/%3E%3Cpath d='M18.5 5.5a9 9 0 0 1 0 13'/%3E%3C/svg%3E"); }
+.orb-bubble .bb-fill .bb-tourbar .bb-mute.is-muted::before {
+  --bb-speaker: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5 6 9H3v6h3l5 4V5z' fill='black'/%3E%3Cpath d='m16 9 6 6'/%3E%3Cpath d='m22 9-6 6'/%3E%3C/svg%3E"); }
 .orb-bubble .bb-fill .bb-details-box { color: rgba(255, 255, 255, .9); white-space: pre-line; max-height: 140px; overflow: auto; }
 /* (2026-12-17) Maud's learning line above her result, and the fields left for the person: each by
    name, its reason right after it */

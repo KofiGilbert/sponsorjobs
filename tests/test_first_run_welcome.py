@@ -106,7 +106,7 @@ def test_the_tour_is_one_step_per_sidebar_tab():
     assert "if (t.i > 0)" in say                   # no Back on the first step
     # (2026-12-18, the owner) the words and count change when the new page shows, after the tab's
     # press; a button of the words still showing does nothing while the page changes
-    assert "tab.click();" in paint and paint.index("tab.click();") < paint.index("say();\n          demo(500);")
+    assert "tab.click();" in paint and paint.index("tab.click();") < paint.index("say(true);\n          demo(500);")
     assert "ORB.tour !== t || t.i !== at" in say and "t.i === at" in say
     assert "if (ORB.tourSay) ORB.tourSay();" in _fn("orbTourFollow")
     assert "orb.tour.skip" not in JS and "Skip tour" not in JS      # required: no way to skip it
@@ -135,11 +135,12 @@ def test_the_tour_never_moves_or_draws_maud():
 
 
 def test_the_words_in_every_language():
-    keys = ("orb.welcome", "orb.welcomeGo", "orb.tour.homeN", "orb.tour.prepN", "orb.tour.home", "orb.tour.cvs",
-            "orb.tour.jobs", "orb.tour.tracker", "orb.tour.projects", "orb.tour.prep", "orb.tour.count",
-            "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.intro.cvsQ")
+    # (2026-12-20) the steps' words are Maud's recorded lines now: no step sentence in the bubble
+    keys = ("orb.welcome", "orb.welcomeGo", "orb.tour.homeN", "orb.tour.prepN", "orb.tour.count",
+            "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.tour.mute", "orb.tour.unmute", "orb.intro.cvsQ")
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
-    assert en["orb.welcome"].startswith("Thank you for choosing SponsorJobs. I'm Maud")
+    # the welcome card says the words of Maud's recorded hello
+    assert en["orb.welcome"] == "Hi, I'm Maud. Job hunting on a visa is hard work. Let me show you how we make it lighter."
     for k in keys:
         v = en[k]
         assert "CV" not in v and "ésumé" not in v, k
@@ -150,11 +151,10 @@ def test_the_words_in_every_language():
             assert d.get(k), (lang, k)
             assert "—" not in d[k] and "–" not in d[k], (lang, k)
             assert "{n}" in d["orb.tour.count"] and "{m}" in d["orb.tour.count"], lang
-        # Maud's bubble: the welcome and each step stay short
+        # Maud's bubble: the welcome stays short
         assert len(d["orb.welcome"]) <= 110, lang
-        for k in keys[4:10]:
-            # (2026-12-18) the Tracker step is the owner's own sentence for its story: a little longer
-            assert len(d[k]) <= (145 if k == "orb.tour.tracker" else 110), (lang, k)
+        for k in ("orb.tour.home", "orb.tour.cvs", "orb.tour.jobs", "orb.tour.tracker", "orb.tour.projects", "orb.tour.prep"):
+            assert k not in d, (lang, k)
 
 
 # --------------------------------------------------------------------------- C. page lines
@@ -295,8 +295,18 @@ def test_citizenship_comes_into_view_with_the_focus():
     assert ".ob2 .ob-optbox.has-in {" in CSS and ".ob2 .ob-in {" in CSS and "scroll-margin: 24px" in CSS
 
 
-def test_tour_steps_read_label_colon_sentence():
-    assert 'OT(step.name[0], step.name[1]) + ": "' in _fn("orbTourSay")
+def test_tour_steps_are_a_slim_bar_and_maud_says_them():
+    # (2026-12-20, the owner) no words in the corner bubble during the steps: the count, Maud's
+    # mute button, Back and Next (Done); each step's recorded line plays as its page shows
+    say = _fn("orbTourSay")
+    assert "step.text" not in JS and 'OT(step.name[0], step.name[1]) + ": "' not in say
+    assert '"bb-row bb-tourbar"' in say and "maudMuteBtn()" in say and "bb-fill-text" not in say
+    block = re.search(r"const ORB_TOUR = \[(.*?)\n  \];", JS, re.S).group(1)
+    assert re.findall(r'voice: "(\w+)"', block) == ["home", "resumes", "jobs", "tracker", "projects", "interview"]
+    paint = _fn("orbTourPaint")
+    assert "if (voice) maudSay(step.voice);" in paint and paint.index("maudHush();") < paint.index("orbDemoStop();")
+    assert "maudHush();" in _fn("orbTourClear") and "maudHush();" in _fn("orbTourFollow")
+    assert 'maudSay("welcome")' in _fn("orbWelcomeShow")
 
 
 def test_no_chat_while_the_tour_runs():
@@ -500,3 +510,51 @@ def test_what_the_person_sees_goes_back_once_the_page_has_gone_2026_12_18():
     assert "!ORB.tour || curViewName() !== l.nav" in watch and "5000" in watch
     # every stop has its words: near the right edge the tour points on the thing (no bare arrow)
     assert "if (!on && f && (window.innerWidth || 1200) - n.getBoundingClientRect().right - 12 < 330) on = true;" in JS
+
+
+def test_maud_voice_one_line_at_a_time_2026_12_20():
+    voice = JS[JS.index("Maud's voice (2026-12-20)"):JS.index("Maud's welcome and tour (2026-12-18)")]
+    # the files ship with the app (ui/static is packaged whole) under stable names
+    names = re.search(r"const MAUD_VOICE_LINES = \[(.*?)\];", voice).group(1)
+    for line in re.findall(r'"(\w+)"', names):
+        assert (ROOT / "ui/static/tour/voice" / f"{line}.mp3").is_file(), line
+    assert '(str(ROOT / "ui" / "static"), "ui/static")' in (ROOT / "packaging/tailor.spec").read_text(encoding="utf-8")
+    # a new line stops the one playing; muted, nothing plays and no wait holds the tour
+    say = _fn("maudSay")
+    assert say.index("maudHush();") < say.index("play()") and "maudMuted()" in say
+    assert "if (!v.line || !v.end) return Promise.resolve();" in _fn("maudSaid")
+    assert "if (cfg.muted) maudHush();" in _fn("orbApplyConfig")
+    # the mute button is kept in Maud's own preferences (her menu's Mute and Settings use the same)
+    mute = _fn("maudMuteBtn")
+    assert 'orbSettings({ muted: m, from: "tour" })' in mute and '"Mute Maud"' in mute and '"Unmute Maud"' in mute
+    # autoplay with no click, in the app's own window only (never Maud's view)
+    main = (ROOT / "shell-electron/main.js").read_text(encoding="utf-8")
+    assert 'autoplayPolicy: "no-user-gesture-required"' in main
+    assert "new Audio(" not in (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
+
+
+def test_the_jobs_step_waits_for_each_line_2026_12_20():
+    tailor = _fn("tourTailorApply")
+    assert tailor.index("await d.said(TOUR_LINE_WAIT_MS);") < tailor.index("await d.press(btn);")
+    assert tailor.index("const seenAt = await seen;") < tailor.index('maudSay("writes")')
+    assert tailor.index('maudSay("writes")') < tailor.index("await d.said(TOUR_LINE_WAIT_MS);         // the cut")
+    assert tailor.index("SJWorkspace.tourShow") < tailor.index('maudSay("resume")')
+    fill = _fn("tourAutofill")
+    assert 'maudSay("fill")' in fill and "beforeEnd: () => maudSaid(TOUR_LINE_WAIT_MS)" in fill
+    assert fill.index("await S.assistApply(") < fill.index('maudSay("submit")')
+    pre = (ROOT / "shell-electron/preload.js").read_text(encoding="utf-8")
+    assert "const { beforeEnd, ...o } = opts || {};" in pre and 'onTourMoment: (cb) => ipcRenderer.on("tour:moment"' in pre
+    main = (ROOT / "shell-electron/main.js").read_text(encoding="utf-8")
+    assert 'win.webContents.send("tour:moment", "fill")' in main
+
+
+def test_maud_looks_at_the_person_during_the_tour_2026_12_20():
+    # (the owner: "isn't she supposed to be looking at the user rather than looking away?") from the
+    # welcome to Done the app tells Maud's view the tour is on; she holds look_c and ignores the pointer
+    assert "tour: !!(ORB.welcomeOn || ORB.tour)," in JS
+    orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
+    assert 'if (data.tour) { if (looking !== "c" && !blinking) lookAt("c"); return; }' in orb
+    assert 'if (data.tour) { if (mayLook() && looking !== "c") lookAt("c"); return; }' in orb
+    assert "function tourLook()" in orb and "setTimeout(tourLook, 0);" in orb
+    # when it ends, back to where the pointer is
+    assert "else if (lastPtr && mayLook()) pointerAt(lastPtr.x, lastPtr.y, true);" in orb
