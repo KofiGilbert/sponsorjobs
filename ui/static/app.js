@@ -21158,7 +21158,6 @@
     ORB.tourDeskOut = false;
     // while it waits, the tour's resume page is not sent back to its own page (tourResumeBack)
     ORB.tourNavHoldUntil = away ? Date.now() + TOUR_DESK_AWAY_MAX_MS + 4500 : 0;
-    if (away) away.finally(() => { ORB.tourNavHoldUntil = 0; });
     const demo = (wait) => { ORB.tourRingTimer = setTimeout(() => { if (live()) orbDemoStart(step, t); }, wait); };
     // (2026-12-18, the owner) the bubble's words and count change with the page, in the same
     // moment it shows (after the tab's press), never ahead of it over the old page
@@ -21176,6 +21175,7 @@
           if (!live()) return;
           if (curViewName() !== step.nav) tab.click();
           if (!toTrk) trkTourHold(false);            // the Tracker is off screen now
+          ORB.tourNavHoldUntil = 0;                  // the held move is made: the resume page may go back
           say();
           demo(500);                           // the page draws its parts; then the demo
         }, TOUR_PRESS_MS);

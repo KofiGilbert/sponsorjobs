@@ -257,6 +257,7 @@ def test_the_computer_goes_away_when_the_fill_ends_and_the_next_page_waits_for_i
     assert "if (ORB.tourFillOver) return \"\";" in _fn(JS, "orbBarMood")
     # the resume page waits for the held move instead of sending the tour back to Jobs
     assert "Math.max(until, ORB.tourNavHoldUntil || 0)" in _fn(JS, "tourResumeBack")
+    assert "ORB.tourNavHoldUntil = 0;                  // the held move is made" in _fn(JS, "orbTourPaint")
     paint = _fn(JS, "orbTourPaint")
     assert "S.orbComputerAway(TOUR_DESK_AWAY_MAX_MS)" in paint and "ORB.tourDeskOut = false;" in paint
     assert "if (away) away.then(() => { if (live()) press(); }); else press();" in paint
