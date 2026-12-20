@@ -209,3 +209,77 @@ def test_workday_entity_code_is_dropped_from_the_company_name():
     assert org_name("1-800-Flowers.com") == "1-800-Flowers.com"
     assert org_name("3M") == "3M"
     assert org_name("") == ""
+
+
+# ------------------------------------------------------------------------- 2026-12-20, the 30-link test
+# (Kofi: "let's test it and see if it works out, if it fails we do only JD pasting") 30 recent links
+# from the feed, read the app's way: four gaps found and closed here.
+
+_DESC = "<p>" + "You will design, build and run the systems our customers rely on every day. " * 6 + "</p>"
+
+
+def test_amazon_link_reads_the_public_search_json():
+    url = "https://www.amazon.jobs/en/jobs/10630979/prop-load-processing-lead-tech"
+    api = "https://www.amazon.jobs/en/search.json?base_query=10630979&result_limit=10"
+    import json as _j
+    net = Net({api: _j.dumps({"jobs": [
+        {"id_icims": "999", "title": "Another job"},
+        {"id_icims": "10630979", "title": "Prop Load Processing Lead Tech", "company_name": "Amazon Kuiper",
+         "city": "Merritt Island", "state": "FL", "job_path": "/en/jobs/10630979/prop", "description": _DESC,
+         "basic_qualifications": "<p>3+ years building things</p>"}]})})
+    r = P.read_posting(url, fetch=net)
+    assert r["ok"] and r["title"] == "Prop Load Processing Lead Tech" and r["company"] == "Amazon Kuiper"
+    assert r["source_id"] == "amazonjobs:USA:10630979" and "Basic qualifications" in r["description"]
+    assert net.asked == [api]                      # the page itself (it redirects a browser away) is never asked
+    assert P.read_posting("https://www.amazon.jobs/en/jobs/12345/x", fetch=Net({}))["ok"] is False
+
+
+def test_workable_short_link_follows_workables_own_redirect_once():
+    class Hop(Net):
+        def __call__(self, url, accept="", follow=True):
+            if url == "https://apply.workable.com/j/ABAD41A283":
+                self.asked.append(url)
+                assert follow is False
+                return Resp(301, "", url, location="https://apply.workable.com/tiger-analytics/j/ABAD41A283")
+            return super().__call__(url, accept, follow)
+    import json as _j
+    net = Hop({"https://apply.workable.com/api/v2/accounts/tiger-analytics/jobs/ABAD41A283":
+               _j.dumps({"title": "Machine Learning Engineer", "description": _DESC}),
+               "https://apply.workable.com/api/v1/accounts/tiger-analytics": _j.dumps({"name": "Tiger Analytics"})})
+    r = P.read_posting("https://apply.workable.com/j/ABAD41A283", fetch=net)
+    assert r["ok"] and r["title"] == "Machine Learning Engineer" and r["company"] == "Tiger Analytics"
+
+
+def _ld(title):
+    import json as _j
+    return ('<script type="application/ld+json">' + _j.dumps(
+        {"@context": "https://schema.org", "@type": "JobPosting", "title": title, "description": _DESC,
+         "hiringOrganization": {"name": "Acme"}}) + "</script>")
+
+
+def test_a_page_listing_many_jobs_gives_its_own_never_the_first():
+    url = "https://jobs.example.com/remote-jobs/remote-staff-integration-engineer-acme-1138685"
+    head = "<title>Remote Staff Integration Engineer at Acme</title>"
+    mine = P.from_html(url, head + _ld("Customer Engineering Manager") + _ld("Staff Integration Engineer"))
+    assert mine["ok"] and mine["title"] == "Staff Integration Engineer"
+    other = P.from_html(url, head + _ld("Customer Engineering Manager") + _ld("Azure Cloud Engineer I"))
+    assert other["ok"] is False and other["reason"] == "no_text"
+    # one posting on the page is that page's job, whatever its title says
+    assert P.from_html(url, head + _ld("Integration Engineer II"))["title"] == "Integration Engineer II"
+
+
+def test_microdata_posting_is_read_like_json_ld():
+    url = "https://jobs.example-group.com/Example/job/Kassel-Werkstudent/1234/"
+    body = ('<html><head><title>Werkstudent Projektmanagement</title></head><body>'
+            '<div itemscope itemtype="http://schema.org/JobPosting">'
+            '<span itemprop="jobLocation" itemscope itemtype="http://schema.org/Place">'
+            '<span itemprop="address" itemscope itemtype="http://schema.org/PostalAddress">'
+            '<meta itemprop="addressLocality" content="Kassel"></span></span>'
+            '<h1 itemprop="title">Werkstudent Projektmanagement</h1>'
+            '<span itemprop="hiringOrganization" itemscope itemtype="http://schema.org/Organization">'
+            '<meta itemprop="name" content="Example AG"></span>'
+            '<div itemprop="description"><p>Arbeitsumfeld</p>' + _DESC + '<ul><li>Logistik</li></ul></div>'
+            '</div></body></html>')
+    r = P.from_html(url, body)
+    assert r["ok"] and r["title"] == "Werkstudent Projektmanagement" and r["company"] == "Example AG"
+    assert r["location"] == "Kassel" and "Arbeitsumfeld" in r["description"] and "Logistik" in r["description"]

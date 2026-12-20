@@ -457,7 +457,14 @@ def _walk(obj):
 
 def extract_jobposting(page_html: str) -> dict | None:
     """The first schema.org JobPosting object embedded in a page, or None."""
-    for block in _LD.findall(page_html):
+    found = jobpostings_ld(page_html, first=True)
+    return found[0] if found else None
+
+
+def jobpostings_ld(page_html: str, first: bool = False) -> list[dict]:
+    """Every schema.org JobPosting object in a page's JSON-LD blocks, in page order."""
+    out = []
+    for block in _LD.findall(page_html or ""):
         doc = None
         # Raw first: a description holding escaped markup (Accenture: &quot; inside a JSON
         # string) breaks once unescaped. Unescaped second, for sites that entity-encode the block.
@@ -472,8 +479,10 @@ def extract_jobposting(page_html: str) -> dict | None:
             continue
         for obj in _walk(doc):
             if _is_posting(obj):
-                return obj
-    return None
+                out.append(obj)
+                if first:
+                    return out
+    return out
 
 
 # ISO 3166 codes the big career sites put in addressCountry, spelled out so the US detector

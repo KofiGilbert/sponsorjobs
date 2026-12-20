@@ -239,6 +239,15 @@ def workable(p, fetch):
     acct = code = ""
     if host == "apply.workable.com" and len(segs) >= 3 and segs[1] == "j":
         acct, code = segs[0], segs[2]
+    elif host == "apply.workable.com" and len(segs) == 2 and segs[0] == "j":
+        # (2026-12-20) the short share link (apply.workable.com/j/CODE): Workable's own redirect
+        # names the account; asked once, not followed
+        r = fetch(f"https://apply.workable.com/j/{segs[1]}", "text/html", False)
+        to = _segs(urllib.parse.urlsplit(urllib.parse.urljoin("https://apply.workable.com/", r.location or "")))
+        if len(to) >= 3 and to[1] == "j":
+            acct, code = to[0], to[2]
+        else:
+            return _gone(r, "Workable") or _fail("unknown_link", "the Workable link has no job in it")
     elif host.endswith(".workable.com") and host != "apply.workable.com" and segs[:1] == ["j"] and len(segs) >= 2:
         acct, code = host.split(".")[0], segs[1]
     elif "workable.com" in host:
@@ -302,7 +311,29 @@ def workday(p, fetch):
                info.get("location", ""), html_to_text(str(info.get("jobDescription") or "")))
 
 
-READERS = (greenhouse, lever, ashby, workable, recruitee, workday)
+def amazon(p, fetch):
+    """(2026-12-20) amazon.jobs/{lang}/jobs/{id}/...: the page sends a browser on to another Amazon
+    site, so the posting comes from the public search JSON the feed itself reads (amazonjobs.py),
+    matched on its id."""
+    host, segs = _host(p), _segs(p)
+    if not (host == "amazon.jobs" or host.endswith(".amazon.jobs")):
+        return None
+    jid = next((segs[i + 1] for i, x in enumerate(segs[:-1]) if x == "jobs" and segs[i + 1].isdigit()), "")
+    if not jid:
+        return _fail("unknown_link", "the Amazon link has no job in it")
+    from .amazonjobs import BASE, _location, _text
+    r = fetch(f"{BASE}/en/search.json?base_query={jid}&result_limit=10", "application/json", True)
+    d = r.json()
+    if r.status != 200 or not isinstance(d, dict):
+        return _no_answer(r, "Amazon")
+    hit = next((h for h in d.get("jobs") or [] if isinstance(h, dict) and str(h.get("id_icims") or "") == jid), None)
+    if not hit:
+        return _fail("closed", "Amazon no longer lists this posting")
+    return _ok("amazonjobs", "USA", jid, BASE + (hit.get("job_path") or f"/en/jobs/{jid}"),
+               hit.get("title"), hit.get("company_name") or "Amazon", _location(hit), _text(hit))
+
+
+READERS = (greenhouse, lever, ashby, workable, recruitee, workday, amazon)
 
 
 # --------------------------------------------------------------------------- any other page
@@ -381,19 +412,133 @@ def from_html(url: str, body: str, text: str = "") -> dict | None:
     block, else its visible words when they read like a posting (``text``: the words a browser
     shows, when the caller has them). A closed page answers closed; anything else None."""
     body = body or ""
-    posting = extract_jobposting(body)
-    if posting and posting.get("title"):
+    m = _OG_TITLE.search(body) or _TITLE_TAG.search(body)
+    head = " ".join(_html.unescape(m.group(1)).split()) if m else ""
+    postings = [x for x in all_jobpostings(body) if x.get("title")]
+    posting = pick_posting(postings, head, url)
+    if posting:
         company, where, desc = _posting_text(posting)
         return _ok("page", "", "", url, posting.get("title"), company, where, desc)
+    if len(postings) > 1:
+        # (2026-12-20, RemoteOK) a page listing many jobs, none of them the link's: never the first
+        # of the list (that tailored a resume to another job), and never the page's mixed words
+        return _fail("no_text", "the page lists other jobs, not this one")
     words = (text or "").strip() or page_text(body)
     if closed_phrase(words):
         return _fail("closed", "the page says this posting is closed")
-    m = _OG_TITLE.search(body) or _TITLE_TAG.search(body)
-    head = " ".join(_html.unescape(m.group(1)).split()) if m else ""
     if len(words) >= MIN_DESCRIPTION * 3 and len(_JD_WORDS.findall(words)) >= 2 and head:
         title, company = _split_title(head)
         return _ok("page", "", "", url, title, company, "", words)
     return None
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", urllib.parse.unquote(str(text or "")).lower()) if len(w) > 1}
+
+
+def pick_posting(postings: list[dict], head: str, url: str) -> dict | None:
+    """The posting that is this page's own job. One posting: it. Several (a page that also lists
+    similar jobs): the one whose title the page's title or the link's own words carry (at least
+    four in five of its words), else none."""
+    if len(postings) == 1:
+        return postings[0]
+    here = _words(head) | _words(urllib.parse.urlsplit(url).path)
+    best, score = None, 0.0
+    for x in postings:
+        tw = _words(x.get("title"))
+        s = len(tw & here) / len(tw) if tw else 0.0
+        if s > score:
+            best, score = x, s
+    return best if score >= 0.8 else None
+
+
+def all_jobpostings(page_html: str) -> list[dict]:
+    """Every schema.org JobPosting a page carries: its JSON-LD blocks, else its microdata (the
+    itemprop markup SAP SuccessFactors career sites use, 2026-12-20 Volkswagen)."""
+    from .careersite import jobpostings_ld
+    found = jobpostings_ld(page_html)
+    return found or _microdata_postings(page_html)
+
+
+class _Micro(__import__("html.parser").parser.HTMLParser):
+    """The JobPosting itemscopes of a page as plain dicts: title, description (its HTML),
+    hiringOrganization {name}, jobLocation [{address: {...}}]."""
+    _VOID = {"meta", "link", "br", "img", "input", "hr", "source", "wbr", "area", "base", "col", "embed", "param", "track"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.stack, self.cap = [], [], []    # stack: (tag, scope|None); cap: [prop, tag, depth, parts]
+
+    def _scope(self):
+        for _, sc in reversed(self.stack):
+            if sc is not None:
+                return sc
+        return None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        for c in self.cap:
+            c[3].append(self.get_starttag_text() or "")
+        prop = (a.get("itemprop") or "").strip()
+        scope = None
+        if "itemscope" in a:
+            kind = (a.get("itemtype") or "").rsplit("/", 1)[-1]
+            scope = {"@type": kind}
+            if kind == "JobPosting":
+                self.out.append(scope)
+            parent = self._scope()
+            if parent is not None and prop:
+                parent.setdefault(prop, [] if prop == "jobLocation" else scope)
+                if prop == "jobLocation":
+                    parent[prop].append(scope)
+        elif prop and self._scope() is not None:
+            if "content" in a:
+                self._scope().setdefault(prop, a["content"])
+            elif tag not in self._VOID:
+                self.cap.append([prop, tag, len(self.stack), []])
+        if tag not in self._VOID:
+            self.stack.append((tag, scope))
+
+    def handle_endtag(self, tag):
+        if tag in self._VOID:
+            return
+        while self.stack:
+            t, _ = self.stack.pop()
+            depth = len(self.stack)
+            for c in [c for c in self.cap if c[2] == depth]:
+                self.cap.remove(c)
+                sc = self._scope()
+                if sc is not None:
+                    sc.setdefault(c[0], "".join(c[3]).strip())
+            if t == tag:
+                break
+        for c in self.cap:
+            c[3].append(f"</{tag}>")
+
+    def handle_data(self, data):
+        for c in self.cap:
+            c[3].append(_html.escape(data, quote=False))
+
+
+def _microdata_postings(page_html: str) -> list[dict]:
+    if "schema.org/JobPosting" not in (page_html or ""):
+        return []
+    p = _Micro()
+    try:
+        p.feed(page_html)
+        p.close()
+    except Exception:  # noqa: BLE001 - a broken page reads as no posting
+        return []
+    out = []
+    for x in p.out:
+        title = " ".join(html_to_text(str(x.get("title") or "")).split())
+        if not title:
+            continue
+        org = x.get("hiringOrganization")
+        out.append({**x, "@type": "JobPosting", "title": title,
+                    "hiringOrganization": {"name": " ".join(html_to_text(str(org.get("name") or "")).split())}
+                    if isinstance(org, dict) else org})
+    return out
 
 
 _ATS_HOST = re.compile(r"(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|recruitee\.com|"
