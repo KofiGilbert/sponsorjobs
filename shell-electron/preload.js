@@ -80,11 +80,12 @@ contextBridge.exposeInMainWorld("tailorShell", {
     const { beforeEnd, ...o } = opts || {};
     const r = await ipcRenderer.invoke("assist:apply", o);
     if (o.tour && typeof beforeEnd === "function") {
-      try { await Promise.race([Promise.resolve(beforeEnd()), new Promise((res) => setTimeout(res, 12000))]); } catch (e) { /* on to Submit */ }
+      try { await Promise.race([Promise.resolve(beforeEnd()), new Promise((res) => setTimeout(res, 30000))]); } catch (e) { /* on to Submit */ }
     }
     return ipcRenderer.invoke("assist:finish", o, r);
   },
   // (2026-12-20) a moment of the tour's practice fill ("fill": Maud types, the form starts filling)
+  tourPointYours: (label) => ipcRenderer.invoke("tour:point-yours", label),
   onTourMoment: (cb) => ipcRenderer.on("tour:moment", (_e, m) => cb(m)),
   // AI autonomous apply: open the application page and AI-fill it for one saved application
   // (record id). The person's data never reaches the model; the submit click stays human.

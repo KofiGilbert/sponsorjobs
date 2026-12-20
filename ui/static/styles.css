@@ -5762,6 +5762,8 @@ body.apply-mode .bb-url { flex: 0 1 560px; margin-right: auto; }
 .trk-card.is-arriving { animation: proj-rise 420ms var(--ease) both; }
 .trk-card.is-arriving.is-just-moved { animation: proj-rise 420ms var(--ease) both, trk-just-moved 2.4s ease-out both; }
 /* the tour's drag: the picture of the card under the pointer, the board's own lifted look */
+.tour-ctx { position: fixed; right: auto; min-width: 168px; z-index: 2147483000; pointer-events: none; }
+.tour-ctx .trk-menu-item { height: 30px; }
 .trk-tour-ghost { position: fixed; margin: 0; z-index: 2147483000; pointer-events: none; transform-origin: 30% 50%; }
 @media (prefers-reduced-motion: reduce) { .trk-card.is-arriving { animation: none; } }
 

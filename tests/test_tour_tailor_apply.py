@@ -77,7 +77,7 @@ def test_the_tours_autofill_is_the_real_one_on_the_practice_form():
     assert "paidLocked()" in body                       # Autofill is a plan's: the tour stops at Apply without one
     assert 'P.enterApply({ origin: "resume", sid: null });' in body
     call = body[body.index("S.assistApply({"):body.index("});", body.index("S.assistApply({"))]
-    for part in ("url: location.origin + TOUR_FORM_URL", "recordId: null", "submit: false", "finish: false", "tour: true",
+    for part in ("url, loaded", "recordId: null", "submit: false", "finish: false", "tour: true",
                  'tourEnd: OT("orb.tour.ptr.submit", "You press Submit")'):
         assert part in call, part
     assert 'const TOUR_FORM_URL = "/static/tour/apply-form.html";' in JS
