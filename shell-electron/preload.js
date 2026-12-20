@@ -74,11 +74,18 @@ contextBridge.exposeInMainWorld("tailorShell", {
   // .apply_decision); everywhere else it stops and outlines the submit button for the person.
   // here: true fills the page already open in the pane (multi-page forms, after Next).
   // opts.finish (2026-11-26): then the agent finishes what the fill left (main.js assist:finish).
+  // (2026-12-20) the tour's practice fill: opts.beforeEnd (the page's wait for Maud's line, at most
+  // 12 s) runs between the walk and the pointer's move to Submit; never sent to the main process
   assistApply: async (opts) => {
-    const o = opts || {};
+    const { beforeEnd, ...o } = opts || {};
     const r = await ipcRenderer.invoke("assist:apply", o);
+    if (o.tour && typeof beforeEnd === "function") {
+      try { await Promise.race([Promise.resolve(beforeEnd()), new Promise((res) => setTimeout(res, 12000))]); } catch (e) { /* on to Submit */ }
+    }
     return ipcRenderer.invoke("assist:finish", o, r);
   },
+  // (2026-12-20) a moment of the tour's practice fill ("fill": Maud types, the form starts filling)
+  onTourMoment: (cb) => ipcRenderer.on("tour:moment", (_e, m) => cb(m)),
   // AI autonomous apply: open the application page and AI-fill it for one saved application
   // (record id). The person's data never reaches the model; the submit click stays human.
   autoApplyRun: (url, recordId) => ipcRenderer.invoke("autoapply:run", url, recordId),

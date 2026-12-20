@@ -659,6 +659,9 @@ async function createWindow() {
       // The live interview's timekeeper runs on a one-second timer in this page; a throttled
       // background window would deliver its notes to the interviewer late.
       backgroundThrottling: false,
+      // (2026-12-20) Maud's recorded tour lines play from this page (and only here), with no click
+      // first: the welcome comes on its own, and the tour's buttons are pressed in Maud's own view
+      autoplayPolicy: "no-user-gesture-required",
     },
   });
   win.setMenuBarVisibility(false);
@@ -2015,7 +2018,13 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     // (2026-12-19, the owner: "Maud's animation is late with her typing animation cos you just
     // appeared on an already filled form") the tour's practice form waits for her typing too: she
     // comes from putting her board away, then gets her computer out (TOUR_READY_MS at most)
-    ready: () => (orb && orb.whenWriting ? orb.whenWriting(_tourRun ? TOUR_READY_MS : ORB_READY_MS) : null),
+    // (2026-12-20) the tour's: the app page hears the moment (Maud's "fill" line starts with it)
+    ready: () => {
+      const w = orb && orb.whenWriting ? orb.whenWriting(_tourRun ? TOUR_READY_MS : ORB_READY_MS) : null;
+      if (!_tourRun) return w;
+      const said = () => { if (_tourRun && win && !win.isDestroyed()) win.webContents.send("tour:moment", "fill"); };
+      return Promise.resolve(w).then((x) => { said(); return x; }, (e) => { said(); throw e; });
+    },
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
     notePlanned: (fields) => { _planned.set(pkey, finishRules.notePlanned(_planned.get(pkey), fields)); },

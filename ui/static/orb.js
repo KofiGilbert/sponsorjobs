@@ -363,6 +363,7 @@
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (!again) { movedAt = Date.now(); lastPtr = { x, y }; }
     if (!mayLook()) { if (looking || blinking) dropLook(); return; }
+    if (data.tour) { if (looking !== "c" && !blinking) lookAt("c"); return; }   // the tour: at the person, whatever the pointer does
     const r = ball.getBoundingClientRect();
     if (!(r.width > 0)) return;
     const dx = x - ((r.left || 0) + r.width * EYE_X), dy = y - ((r.top || 0) + r.height * EYE_Y);
@@ -372,7 +373,9 @@
   // the shell sends only moves: back in rest (after a scratch, work, a wake) he looks at where it already
   // is, or, the pointer still for IDLE_LOOK_MS by then, at the person (look_c is the clip's first frame)
   function lookAgain() {
-    if (!lastPtr || cur !== "rest") return;
+    if (cur !== "rest") return;
+    if (data.tour) { if (mayLook() && looking !== "c") lookAt("c"); return; }   // (2026-12-20) the tour: at the person
+    if (!lastPtr) return;
     if (Date.now() - movedAt >= IDLE_LOOK_MS && mayLook()) lookAt("c");
     else pointerAt(lastPtr.x, lastPtr.y, true);
   }
@@ -564,6 +567,17 @@
 
   // ---------------------------------------------------------------- what to show
   function L(k, f) { return (data.labels && data.labels[k]) || f; }
+  // (2026-12-20, the owner) while Maud's tour runs (the welcome to Done) she looks at the person
+  // (look_c) and the pointer's moves are not followed; her clips (writing, typing) play as ever.
+  // When it ends, her eyes go back to where the pointer is.
+  let tourGaze = false;
+  function tourLook() {
+    const on = !!data.tour;
+    if (on === tourGaze) { if (on && mayLook() && looking !== "c" && !blinking) lookAt("c"); return; }
+    tourGaze = on;
+    if (on) { if (mayLook() && !blinking) lookAt("c"); }
+    else if (lastPtr && mayLook()) pointerAt(lastPtr.x, lastPtr.y, true);
+  }
   function apply(d) {
     data = Object.assign({ labels: {} }, d || {});
     document.documentElement.setAttribute("data-theme", data.theme === "light" ? "light" : "dark");
@@ -588,6 +602,7 @@
     const shift = root.dataset.side === "right" ? Math.max(0, Math.min(1200, Number(data.shift) || 0)) : 0;
     bubble.style.marginRight = shift ? shift + "px" : "";
     if (data.chime && data.chime !== chimeSeen) { chimeSeen = data.chime; chime(); }
+    setTimeout(tourLook, 0);                   // after update(): the scene is settled first
     report();
   }
   S.onUpdate(apply);
