@@ -82,8 +82,8 @@ def test_the_tours_autofill_is_the_real_one_on_the_practice_form():
         assert part in call, part
     assert 'const TOUR_FORM_URL = "/static/tour/apply-form.html";' in JS
     # put back, the fill first: Stop, then Apply mode and the Browser closed
-    assert "S.fillStop && S.fillStop()" in body and "d.undo(tourApplyClose);" in body
-    assert body.index("d.undo(tourApplyClose);") < body.index("S.fillStop && S.fillStop()")
+    assert "S.fillStop && S.fillStop()" in body and "d.undo(tourApplyCloseSoon);" in body
+    assert body.index("d.undo(tourApplyCloseSoon);") < body.index("S.fillStop && S.fillStop()")
     close = _fn(JS, "tourApplyClose")
     assert 'getElementById("bbLeave")?.click()' in close and "closeBrowser" in close
 
@@ -258,6 +258,14 @@ def test_the_computer_goes_away_when_the_fill_ends_and_the_next_page_waits_for_i
     # the resume page waits for the held move instead of sending the tour back to Jobs
     assert "Math.max(until, ORB.tourNavHoldUntil || 0)" in _fn(JS, "tourResumeBack")
     assert "ORB.tourNavHoldUntil = 0;                  // the held move is made" in _fn(JS, "orbTourPaint")
+    # the practice form stays on screen until then, and closes in the same move as the tab's click:
+    # no frame of the resume page in between
+    soon = _fn(JS, "tourApplyCloseSoon")
+    assert "if (!ORB.tourDeskOut) { tourApplyClose(); return; }" in soon and "ORB.tourApplyPending = tourApplyClose;" in soon
+    assert "setTimeout(tourApplyPendingRun, TOUR_DESK_AWAY_MAX_MS + 4500)" in soon      # closed anyway
+    paint = _fn(JS, "orbTourPaint")
+    assert paint.index("tourApplyPendingRun();                     // the practice form closes") < paint.index("if (curViewName() !== step.nav) tab.click();")
+    assert "tourApplyPendingRun();" in _fn(JS, "orbTourClear")
     paint = _fn(JS, "orbTourPaint")
     assert "S.orbComputerAway(TOUR_DESK_AWAY_MAX_MS)" in paint and "ORB.tourDeskOut = false;" in paint
     assert "if (away) away.then(() => { if (live()) press(); }); else press();" in paint
