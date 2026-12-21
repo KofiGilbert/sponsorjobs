@@ -754,7 +754,21 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .footer .built .bo-mark path { fill: currentColor; }
 .footer .built .bo-lines { display: flex; flex-direction: column; white-space: nowrap; }
 .footer .built .bo-lines span:nth-child(2) { padding-left: 1em; }
-.foot-maud { width: 240px; height: auto; flex: none; margin-bottom: -32px; }
+.foot-maud { position: relative; display: block; width: 240px; flex: none; margin-bottom: -32px; }
+.foot-maud > img { display: block; width: 100%; height: auto; }
+/* she comes alive (maud-alive.js): her clips and the nine gaze stills lie exactly over the picture,
+   in the same box; the picture steps aside once a clip (or, with the stills only, a still) shows */
+.foot-maud.is-live > img { visibility: hidden; }
+.fm-stage, .fm-looks { position: absolute; inset: 0; pointer-events: none; }
+.fm-looks { z-index: 1; }
+.fm-clip, .fm-look { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
+.fm-clip { visibility: hidden; }
+.fm-clip.is-on { visibility: visible; }
+.fm-look { opacity: 0; }
+.fm-look.is-on { opacity: 1; transition: opacity 120ms ease-out; }
+.fm-look.is-leaving { opacity: 0; transition: opacity 120ms ease-in; }
+.foot-maud.is-still .fm-stage { display: none; }
+@media (prefers-reduced-motion: reduce) { .fm-look.is-on, .fm-look.is-leaving { transition: none; } }
 @media (max-width: 720px) {
   .foot-end { margin-top: 40px; }
   .foot-maud { width: 120px; margin-bottom: -20px; }
