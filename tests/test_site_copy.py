@@ -274,21 +274,24 @@ def test_home_features_section_is_whole():
         assert attr in video, attr
     assert " autoplay" not in video, "script.js starts it muted when the section shows, never on load"
     assert '<source src="img/tour-maud.mp4" type="video/mp4">' in video
-    assert '<track kind="captions" src="img/tour-maud-en.vtt" srclang="en" label="English" default>' in video
-    for f in ("tour-maud.mp4", "tour-maud-poster.webp", "tour-maud-en.vtt"):
+    assert '<track kind="captions" src="img/tour-maud-en-2.vtt" srclang="en" label="English" default>' in video
+    for f in ("tour-maud.mp4", "tour-maud-poster.webp", "tour-maud-en-2.vtt"):
         assert (SITE / "img" / f).is_file(), f
     assert (SITE / "img" / "tour-maud.mp4").stat().st_size < 8_000_000, "the tour stays under 8 MB"
     head = (SITE / "img" / "tour-maud.mp4").read_bytes()[:400_000]
     assert 0 <= head.find(b"moov") < head.find(b"mdat"), "faststart: the index comes before the media"
     for gone in ("find-tour", "tailor-tour", "projects-tour", "practise-tour"):
         assert gone not in html and not list((SITE / "img").glob(gone + "*")), gone
-    for words in ('class="tv-btn tv-pause"', 'aria-label="Pause the tour"', "<span>Sound on</span>", "<span>Play the tour</span>"):
+    for words in ('class="tv-btn tv-pause"', 'aria-label="Pause the tour"', 'aria-label="Tap for sound"', "<span>Tap for sound</span>", "<span>Play the tour</span>"):
         assert words in html, words
 
 
 def test_tour_captions_are_maud_s_own_words():
-    """The captions are the app tour's voice lines word for word, timed in order, two short lines at most."""
-    vtt = (SITE / "img" / "tour-maud-en.vtt").read_text(encoding="utf-8")
+    """The captions are the app tour's voice lines word for word, timed in order, each cue one line of 42 characters at most.
+
+    /img/* is cached a year as immutable, so a re-cut track gets a new file name (tour-maud-en-2.vtt)."""
+    assert not (SITE / "img" / "tour-maud-en.vtt").exists(), "the old two-line track is gone"
+    vtt = (SITE / "img" / "tour-maud-en-2.vtt").read_text(encoding="utf-8")
     assert vtt.startswith("WEBVTT\n")
     cues = re.findall(r"(\d\d):(\d\d):(\d\d\.\d{3}) --> (\d\d):(\d\d):(\d\d\.\d{3})\n((?:.+\n?)+)", vtt)
     assert len(cues) > 30
@@ -296,10 +299,9 @@ def test_tour_captions_are_maud_s_own_words():
     last = 0.0
     for c in cues:
         a, b, text = sec(*c[0:3]), sec(*c[3:6]), c[6].strip()
-        assert last <= a < b <= 153, (a, b, text)
+        assert last < a < b <= 153, ("cues never overlap", a, b, text)
         last = b
-        lines = text.split("\n")
-        assert len(lines) <= 2 and all(len(x) <= 42 for x in lines), text
+        assert "\n" not in text and len(text) <= 42, ("one line, 42 characters at most (Netflix English)", text)
     words = " ".join(c[6].replace("\n", " ").strip() for c in cues)
     for line in ("Hi, I'm Maud.", "Pick STEM OPT, for employers that use E-Verify.",
                  "When one feels right, press Tailor and apply.", "The last click is always yours. You press Submit.",
