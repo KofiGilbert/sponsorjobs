@@ -815,7 +815,7 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   --mc-pill-line: #8A8E97;
 }
 .mc-bubble { position: fixed; right: 24px; bottom: 24px; z-index: 40; width: 64px; height: 64px; padding: 0; border: 0;
-  border-radius: 50%; background: #FFFFFF; cursor: pointer; overflow: hidden;
+  border-radius: 50%; background: #FFFFFF; cursor: pointer; overflow: visible;
   box-shadow: 0 0 0 1.5px #1E5BFF, 0 10px 28px -8px rgba(18, 43, 110, .45);
   transition: transform var(--dur) var(--ease), opacity var(--dur) var(--ease), visibility 0s linear 0s;
   -webkit-tap-highlight-color: transparent; }
@@ -823,7 +823,7 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .mc-bubble:active { transform: scale(.95); transition-duration: var(--press); }
 .mc-bubble:focus-visible { outline: 2px solid #1E5BFF; outline-offset: 4px; border-radius: 50%; }
 /* the whole head (ears and pencil) about 46 px wide, centred, with room inside the circle */
-.mc-bface { position: absolute; inset: 0; }
+.mc-bface { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; }
 .mc-bface img { position: absolute; left: -8.6px; top: -7.8px; width: 82px; max-width: none; height: auto; pointer-events: none; }
 /* stepped aside: the footer's own Maud is on screen, or the panel is open */
 .mc-bubble.is-away, .mc-open .mc-bubble { opacity: 0; visibility: hidden; transform: scale(.6);
@@ -831,6 +831,27 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .foot-maud.is-chat { cursor: pointer; border-radius: 40px; transition: transform var(--dur) var(--ease); }
 .foot-maud.is-chat:hover { transform: translateY(-4px); }
 .foot-maud.is-chat:focus-visible { outline: 2px solid #1E5BFF; outline-offset: -24px; }
+/* a team reply while the panel is closed (12-21): a count on Maud's button, a card above it */
+.mc-badge { position: absolute; top: 0; right: 0; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: #1E5BFF; color: #FFFFFF; font: 600 12px/20px var(--sans); text-align: center;
+  box-shadow: 0 0 0 2px #FFFFFF; pointer-events: none; }
+.mc-badge.is-foot { top: 14%; right: 14%; z-index: 3; }
+.mc-badge[hidden] { display: none; }
+.mc-toast { position: fixed; right: 24px; bottom: 100px; z-index: 40; display: flex; align-items: flex-start;
+  width: 300px; max-width: calc(100vw - 32px); background: #FFFFFF; color: var(--mc-ink); border-radius: 16px;
+  box-shadow: 0 1px 15px 2px rgba(0, 0, 0, .14), 0 18px 40px -20px rgba(17, 18, 22, .3); }
+.mc-toast[hidden], .mc-open .mc-toast { display: none; }
+.mc-toast.is-in { animation: mc-in .26s var(--ease) both; transform-origin: 100% 100%; }
+.mc-toast-open { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 4px 14px 16px;
+  border: 0; background: none; color: inherit; text-align: left; cursor: pointer; border-radius: 16px 0 0 16px; }
+.mc-toast-by { font: 600 13px/1.3 var(--sans); color: var(--mc-muted); }
+.mc-toast-text { font: 400 14px/1.4 var(--sans); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; }
+.mc-toast-x { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: 6px 6px 0 0; padding: 0;
+  border: 0; border-radius: 10px; background: none; color: var(--mc-muted); cursor: pointer; }
+.mc-toast-x svg { width: 18px; height: 18px; }
+.mc-toast-x:hover { color: var(--mc-ink); background: var(--bg-soft); }
+.mc-toast-open:focus-visible, .mc-toast-x:focus-visible { outline: 2px solid #1E5BFF; outline-offset: -2px; }
 
 .mc-panel { position: fixed; right: 24px; bottom: 24px; z-index: 41; display: flex; flex-direction: column;
   width: 384px; height: min(640px, calc(100dvh - 48px)); background: #FFFFFF; color: var(--mc-ink);
@@ -935,6 +956,7 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 /* a phone: the panel takes the screen, with a small margin */
 @media (max-width: 520px) {
   .mc-bubble { right: 16px; bottom: 16px; width: 58px; height: 58px; }
+  .mc-toast { right: 16px; bottom: 86px; }
   .mc-bface img { left: -7.8px; top: -7.1px; width: 74px; }
   .mc-panel { left: 8px; right: 8px; bottom: 8px; width: auto; height: calc(100dvh - 16px); border-radius: 20px; }
   .mc-open, .mc-open body { overflow: hidden; }
@@ -942,7 +964,7 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   .mc-msg.is-user { max-width: 85%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mc-panel.is-in, .mc-dots span { animation: none; }
+  .mc-panel.is-in, .mc-toast.is-in, .mc-dots span { animation: none; }
   .mc-dots span { opacity: .7; }
   .mc-bubble, .mc-bubble.is-away, .mc-open .mc-bubble, .foot-maud.is-chat { transition: none; }
   .mc-bubble:hover, .foot-maud.is-chat:hover { transform: none; }

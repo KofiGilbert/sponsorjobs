@@ -12,8 +12,12 @@
      POST /site/event    {session, type:"open"|"trial_click"}  fire and forget
      GET  /site/case?session=  {ref, status, messages:[{sender:"user"|"maud"|"team", text, at}]}  404 none
    With mode:"human" the chat goes on with our team: each message is passed to them, and their
-   replies come back through /site/case (polled every 30 s while the panel is open and the tab is
-   visible). AI first (Kofi, 12-21, after Intercom Fin): the panel itself never offers a person;
+   replies come back through /site/case, polled every 30 s while the tab is in front, the panel open
+   or closed (the server takes one poll per 15 s). A reply that comes while the panel is closed shows
+   the way Intercom and Zendesk do (Kofi, 12-21): a count on Maud's button (and on the footer's Maud),
+   a card above the button with the start of the reply (once per reply; X dismisses it, a click opens
+   the chat), and "(1)" before the tab title. Opening the chat clears them. A case our team closed
+   stops the polling until the visitor writes again. AI first (Kofi, 12-21, after Intercom Fin): the panel itself never offers a person;
    the only ways to our team are a handoff action the server sends under an answer, and its
    human mode. Copy rule (Kofi, 12-21): the widget shows only the server's reply words; it never shows
    a count, a limit, a reason code or how the hand-off works.
@@ -28,7 +32,7 @@
   var TURNSTILE_SITE_KEY = "0x4AAAAAAG6vZ78KUWxFpncW";
   var API_BASE = "https://api.sponsorjobs.ai";
   var TURNSTILE_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-  var POLL_MS = 30000;
+  var POLL_MS = Number(window.__maudPollMs) > 0 ? Number(window.__maudPollMs) : 30000;   // tests may shorten it
   var MAX_LEN = 1000;
   var TRIAL_HREF = "/download.html";
 
@@ -238,6 +242,20 @@
   bubble.setAttribute("aria-expanded", "false");
   bubble.setAttribute("aria-controls", "maud-chat");
   var bface = el("span", "mc-bface"); bface.appendChild(maudImg()); bubble.appendChild(bface);
+  var LABEL = "Chat with Maud";
+  function badge() { var b = el("span", "mc-badge"); b.hidden = true; b.setAttribute("aria-hidden", "true"); return b; }
+  var bBadge = badge(); bubble.appendChild(bBadge);
+
+  // a team reply that came while the panel was closed: a card above the button
+  var toast = el("div", "mc-toast"); toast.hidden = true;
+  var toastOpen = el("button", "mc-toast-open"); toastOpen.type = "button";
+  var toastBy = el("span", "mc-toast-by", TEAM);
+  var toastText = el("span", "mc-toast-text");
+  toastOpen.appendChild(toastBy); toastOpen.appendChild(toastText);
+  var toastX = el("button", "mc-toast-x"); toastX.type = "button"; toastX.setAttribute("aria-label", "Dismiss");
+  toastX.appendChild(icon(["M6 6l12 12", "M18 6L6 18"]));
+  toast.appendChild(toastOpen); toast.appendChild(toastX);
+  var live = el("p", "vh mc-live"); live.setAttribute("role", "status"); live.setAttribute("aria-live", "polite");
 
   var panel = el("div", "mc-panel");
   panel.id = "maud-chat";
@@ -454,6 +472,7 @@
     var text = String(raw || "").trim().slice(0, MAX_LEN);
     if (!text || busy) return;
     busy = true;
+    st.caseClosed = false;
     var wasHuman = st.mode === "human";
     st.chipsGone = true;
     chipsBox.hidden = true;
@@ -494,14 +513,16 @@
   // ---- the team's replies --------------------------------------------------------------------------
   function seenKey(m) { return String(m.at || "") + "|" + String(m.t || ""); }
   function poll() {
-    if (!isOpen || !withTeam() || document.hidden) return;
+    if (!withTeam() || document.hidden || (st.caseClosed && !isOpen)) return;
     var ctl = window.AbortController ? new AbortController() : null;
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : null;
     fetch(API + "/site/case?session=" + encodeURIComponent(session), { mode: "cors", credentials: "omit", signal: ctl ? ctl.signal : undefined })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d || !Array.isArray(d.messages)) return;
-        var seen = {};
+        var closedNow = d.status === "closed";
+        if (closedNow !== !!st.caseClosed) { st.caseClosed = closedNow; save(); }
+        var seen = {}, fresh = null;
         hist.forEach(function (e) { if (e.k === "team") seen[seenKey(e)] = 1; });
         d.messages.forEach(function (m) {
           if (!m || m.sender !== "team" || typeof m.text !== "string" || !m.text.trim()) return;
@@ -509,21 +530,55 @@
           if (seen[seenKey(e)]) return;
           seen[seenKey(e)] = 1;
           push(e);
+          if (!isOpen) { st.unread = (st.unread || 0) + 1; fresh = e; }
         });
+        if (fresh) { save(); showUnread(); showToast(fresh); }
+        if (st.caseClosed && !isOpen) stopPoll();
       })
       .catch(function () { /* quiet: try again next time */ })
       .then(function () { if (timer) clearTimeout(timer); });
   }
   function startPoll() {
-    if (pollTimer || !isOpen) return;
+    if (pollTimer) return;
     poll();
     pollTimer = setInterval(poll, POLL_MS);
   }
+
+  // ---- unread team replies while the panel is closed ------------------------------------------------
+  var baseTitle = document.title.replace(/^\(\d+\+?\) /, "");
+  function showUnread() {
+    var n = isOpen ? 0 : (st.unread || 0);
+    var txt = n > 9 ? "9+" : String(n);
+    [bBadge, fBadge].forEach(function (b) { if (b) { b.textContent = txt; b.hidden = !n; } });
+    var label = n ? LABEL + ", " + n + (n === 1 ? " new message" : " new messages") : LABEL;
+    bubble.setAttribute("aria-label", label);
+    if (footMaud) footMaud.setAttribute("aria-label", label);
+    document.title = n ? "(" + txt + ") " + baseTitle : baseTitle;
+  }
+  function firstLine(t) {
+    var line = String(t).split(/\n/).filter(function (x) { return x.trim(); })[0] || "";
+    line = line.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*_`#>]+/g, "").trim();
+    return line.length > 120 ? line.slice(0, 117).replace(/\s+\S*$/, "") + "..." : line;
+  }
+  function showToast(e) {
+    if (isOpen) return;
+    toastText.textContent = firstLine(e.t);
+    live.textContent = TEAM + ": " + toastText.textContent;
+    toast.hidden = false;
+    if (!reduced) { toast.classList.remove("is-in"); void toast.offsetWidth; toast.classList.add("is-in"); }
+  }
+  function hideToast() { toast.hidden = true; toast.classList.remove("is-in"); }
+  toastOpen.addEventListener("click", function () { open(bubble); });
+  toastX.addEventListener("click", function () {
+    hideToast();
+    var to = bubble.classList.contains("is-away") && footMaud ? footMaud : bubble;
+    to.focus({ preventScroll: true });
+  });
   function stopPoll() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
   document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
 
   // ---- open and close ------------------------------------------------------------------------------------
-  var footMaud = document.querySelector(".foot-maud");
+  var footMaud = document.querySelector(".foot-maud"), fBadge = null;
   function open(from) {
     if (isOpen) return;
     isOpen = true;
@@ -535,6 +590,9 @@
     if (!reduced) { panel.classList.remove("is-in"); void panel.offsetWidth; panel.classList.add("is-in"); }
     tsLoad();
     event("open");
+    hideToast();
+    if (st.unread) { st.unread = 0; save(); }
+    showUnread();
     if (withTeam()) startPoll();
     scrollEnd();
     var f = formLi && formLi.querySelector("input");
@@ -543,7 +601,7 @@
   function close() {
     if (!isOpen) return;
     isOpen = false;
-    stopPoll();
+    if (st.caseClosed) stopPoll();
     panel.hidden = true;
     panel.classList.remove("is-in");
     document.documentElement.classList.remove("mc-open");
@@ -595,6 +653,7 @@
     footMaud.setAttribute("aria-label", "Chat with Maud");
     footMaud.setAttribute("aria-haspopup", "dialog");
     footMaud.classList.add("is-chat");
+    fBadge = badge(); fBadge.classList.add("is-foot"); footMaud.appendChild(fBadge);
     footMaud.addEventListener("click", function () { open(footMaud); });
     footMaud.addEventListener("keydown", function (e) {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(footMaud); }
@@ -609,5 +668,11 @@
   }
 
   document.body.appendChild(bubble);
+  document.body.appendChild(toast);
+  document.body.appendChild(live);
   document.body.appendChild(panel);
+
+  // a case with our team carries on across the pages of the site: keep listening, and show what came
+  showUnread();
+  if (withTeam() && !st.caseClosed) setTimeout(startPoll, 1500);
 })();

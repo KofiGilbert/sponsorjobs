@@ -254,7 +254,56 @@ async function sendText(page, text) {
     await p2.click(".mc-bubble");
     await p2.waitForTimeout(400);
     assert(await p2.locator(".mc-msg.is-team").count() === 1, "team message drawn once");
+
+    // ---- a team reply while the chat is closed: a count on the button, a card, "(1)" in the tab title
+    await p2.keyboard.press("Escape");
+    await ctx2.addInitScript(() => { window.__maudPollMs = 700; });
+    await p2.goto(BASE + "/index.html");                           // another page of the site: the case carries on
+    const title0 = await p2.title();
+    assert(await p2.isHidden(".mc-badge") && await p2.isHidden(".mc-toast"), "nothing new: no count, no card");
+    fake2.teamSays(sess, "Good news: we added Canada last week.\nMore details in the app.");
+    await p2.waitForSelector(".mc-toast:not([hidden])", { timeout: 8000 });
+    assert((await p2.textContent(".mc-toast-by")) === "SponsorJobs team", "card names the team");
+    assert((await p2.textContent(".mc-toast-text")) === "Good news: we added Canada last week.", "card shows the first line");
+    assert((await p2.textContent(".mc-bubble .mc-badge")) === "1", "count on the button");
+    assert((await p2.getAttribute(".mc-bubble", "aria-label")) === "Chat with Maud, 1 new message", "button label says it");
+    assert((await p2.title()) === "(1) " + title0, "tab title: " + (await p2.title()));
+    assert((await p2.textContent(".mc-live")).includes("Good news"), "a screen reader hears it");
+    await p2.waitForTimeout(200);
+    await shot(p2, "08-team-reply-closed");
+    // X dismisses the card; the count stays, and the card never comes back for the same reply
+    await p2.click(".mc-toast-x");
+    assert(await p2.isHidden(".mc-toast") && await p2.isVisible(".mc-bubble .mc-badge"), "X: card gone, count stays");
+    await p2.goto(BASE + "/pricing.html");
+    await p2.waitForTimeout(1600);
+    assert(await p2.isHidden(".mc-toast"), "the same reply never pops up twice");
+    assert((await p2.textContent(".mc-bubble .mc-badge")) === "1" && (await p2.title()).startsWith("(1) "), "count survives a page change");
+    // a second reply: card again, count 2; a click on the card opens the chat at it and clears everything
+    fake2.teamSays(sess, "Also, Ama here again.");
+    await p2.waitForFunction(() => document.querySelector(".mc-bubble .mc-badge").textContent === "2", null, { timeout: 8000 });
+    await p2.click(".mc-toast-open");
+    await p2.waitForSelector("#maud-chat:not([hidden])");
+    assert(await p2.locator(".mc-msg.is-team").count() === 3, "all three team replies in the chat");
+    assert(await p2.isHidden(".mc-bubble .mc-badge") && !(await p2.title()).startsWith("("), "opening clears the count and the title");
+    await p2.keyboard.press("Escape");
+    // our team closes the case: the closed chat stops asking
+    fake2.teamCloses(sess);
+    await p2.click(".mc-bubble"); await p2.waitForTimeout(900); await p2.keyboard.press("Escape");
+    const n0 = fake2.log.filter((l) => l.path === "/site/case").length;
+    await p2.waitForTimeout(2200);
+    assert(fake2.log.filter((l) => l.path === "/site/case").length === n0, "a closed case is not polled while the chat is closed");
     await ctx2.close();
+
+    // ---- a visitor who never reached our team never polls
+    const fakeN = createFake();
+    const ctxN = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await wire(ctxN, fakeN, {});
+    await ctxN.addInitScript(() => { window.__maudPollMs = 500; });
+    const pN = await ctxN.newPage();
+    await pN.goto(BASE + "/index.html");
+    await pN.waitForTimeout(2500);
+    assert(!fakeN.log.some((l) => l.path === "/site/case"), "no case, no polling");
+    await ctxN.close();
 
     // ---- a 400 px phone -------------------------------------------------------------------------------------
     const fake3 = createFake(), seen3 = {};
