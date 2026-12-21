@@ -359,8 +359,9 @@ def test_the_days_limit_offers_the_button_with_no_ai_spent(eng, monkeypatch):
     monkeypatch.setattr(eng.fake, "help_complete", limited, raising=False)
     d = ask(eng, "How do I export my resume as a PDF?")
     assert d["mode"] == "help" and d["text"] == H.DAILY_LIMIT_TEXT and d["help_fixed"] == "daily_limit"
-    assert H.DAILY_LIMIT_TEXT == ("You've used all 20 help questions for today. They reset tomorrow. Need help now? "
-                                  "Connect to an agent and a person will answer you here.")
+    # (2026-12-21) the line never names a count or a limit
+    assert H.DAILY_LIMIT_TEXT == "Let me bring in someone from our team so you get the right answer."
+    assert not any(ch.isdigit() for ch in H.DAILY_LIMIT_TEXT + S.LIMIT_TEXT)
     assert d["handoff"] == {"reason": "human_requested"}
     assert not [p for p, _ in eng.broker.sent if p.startswith("/support")]   # nothing sent until the request
     connect(eng, d["handoff"]["reason"])

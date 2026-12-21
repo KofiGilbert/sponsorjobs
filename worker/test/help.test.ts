@@ -2,7 +2,7 @@
 // up to 20 a Chicago day, on Claude Haiku 5.5 (TAILOR_HELP_MODEL overrides it), at low effort, with
 // no temperature and the cached system blocks passed through. Anthropic is stubbed.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chicagoDayOf, HELP_DAILY_LIMIT, HELP_MODEL } from "../src/metering";
+import { chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_MODEL } from "../src/metering";
 import { call, env, givePass, newAccount, okReply, previewAccount, startTrial, stubAnthropic } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -28,8 +28,9 @@ describe("help answers", () => {
     for (const a of [preview, trial, ended, paid]) {
       const r = await ask(a.token);
       expect(r.status, r.text).toBe(200);
+      const limit = a === paid ? HELP_DAILY_LIMIT_PAID : HELP_DAILY_LIMIT;
       expect(r.data).toMatchObject({ text: '{"message": "Yes.", "escalate": false}', model: HELP_MODEL,
-                                     help: { used: 1, limit: 20, left: 19 } });
+                                     help: { used: 1, limit, left: limit - 1 } });
     }
   });
 
@@ -58,10 +59,25 @@ describe("help answers", () => {
     const over = await ask(a.token);
     expect(over.status).toBe(429);
     expect(over.data).toMatchObject({ reason: "help_daily_limit", limit: 20, left: 0,
-                                      error: "You have asked 20 help questions today. I can answer more tomorrow." });
+                                      error: "Let me bring in someone from our team so you get the right answer." });
     expect((await ask(b.token)).status).toBe(200);
     expect((await helpRow(a.id))!.n).toBe(20);
   }, 20_000);
+
+  it("a paying account (a plan or pay-as-you-go credit) gets 50 a day; the reply never names a count", async () => {
+    const a = await newAccount();
+    await givePass(a.id, "pass30");
+    stubAnthropic(okReply("answer"));
+    for (let i = 1; i <= HELP_DAILY_LIMIT_PAID; i++) expect((await ask(a.token)).status).toBe(200);
+    const over = await ask(a.token);
+    expect(over.status).toBe(429);
+    expect(over.data.limit).toBe(50);
+    expect(over.data.error).not.toMatch(/\d/);
+    const c = await newAccount();
+    await env.DB.prepare("INSERT INTO credit_lots(user, cents_granted, cents_left, granted_at, expires_at, source) VALUES(?, 1500, 1500, 0, 9999999999, ?)")
+      .bind(c.id, `t-${c.id}`).run();
+    for (let i = 1; i <= HELP_DAILY_LIMIT + 1; i++) expect((await ask(c.token)).status).toBe(200);
+  }, 40_000);
 
   it("an account in HELP_UNLIMITED_ACCOUNTS (the eval's) is counted but never limited", async () => {
     const a = await newAccount();

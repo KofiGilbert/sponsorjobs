@@ -36,7 +36,7 @@ import {
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   trialCallSafety, trialCaps, trialInterviewGiveBack, trialInterviewsUsed, trialView, recordedAllowance,
-  chicagoDayOf, HELP_DAILY_LIMIT, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_PURPOSE, helpModel,
+  chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_PURPOSE, helpModel,
 } from "./metering";
 import {
   addCreditLotOnce, addCreditOnce, avatarBalance, type AvatarHold, avatarSessionOwner, chargeableSeconds, consumeAvatar,
@@ -387,7 +387,15 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
   if (!env.ANTHROPIC_API_KEY) return json({ error: "the AI service is not configured" }, 503);
   const day = chicagoDayOf(nowMs);
   const unlimited = (env.HELP_UNLIMITED_ACCOUNTS ?? "").split(",").map((x) => x.trim()).includes(user);
-  const limit = intVar(env.HELP_DAILY_LIMIT, HELP_DAILY_LIMIT);
+  // (2026-12-21) paying accounts (a plan or pay-as-you-go credit) get HELP_DAILY_LIMIT_PAID a day.
+  // HELP_DAILY_LIMIT (an eval run) overrides both.
+  let paid = false;
+  try {
+    const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
+    paid = passActive(state, now) || (state.creditCents ?? 0) > 0;
+  } catch { /* the lower limit */ }
+  const limit = env.HELP_DAILY_LIMIT ? intVar(env.HELP_DAILY_LIMIT, HELP_DAILY_LIMIT)
+    : paid ? HELP_DAILY_LIMIT_PAID : HELP_DAILY_LIMIT;
   const used = await takeHelp(env.DB, user, day, unlimited ? Number.MAX_SAFE_INTEGER : limit);
   if (used === null) {
     return json({ error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit, used: limit,
