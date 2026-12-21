@@ -94,7 +94,7 @@ function createFake() {
 // ---- a static server for site/ with the site's real headers (CSP included) ----------------------------
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml",
   ".webp": "image/webp", ".png": "image/png", ".avif": "image/avif", ".woff2": "font/woff2", ".mp4": "video/mp4",
-  ".webm": "video/webm", ".mov": "video/quicktime", ".json": "application/json", ".txt": "text/plain" };
+  ".webm": "video/webm", ".mov": "video/quicktime", ".json": "application/json", ".txt": "text/plain", ".vtt": "text/vtt; charset=utf-8" };
 function siteHeaders(siteDir, { csp = true } = {}) {
   const txt = fs.readFileSync(path.join(siteDir, "_headers"), "utf8");
   const block = txt.split(/\n(?=\S)/)[0].split("\n").slice(1);
@@ -118,7 +118,16 @@ function serveSite(siteDir, port, opts = {}) {
       res.writeHead(404, { ...headers, "Content-Type": TYPES[".html"] });
       return res.end(fs.readFileSync(path.join(siteDir, "404.html")));
     }
-    res.writeHead(200, { ...headers, "Content-Type": TYPES[path.extname(f)] || "application/octet-stream", "Cache-Control": "no-store" });
+    const type = { ...headers, "Content-Type": TYPES[path.extname(f)] || "application/octet-stream", "Cache-Control": "no-store", "Accept-Ranges": "bytes" };
+    const size = fs.statSync(f).size;
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");   // video seeks ask for byte ranges, as from the real host
+    if (range && (range[1] || range[2])) {
+      const a = range[1] ? +range[1] : Math.max(0, size - +range[2]);
+      const b = range[1] && range[2] ? Math.min(+range[2], size - 1) : size - 1;
+      res.writeHead(206, { ...type, "Content-Range": `bytes ${a}-${b}/${size}`, "Content-Length": b - a + 1 });
+      return fs.createReadStream(f, { start: a, end: b }).pipe(res);
+    }
+    res.writeHead(200, { ...type, "Content-Length": size });
     fs.createReadStream(f).pipe(res);
   });
   return new Promise((ok) => srv.listen(port, "127.0.0.1", () => ok(srv)));
