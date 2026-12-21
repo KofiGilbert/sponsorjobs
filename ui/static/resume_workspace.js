@@ -523,6 +523,7 @@
      panel is open), else a card above the page. Answered items leave; the panel closes when nothing
      is left, and its x closes it for this resume. The same questions stay in the chat. */
   const AC = () => window.AsksCore || null;
+  const ASK_PICKS = new Set();          // the panel's ticks (lower case), until Add
   function askData() {
     const C = AC();
     return C && W.mode !== "build" && !W.tour ? C.panel(B().asks ? B().asks() : null) : null;
@@ -541,14 +542,22 @@
     const busy = (t) => !!(B().asksBusy && B().asksBusy(t));
     let html = "";
     if (d.skills.length) {
+      // (2026-12-21, Kofi) a tick list, as in the chat: tick the ones you have used, one Add
+      const open = d.skills.filter((s) => !s.added).map((s) => s.term);
+      const picked = open.filter((t) => ASK_PICKS.has(String(t).toLowerCase()));
+      const adding = open.some((t) => busy(t));
       const chips = d.skills.map((s) => s.added
         ? `<span class="rw-chip is-have">${ICON.check}${esc(s.term)}</span>`
-        : busy(s.term)
-          ? `<button type="button" class="rw-chip is-miss" disabled aria-busy="true">${ICON.spin}${esc(T("kw.adding", "Adding"))}</button>`
-          : `<button type="button" class="rw-chip is-miss" data-ask-add="${esc(s.term)}">+ ${esc(s.term)}</button>`).join("");
-      html += `<div class="rw-kw rw-ask" data-ask="skills"><p class="rw-kw-d">${esc(T("asks.skillsLine", "Have you used any of these? Tap each one and I add it to Skills."))}</p>`
+        : `<button type="button" class="rw-chip rw-tick${ASK_PICKS.has(String(s.term).toLowerCase()) ? " is-on" : ""}" data-ask-tick="${esc(s.term)}"`
+          + ` aria-pressed="${ASK_PICKS.has(String(s.term).toLowerCase()) ? "true" : "false"}"${adding ? " disabled" : ""}>${esc(s.term)}</button>`).join("");
+      const act = adding
+        ? `<button type="button" class="btn btn-primary btn-sm" disabled aria-busy="true">${ICON.spin}${esc(T("kw.adding", "Adding"))}</button>`
+        : picked.length
+          ? `<button type="button" class="btn btn-primary btn-sm" data-ask-addmany>${esc(picked.length === 1 ? T("kw.addOne", "Add 1 skill") : T("kw.addMany", "Add {n} skills").replace("{n}", picked.length))}</button>`
+          : `<button type="button" class="btn btn-ghost btn-sm" data-ask-op="skills_done">${esc(d.done ? T("asks.done", "Done") : T("asks.none", "None of these"))}</button>`;
+      html += `<div class="rw-kw rw-ask" data-ask="skills"><p class="rw-kw-d">${esc(T("asks.skillsLine", "Have you used any of these? Tick the ones you have, then press Add."))}</p>`
         + `<div class="rw-chips">${chips}</div>`
-        + `<div class="rw-kw-a"><button type="button" class="btn btn-ghost btn-sm" data-ask-op="skills_done">${esc(d.done ? T("asks.done", "Done") : T("asks.none", "None of these"))}</button></div></div>`;
+        + `<div class="rw-kw-a">${act}</div></div>`;
     }
     if (d.project) {
       // a skill's name never breaks across lines ("VS / Code")
@@ -586,6 +595,22 @@
     }
   }
   async function askClick(t) {
+    const tick = t.closest("[data-ask-tick]");
+    if (tick) {
+      if (tick.disabled) return true;
+      const k = String(tick.dataset.askTick).toLowerCase();
+      if (ASK_PICKS.has(k)) ASK_PICKS.delete(k); else ASK_PICKS.add(k);
+      asksPaint();
+      return true;
+    }
+    if (t.closest("[data-ask-addmany]")) {
+      const open = (((B().asks && B().asks()) || {}).skills || []).filter((s) => s.state === "open").map((s) => String(s.term));
+      const terms = open.filter((x) => ASK_PICKS.has(x.toLowerCase()));
+      const declined = open.filter((x) => !ASK_PICKS.has(x.toLowerCase()));
+      ASK_PICKS.clear();
+      if (terms.length && B().asksAddMany) { const done = B().asksAddMany(terms, declined); asksPaint(); await done; asksPaint(); }
+      return true;
+    }
     const add = t.closest("[data-ask-add]");
     if (add) { if (!add.disabled && B().asksAdd) B().asksAdd(add.dataset.askAdd); return true; }
     const op = t.closest("[data-ask-op]");
@@ -1601,7 +1626,7 @@
       if (dis && v.contains(dis)) { e.preventDefault(); tipShow(dis); if (dis.id === "rwApply") onApply(); return; }
       if (t.closest("#rwZoom, #rwLegend, #rwVersions")) return;          // their own listeners
       if (t.closest("[data-panel-close]")) { if (W.cmp) endCompare(); else setPanel(W.panel); return; }
-      if (t.closest("[data-ask-add], [data-ask-op], [data-ask-proj]")) { askClick(t); return; }
+      if (t.closest("[data-ask-add], [data-ask-op], [data-ask-proj], [data-ask-tick], [data-ask-addmany]")) { askClick(t); return; }
       const rt = t.closest("#rwRibbon [data-act], #rwSecMenu [data-act]");
       if (rt) { toolAct(rt.dataset.act, rt); return; }
       if (t.closest("[data-addline]")) { closeMenu(); closeEditor(true); B().openChat && B().openChat(T("ws.addLineDraft", "Add a line to my resume about: ")); return; }

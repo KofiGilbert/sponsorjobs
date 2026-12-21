@@ -70,7 +70,9 @@ def test_the_apply_check_is_the_upgrade_pop_ups_card_and_never_blocks():
 def test_the_panel_words():
     assert 'T("asks.title", "Add to your resume")' in WS
     assert "Questions from Maud" not in WS + APP + HTML
-    assert 'T("asks.skillsLine", "Have you used any of these? Tap each one and I add it to Skills.")' in WS
+    # (2026-12-21) a tick list, as in the chat: tick, then one Add
+    assert 'T("asks.skillsLine", "Have you used any of these? Tick the ones you have, then press Add.")' in WS
+    assert 'data-ask-tick=' in WS and 'data-ask-addmany' in WS and "B().asksAddMany(terms, declined)" in WS
     # No thanks and None of these are real outlined buttons, not text links
     assert 'class="btn btn-ghost btn-sm" data-ask-op="skills_done"' in WS
     assert 'class="btn btn-ghost btn-sm" data-ask-proj="decline"' in WS

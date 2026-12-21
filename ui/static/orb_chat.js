@@ -238,6 +238,7 @@
         x.type = "button"; x.className = "oc-btn" + (b.primary ? " is-primary" : "") + (b.on ? " is-on" : "") + (b.link ? " is-link" : "");
         if (b.on) x.setAttribute("aria-pressed", "true");
         if (b.g) { x.classList.add("is-item"); x.setAttribute("aria-pressed", b.on ? "true" : "false"); }
+        if (b.tick) { x.classList.add("is-tick"); x.setAttribute("aria-pressed", b.on ? "true" : "false"); }
         x.textContent = b.label;
         x.addEventListener("click", () => ev("btn", { k: m.k, i: b.i, label: b.label }));
         row.appendChild(x);

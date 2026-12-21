@@ -266,3 +266,12 @@
 .oc-grp-h { margin: 12px 0 0; font: 600 12px/16px var(--sans, system-ui); color: var(--sc-muted); }
 .oc-btn.is-item { text-align: left; }
 .oc-btn.is-item:not(.is-on) { color: var(--sc-muted); text-decoration: line-through; border-style: dashed; }
+
+/* (2026-12-21) the job's skills as a tick list: a box before each, filled with a tick when picked */
+.oc-btn.is-tick { position: relative; padding-left: 34px; text-align: left; }
+.oc-btn.is-tick::before { content: ""; position: absolute; left: 13px; top: 50%; width: 14px; height: 14px; margin-top: -7px;
+  box-sizing: border-box; border: 1.5px solid var(--sc-pill-line); border-radius: 4px; background: var(--sc-bg); }
+.oc-btn.is-tick.is-on { background: var(--sc-bg); }
+.oc-btn.is-tick.is-on::before { background: var(--sc-ink); border-color: var(--sc-ink); }
+.oc-btn.is-tick.is-on::after { content: ""; position: absolute; left: 18px; top: 50%; width: 4px; height: 8px; margin-top: -6px;
+  border: solid var(--sc-bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
