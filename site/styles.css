@@ -800,8 +800,13 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   border-bottom: 1px solid var(--line); }
 .mc-av { flex: none; position: relative; width: 38px; height: 38px; border-radius: 50%; overflow: hidden; background: var(--mc-bot-line); }
 .mc-av img { position: absolute; left: -7px; top: -6.5px; width: 52px; max-width: none; height: auto; pointer-events: none; }
+/* a teammate in the header and on their replies: their photo, or the app's grey person placeholder */
+.mc-av.is-person, .mc-by-av { display: grid; place-items: center; background: var(--bg-soft); color: #9A9EA7; }
+.mc-av.is-person svg { width: 70%; height: 70%; margin-top: 10%; }
+.mc-av.is-photo img, .mc-by-av.is-photo img { position: static; width: 100%; height: 100%; object-fit: cover; }
 .mc-who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.mc-name { font-size: 18px; line-height: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.mc-name { font-size: 18px; line-height: 22px; font-weight: 600; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-sub { font-size: 13px; line-height: 17px; color: var(--mc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-x { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px;
   background: none; color: var(--mc-muted); cursor: pointer; }
@@ -829,7 +834,11 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   border: 1px solid var(--mc-me-line); white-space: pre-line; }
 .mc-msg.is-team { align-self: flex-start; }
 .mc-msg.is-team > .mc-text { background: #FFFFFF; border-color: var(--ghost-line); }
-.mc-by { margin: 0 0 4px 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--mc-muted); }
+.mc-by { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 296px; margin: 0 0 4px 2px;
+  font-size: 12px; line-height: 16px; font-weight: 500; color: var(--mc-muted); }
+.mc-by-av { flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; }
+.mc-by-av svg { width: 70%; height: 70%; margin-top: 10%; }
+.mc-by-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-msg.is-note { align-self: stretch; }
 .mc-note { text-align: center; font-size: 12.5px; line-height: 17px; color: var(--mc-muted); }
 .mc-ref { margin: 6px 0 0 2px; font-size: 12.5px; line-height: 17px; color: var(--mc-muted); }

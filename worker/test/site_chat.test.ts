@@ -66,7 +66,7 @@ beforeEach(async () => {
   verifies = []; anthropic = []; replies = []; mails = [];
   resetAccessCertCache();
   resetOutageCache();
-  for (const t of ["site_chat_sessions", "site_chat_messages", "site_chat_ip_days", "site_chat_days", "ai_status"]) {
+  for (const t of ["site_chat_sessions", "site_chat_messages", "site_chat_ip_days", "site_chat_days", "ai_status", "team_profiles"]) {
     await env.DB.prepare(`DELETE FROM ${t}`).run();
   }
   await env.DB.prepare("DELETE FROM admin_settings WHERE key = ?").bind(SITE_CEILING_KEY).run();
@@ -123,14 +123,16 @@ async function ipRow(ip: string) {
 }
 const dayRow = () => env.DB.prepare("SELECT * FROM site_chat_days WHERE day = ?").bind(chicagoDayOf(Date.now())).first<any>();
 
-async function admin(path: string, o: { method?: string; form?: Record<string, string> } = {}) {
+async function admin(path: string, o: { method?: string; form?: Record<string, string>; multipart?: FormData } = {}) {
   const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": await jwt() };
-  let body: string | undefined;
+  let body: string | FormData | undefined;
   if (o.form) { body = new URLSearchParams(o.form).toString(); headers["content-type"] = "application/x-www-form-urlencoded"; }
+  if (o.multipart) body = o.multipart;
   if ((o.method ?? "GET") === "POST") headers.origin = "https://admin.sponsorjobs.ai";
   const res = await worker.fetch(new Request(`https://admin.sponsorjobs.ai${path}`, { method: o.method ?? "GET", headers, body }),
     { ...env, ...ADMIN_ENV, ...SITE_ENV } as Env);
-  return { status: res.status, text: await res.text(), location: res.headers.get("location") };
+  const buf = new Uint8Array(await res.arrayBuffer());
+  return { status: res.status, text: new TextDecoder().decode(buf), bytes: buf, headers: res.headers, location: res.headers.get("location") };
 }
 
 // ---- CORS ---------------------------------------------------------------------------------------- //
@@ -498,5 +500,146 @@ describe("admin", () => {
     expect(decodeURIComponent(rep.location ?? "")).toContain("It shows in their Maud");
     expect(mails).toHaveLength(0);
     expect((await admin(`/support/${made.data.case.ref}`)).text).not.toContain("Website chat, replies go by email");
+  });
+});
+
+// ---- team names and photos (src/team_profiles.ts, migration 0038) -------------------------------- //
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 1, 2, 3, 4]);
+const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 20, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, 9, 9, 9, 9]);
+const dataUrl = (type: string, b: Uint8Array) => `data:${type};base64,${btoa(String.fromCharCode(...b))}`;
+function profileForm(o: Record<string, string | Blob>): FormData {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(o)) f.append(k, v as string);
+  return f;
+}
+const flashOf = (r: { location: string | null }) => decodeURIComponent((r.location ?? "").replace(/\+/g, " "));
+const profileRow = () => env.DB.prepare("SELECT * FROM team_profiles WHERE email = ?").bind(ADMIN).first<any>();
+
+/** A website case with one visitor message, ready for a team reply. */
+async function websiteCase() {
+  const s = newSession(), ip = newIp();
+  await ask(s, "hi", { ip });
+  const h = await site("/site/handoff", { ip, body: { session: s, email: "eve@example.com", message: "Can a person help?" } });
+  expect(h.status, h.text).toBe(200);
+  return { s, ip, ref: h.data.ref as string };
+}
+async function poll(s: string, ip: string) {
+  await env.DB.prepare("UPDATE site_chat_sessions SET polled_at = 0 WHERE session = ?").bind(s).run();
+  return site(`/site/case?session=${s}`, { ip });
+}
+
+describe("team names and photos", () => {
+  it("saves the chat name and photo from the Support page, and checks them on the server", async () => {
+    const empty = await admin("/support");
+    expect(empty.text).toContain("Your chat name and photo");
+    expect(empty.text).toContain("Set a chat name. Until then your replies show as SponsorJobs team.");
+    expect(empty.headers.get("content-security-policy")).toMatch(/script-src 'sha256-[^']+' 'sha256-[^']+' 'sha256-[^']+'/);
+
+    const bad = async (o: Record<string, string | Blob>) => flashOf(await admin("/support/profile", { method: "POST", multipart: profileForm(o) }));
+    expect(await bad({ name: "   " })).toContain("err=Type a chat name.");
+    expect(await bad({ name: "x".repeat(41) })).toContain("A chat name is at most 40 characters.");
+    expect(await bad({ name: "Ama", photo: "data:image/png;base64," + btoa("<svg onload=alert(1)>") })).toContain("Pick a JPEG, PNG or WebP photo.");
+    expect(await bad({ name: "Ama", photo: "data:image/svg+xml;base64,PHN2Zz4=" })).toContain("Pick a JPEG, PNG or WebP photo.");
+    const big = new Uint8Array(61 * 1024); big.set(PNG);
+    expect(await bad({ name: "Ama", photo: dataUrl("image/png", big) })).toContain("That photo is too big.");
+    expect(await profileRow()).toBeNull();
+
+    const ok = await admin("/support/profile", { method: "POST", multipart: profileForm({ name: "  Ama\n  K. ", photo: dataUrl("image/webp", WEBP) }) });
+    expect(ok.status).toBe(303);
+    expect(flashOf(ok)).toContain("ok=Saved.");
+    expect(ok.location).toMatch(/#team-profile$/);
+    const row = await profileRow();
+    expect(row).toMatchObject({ display_name: "Ama K.", photo_type: "image/webp" });
+    expect(row.id).toMatch(/^[a-f0-9]{24}$/);
+    const page = await admin("/support");
+    expect(page.text).toContain('value="Ama K."');
+    expect(page.text).toContain("Website visitors see this name and photo on your replies.");
+    expect(page.text).toContain("Remove photo");
+    const own = await admin("/support/profile/photo");
+    expect(own.status).toBe(200);
+    expect(own.headers.get("content-type")).toBe("image/webp");
+    expect([...own.bytes]).toEqual([...WEBP]);
+
+    // a raw file (no page script) is checked by its bytes, whatever it claims to be
+    const file = await admin("/support/profile", { method: "POST",
+      multipart: profileForm({ name: "Ama", photo_file: new File([PNG], "me.webp", { type: "image/webp" }) }) });
+    expect(flashOf(file)).toContain("ok=Saved.");
+    expect(await profileRow()).toMatchObject({ display_name: "Ama", photo_type: "image/png", id: row.id });
+    // a name change alone keeps the photo; Remove photo keeps the name
+    await admin("/support/profile", { method: "POST", multipart: profileForm({ name: "Ama B" }) });
+    expect(await profileRow()).toMatchObject({ display_name: "Ama B", photo_type: "image/png" });
+    await admin("/support/profile", { method: "POST", form: { remove_photo: "1" } });
+    expect(await profileRow()).toMatchObject({ display_name: "Ama B", photo: null, photo_type: null });
+    expect((await admin("/support/profile/photo")).status).toBe(404);
+    const audit = await env.DB.prepare("SELECT COUNT(*) AS n FROM admin_actions WHERE action = 'team_profile' AND admin = ?").bind(ADMIN).first<any>();
+    expect(audit.n).toBeGreaterThanOrEqual(4);
+  });
+
+  it("stores the author on a team reply and gives the website its name and photo, never the e-mail", async () => {
+    await admin("/support/profile", { method: "POST", multipart: profileForm({ name: "Ama", photo: dataUrl("image/png", PNG) }) });
+    const prof = await profileRow();
+    const { s, ip, ref } = await websiteCase();
+    await admin(`/support/${ref}/reply`, { method: "POST", form: { text: "Hi, Ama here." } });
+    const m = await env.DB.prepare("SELECT author FROM support_messages WHERE sender = 'team' AND text = 'Hi, Ama here.'").first<any>();
+    expect(m.author).toBe(prof.id);
+
+    const r = await poll(s, ip);
+    expect(r.status).toBe(200);
+    const team = r.data.messages.at(-1);
+    expect(team).toEqual({ sender: "team", text: "Hi, Ama here.", at: expect.any(Number),
+                           by: { id: prof.id, name: "Ama", photo: `https://broker.test/site/team-photo/${prof.id}?v=${prof.updated_at}` } });
+    for (const u of r.data.messages.filter((x: any) => x.sender === "user")) expect(u.by).toBeUndefined();
+    expect(r.text).not.toContain(ADMIN);
+    expect(r.text).not.toContain("example.com");
+
+    // the admin pages name the writer too
+    expect((await admin(`/support/${ref}`)).text).toContain("Ama ·");
+    const panel = await admin(`/maud/poll?view=case&ref=${ref}`);
+    expect(JSON.parse(panel.text).messages.at(-1)).toMatchObject({ sender: "team", by: "Ama" });
+  });
+
+  it("serves the photo with long caching, its type and nosniff, and 404 for anything else", async () => {
+    await admin("/support/profile", { method: "POST", multipart: profileForm({ name: "Ama", photo: dataUrl("image/png", PNG) }) });
+    const prof = await profileRow();
+    const res = await worker.fetch(new Request(`https://broker.test/site/team-photo/${prof.id}?v=${prof.updated_at}`), { ...env, ...SITE_ENV } as Env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([...PNG]);
+    // from the website's pages too (an <img> may carry the Origin)
+    const withOrigin = await site(`/site/team-photo/${prof.id}`, { method: "GET" });
+    expect(withOrigin.status).toBe(200);
+    expect((await site(`/site/team-photo/${"0".repeat(24)}`, { method: "GET" })).status).toBe(404);
+    expect((await site(`/site/team-photo/${ADMIN}`, { method: "GET" })).status).toBe(404);
+    expect((await site(`/site/team-photo/${prof.id}`, { method: "POST", body: {} })).status).toBe(405);
+  });
+
+  it("falls back to SponsorJobs team with no chat name, and for older replies with no author", async () => {
+    const { s, ip, ref } = await websiteCase();
+    await admin(`/support/${ref}/reply`, { method: "POST", form: { text: "Hello from the team." } });
+    const prof = await profileRow();                            // made by the reply, with no name yet
+    expect(prof).toMatchObject({ display_name: null, photo: null });
+    const c = await env.DB.prepare("SELECT id FROM support_cases WHERE ref = ?").bind(ref).first<any>();
+    await env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'team', 'An older reply.', ?)")
+      .bind(c.id, Math.floor(Date.now() / 1000)).run();
+    const r = await poll(s, ip);
+    const team = r.data.messages.filter((m: any) => m.sender === "team");
+    expect(team.map((m: any) => [m.text, m.by])).toEqual([["Hello from the team.", null], ["An older reply.", null]]);
+    expect(r.text).not.toContain(prof.id);
+    expect((await admin(`/support/${ref}`)).text).toContain("SponsorJobs team ·");
+  });
+
+  it("adds `by` to team messages in the app's support API, and nothing else changes", async () => {
+    await admin("/support/profile", { method: "POST", multipart: profileForm({ name: "Kofi" }) });
+    const a = await signedInAccount("app-by@example.com");
+    const made = await call("/support/cases", { token: a.token, env: SITE_ENV, body: { reason: "bug", summary: "The app will not open.", messages: [] } });
+    await admin(`/support/${made.data.case.ref}/reply`, { method: "POST", form: { text: "Try reinstalling." } });
+    const got = await call("/support/case", { token: a.token, env: SITE_ENV });
+    const prof = await profileRow();
+    expect(got.data.messages.at(-1)).toEqual({ id: expect.any(Number), sender: "team", text: "Try reinstalling.", at: expect.any(Number),
+                                               by: { id: prof.id, name: "Kofi", photo: null } });
+    expect(got.text).not.toContain(ADMIN);
   });
 });

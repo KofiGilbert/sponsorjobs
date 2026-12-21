@@ -21,7 +21,10 @@ try:
 except ImportError:                                   # run from the tests folder
     from test_form_widgets import _playwright_dir  # type: ignore
 
-GREETING = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"
+# Page-aware opening lines (Kofi, 12-21, after Nielsen Norman Group): plans on pricing, jobs elsewhere.
+GREETINGS = ("Hi there! Questions about plans or the free trial? Ask me or pick an option below.",
+             "Hi there! Want help finding US jobs that sponsor visas? Ask me or pick an option below.")
+CHIPS = ["Start my free trial", "Find sponsor jobs", "Tailor my resume", "STEM OPT help"]
 
 
 def _strings() -> list[str]:
@@ -32,8 +35,20 @@ def test_copy_rules():
     for s in _strings():
         assert not re.search(r"[–—]", s), f"dash in {s!r}"
         assert not re.search(r"\bCVs?\b", s), f"say resume: {s!r}"
-        assert "!" not in s or s == GREETING, f"exclamation mark in {s!r}"
-    assert GREETING in JS
+        assert "!" not in s or s in GREETINGS, f"exclamation mark in {s!r}"
+    for g in GREETINGS:
+        assert g in JS
+    assert 'var CHIPS = ' + "[" + ", ".join(f'"{c}"' for c in CHIPS) + "];" in JS
+    assert "Is my data private?" not in JS, "the privacy chip left the chips (still answered when typed)"
+    for words in ('"AI assistant"', '"Waiting for a teammate"', '"SponsorJobs team"', '"Maud, AI assistant"', '" joined the chat"'):
+        assert words in JS, words
+    assert "You're talking to our team" not in JS and "Answers about SponsorJobs" not in JS
+
+
+def test_team_faces_never_use_initials():
+    """No letter-initial avatars (Kofi): a teammate without a photo gets the person placeholder."""
+    assert "charAt(0)" not in JS and "[0].toUpperCase" not in JS and ".substr(0, 1)" not in JS
+    assert "personIcon()" in JS
 
 
 def test_never_explains_limits_or_escalation():
@@ -81,6 +96,8 @@ def test_csp_allows_the_chat():
     frame = re.search(r"frame-src ([^;]+);", csp).group(1)
     assert "https://challenges.cloudflare.com" in script
     assert "https://api.sponsorjobs.ai" in connect
+    img = re.search(r"img-src ([^;]+);", csp).group(1)
+    assert img.split() == ["'self'", "data:", "https://api.sponsorjobs.ai"], "team photos come from the API host only"
     assert frame.strip() == "https://challenges.cloudflare.com"
     assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp and "style-src 'self';" in csp
 

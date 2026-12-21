@@ -13,6 +13,9 @@
 //                                  answers and how they were rated, then the questions Maud could not
 //                                  answer (src/help_feedback.ts), grouped by question, newest first
 //   POST /support/help/fixed       {key}: "Mark fixed", every open report of that question is handled
+//   POST /support/profile          {name, photo | photo_file} or {remove_photo}: the admin's chat name and
+//                                  photo for the website chat (src/team_profiles.ts, 2026-12-21)
+//   GET  /support/profile/photo    the admin's own photo, for the card's preview
 //
 // Replies and closes are written to admin_actions like every other admin action. The page shows the
 // person's whole e-mail, as every admin page does.
@@ -27,8 +30,9 @@ import {
   queue, type QueueRow, statusCounts, type SupportCase, SupportError, type SupportMessage, teamReply,
 } from "./support";
 import { MAX_SITE_CEILING, siteChatStats, type SiteChatStats } from "./site_chat";
+import { ownPhoto, ProfileError, profileCard, profileForm, profileOf, saveProfile, TEAM_FALLBACK, type TeamProfile } from "./team_profiles";
 
-export const SUPPORT_PATH = /^\/support(?:\/(SJ-\d{4,6}|help))?(?:\/(reply|coach|close|fixed))?$/;
+export const SUPPORT_PATH = /^\/support(?:\/(SJ-\d{4,6}|help|profile))?(?:\/(reply|coach|close|fixed|photo))?$/;
 
 export const REASON_LABEL: Record<string, string> = {
   human_requested: "Asked for a person", no_answer: "Maud had no answer", billing: "Billing", account: "Account",
@@ -80,7 +84,7 @@ export function siteChatCard(st: SiteChatStats): string {
 }
 
 export function supportQueuePage(o: { rows: QueueRow[]; counts: Record<CaseStatus, number>; closed: boolean; rated: { n: number; avg: number | null }; now: number;
-                                      site?: SiteChatStats }): string {
+                                      site?: SiteChatStats; profile?: { me: TeamProfile | null } }): string {
   const filter = menu(o.closed ? "Closed" : "Open", [{ label: "Open", href: "/support" }, { label: "Closed", href: "/support?filter=closed" }]);
   const rows = o.rows.map((r) => [
     `<a class="mono" href="${caseHref(r.ref)}">${esc(r.ref)}</a>`,
@@ -100,7 +104,8 @@ export function supportQueuePage(o: { rows: QueueRow[]; counts: Record<CaseStatu
       table(["Case", "Person", "Reason", "Status", o.closed ? "Closed" : "Age", "Last message"], rows, o.closed ? "None yet" : "No open cases"),
       { head: supportTabs("cases"),
         aside: o.closed ? `<a class="muted small" href="/support">Open cases</a>` : `<span class="muted small">Waiting first, oldest first</span>` }) +
-    (o.site ? siteChatCard(o.site) : "");
+    (o.site ? siteChatCard(o.site) : "") +
+    (o.profile ? profileCard(o.profile.me, esc, card) : "");
 }
 
 // ---- Help answers (2026-12-17): was Maud's help answer helpful, and what she could not answer --- //
@@ -139,7 +144,7 @@ export function helpAnswersPage(o: { stats: HelpStats; groups: GapGroup[]; now: 
 export type SupportAct = "reply" | "coach" | "close";
 
 function bubble(m: SupportMessage, now: number): string {
-  const who = m.sender === "team" ? "SponsorJobs team" : m.sender === "maud" ? "Maud" : "Person";
+  const who = m.sender === "team" ? m.author_name || TEAM_FALLBACK : m.sender === "maud" ? "Maud" : "Person";
   const cls = `tm ${m.sender}${m.context ? " ctx" : ""}`;
   return `<div class="${cls}"><span class="tw">${esc(who)} · ${esc(when(m.created_at, now))}</span><div class="tb">${esc(m.text)}</div></div>`;
 }
@@ -202,7 +207,7 @@ export const replyFlash = (emailed: boolean | null): { kind: "ok" | "bad"; text:
 
 export type Flash = { kind: "ok" | "bad"; text: string } | null;
 export interface SupportView { title: string; body: string; crumbs?: Array<{ label: string; href?: string }>; status?: number; flash?: Flash; sub?: string }
-export type SupportResult = { redirect: string; flash: Flash } | SupportView;
+export type SupportResult = { redirect: string; flash: Flash; hash?: string } | { response: Response } | SupportView;
 
 async function caseView(env: Env, ref: string, now: number, o: { act: SupportAct; draft?: string; note?: string; flash?: Flash }): Promise<SupportView> {
   const c = await caseByRef(env.DB, ref);
@@ -217,6 +222,17 @@ export async function handleSupport(req: Request, env: Env, url: URL, path: stri
   if (!m) return null;
   const ref = m[1] ?? "";
   const verb = m[2] ?? "";
+  if (ref === "profile") {
+    if (verb === "photo" && (req.method === "GET" || req.method === "HEAD")) return { response: await ownPhoto(env.DB, admin) };
+    if (verb || req.method !== "POST") return null;
+    try {
+      return { redirect: "/support", flash: { kind: "ok", text: await saveProfile(env, admin, await profileForm(req), now) }, hash: "#team-profile" };
+    } catch (e) {
+      if (e instanceof ProfileError) return { redirect: "/support", flash: { kind: "bad", text: e.message }, hash: "#team-profile" };
+      throw e;
+    }
+  }
+  if (verb === "photo") return null;
   if (ref === "help" || verb === "fixed") {
     if (ref !== "help") return null;
     if (req.method === "POST") {
@@ -264,11 +280,12 @@ export async function handleSupport(req: Request, env: Env, url: URL, path: stri
   if (!ref) {
     await expireAnswered(env.DB, now);
     const closed = url.searchParams.get("filter") === "closed";
-    const [rows, counts, rated, site] = await Promise.all([queue(env.DB, { closed }), statusCounts(env.DB),
+    const [rows, counts, rated, site, me] = await Promise.all([queue(env.DB, { closed }), statusCounts(env.DB),
       env.DB.prepare("SELECT COUNT(*) AS n, AVG(rating) AS avg FROM support_cases WHERE rating IS NOT NULL").first<{ n: number; avg: number | null }>(),
-      siteChatStats(env.DB, now * 1000)]);
+      siteChatStats(env.DB, now * 1000), profileOf(env.DB, admin)]);
     return { title: "Support", sub: closed ? "closed" : undefined,
-             body: supportQueuePage({ rows, counts, closed, rated: { n: Number(rated?.n ?? 0), avg: rated?.avg == null ? null : Number(rated.avg) }, now, site }) };
+             body: supportQueuePage({ rows, counts, closed, rated: { n: Number(rated?.n ?? 0), avg: rated?.avg == null ? null : Number(rated.avg) }, now, site,
+                                      profile: { me } }) };
   }
   await expireAnswered(env.DB, now);
   const act = (["reply", "coach", "close"] as const).find((k) => k === url.searchParams.get("act")) ?? "reply";

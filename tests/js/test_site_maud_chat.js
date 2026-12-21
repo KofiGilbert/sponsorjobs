@@ -6,7 +6,13 @@
 const path = require("path"), fs = require("fs");
 const ROOT = path.join(__dirname, "..", "..");
 const SITE = path.join(ROOT, "site");
-const { createFake, serveSite } = require("./site_maud_fake.js");
+const { createFake, serveSite, TEAM_PHOTO, PHOTO_PATH, teammate } = require("./site_maud_fake.js");
+const API = "https://api.sponsorjobs.ai";
+const GREET_SITE = "Hi there! Want help finding US jobs that sponsor visas? Ask me or pick an option below.";
+const GREET_PRICING = "Hi there! Questions about plans or the free trial? Ask me or pick an option below.";
+const CHIPS = ["Start my free trial", "Find sponsor jobs", "Tailor my resume", "STEM OPT help"];
+const AMA = teammate(API, "a1b2c3d4e5f6a7b8c9d0e1f2", "Ama");
+const SAM = teammate(API, "f0e1d2c3b4a5968778695a4b", "Sam", false);
 const assert = (c, m) => { if (!c) throw new Error(m); };
 function findPlaywright() {
   for (const c of [process.env.SJ_PLAYWRIGHT_DIR, path.join(ROOT, "shell-electron", "node_modules", "playwright"),
@@ -40,6 +46,10 @@ async function wire(ctx, fake, seen) {
   await ctx.route("https://api.sponsorjobs.ai/**", async (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    if (PHOTO_PATH.test(new URL(req.url()).pathname)) {
+      seen.photos = (seen.photos || 0) + 1;
+      return route.fulfill({ status: 200, headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable" }, body: TEAM_PHOTO });
+    }
     let body = {};
     try { body = req.postData() ? JSON.parse(req.postData()) : {}; } catch (e) { body = {}; }
     const [status, json] = fake.handle(req.method(), req.url(), body);
@@ -87,9 +97,12 @@ async function sendText(page, text) {
     await page.waitForSelector("#maud-chat:not([hidden])");
     assert(await page.evaluate(() => document.activeElement.id) === "mc-in", "focus goes to the input");
     const greet = await page.textContent(".mc-list .mc-msg.is-maud");
-    assert(greet.includes("Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"), "greeting: " + greet);
-    assert(await page.locator(".mc-chip").count() === 4, "four suggestion chips");
-    assert((await page.textContent(".mc-sub")) === "Answers about SponsorJobs", "header line");
+    assert(greet.trim() === GREET_SITE, "greeting: " + greet);
+    assert(JSON.stringify(await page.locator(".mc-chip").allTextContents()) === JSON.stringify(CHIPS), "the four chips");
+    assert((await page.textContent(".mc-name")) === "Maud", "header name");
+    assert((await page.textContent(".mc-sub")) === "AI assistant", "header line");
+    assert(await page.locator(".mc-head .mc-av img[src='/img/maud-look-c.webp']").count() === 1, "Maud's face in the header");
+    assert(await page.locator(".mc-list .mc-by").count() === 0, "no by-lines while only Maud is here");
     // AI first: nothing in the panel offers a person before Maud has answered
     assert(!(await page.textContent("#maud-chat")).includes("Talk to a person"), "no person offered up front");
     assert(await page.locator(".mc-foot").count() === 0, "no footer link");
@@ -100,10 +113,10 @@ async function sendText(page, text) {
     await shot(page, "02-panel-greeting-chips");
 
     // a chip: the first message carries the bot check token, the language and the page
-    await page.click(".mc-chip >> text=How much does it cost?");
+    await page.click(".mc-chip >> text=Start my free trial");
     await page.waitForSelector(".mc-cta");
     const c1 = chats(fake)[0].body;
-    assert(c1.message === "How much does it cost?" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
+    assert(c1.message === "Start my free trial" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
     assert(/^[A-Za-z0-9_-]{22,}$/.test(c1.session), "session id shape");
     assert(await page.isHidden(".mc-chips"), "chips go after the first question");
     const ans = lastMsg(page);
@@ -227,8 +240,12 @@ async function sendText(page, text) {
     p2.on("pageerror", (e) => errors.push(String(e)));
     await p2.goto(BASE + "/pricing.html");
     await p2.click(".mc-bubble");
+    assert((await p2.textContent(".mc-list .mc-msg.is-maud")).trim() === GREET_PRICING, "the pricing page's greeting");
+    assert(JSON.stringify(await p2.locator(".mc-chip").allTextContents()) === JSON.stringify(CHIPS), "the same chips on pricing");
+    await shot(p2, "09-pricing-greeting");
     await sendText(p2, "I need the team for this");
-    assert((await p2.textContent(".mc-sub")) === "You're talking to our team", "header line in team mode");
+    assert((await p2.textContent(".mc-sub")) === "Waiting for a teammate", "header line while no teammate has replied");
+    assert((await p2.textContent(".mc-name")) === "Maud", "still Maud's name while waiting");
     assert((await p2.getAttribute("#mc-in", "placeholder")) === "Write to our team", "placeholder in team mode");
     await p2.waitForSelector(".mc-card");
     assert((await p2.textContent(".mc-card-t")) === "What's the best email to reach you?", "email prompt");
@@ -242,12 +259,26 @@ async function sendText(page, text) {
     assert(note.trim() === "Got it. Our team will reply here and by email.", "a later message gets the short receipt: " + note);
     assert(await p2.locator(".mc-card").count() === 0, "no second email form");
     const sess = await p2.evaluate(() => sessionStorage.getItem("sj_maud_session"));
-    fake2.teamSays(sess, "Hi, this is Ama from SponsorJobs. We cover US jobs only for now, but the trial is a good way to see the roles.");
+    await shot(p2, "10-waiting-for-teammate");
+    fake2.teamSays(sess, "Hi, this is Ama from SponsorJobs. We cover US jobs only for now, but the trial is a good way to see the roles.", AMA);
     await p2.keyboard.press("Escape");
     await p2.click(".mc-bubble");                                  // opening polls straight away
     await p2.waitForSelector(".mc-msg.is-team");
-    assert((await p2.textContent(".mc-msg.is-team .mc-by")) === "SponsorJobs team", "team label");
     assert(fake2.log.some((l) => l.path === "/site/case"), "polled /site/case");
+    // "Ama joined the chat" just before her first reply; her name and photo on the reply and in the header
+    const joinedLines = () => p2.locator(".mc-msg.is-joined").allTextContents();
+    assert(JSON.stringify(await joinedLines()) === JSON.stringify(["Ama joined the chat"]), "joined line: " + (await joinedLines()));
+    assert(await p2.evaluate(() => document.querySelector(".mc-msg.is-team").previousElementSibling.classList.contains("is-joined")), "joined line right before the reply");
+    assert((await p2.textContent(".mc-msg.is-team .mc-by-name")) === "Ama", "team reply by-line names the teammate");
+    assert((await p2.getAttribute(".mc-msg.is-team .mc-by-av img", "src")) === AMA.photo, "photo on the reply");
+    assert((await p2.textContent(".mc-name")) === "Ama" && (await p2.textContent(".mc-sub")) === "SponsorJobs team", "header switches to the teammate");
+    assert((await p2.getAttribute(".mc-head .mc-av img", "src")) === AMA.photo, "teammate's photo in the header");
+    await p2.waitForFunction(() => { const i = document.querySelector(".mc-head .mc-av img"); return i && i.complete && i.naturalWidth > 0; });
+    // Maud's messages now carry a by-line, the greeting included; the visitor's never do
+    const maudMsgs = await p2.locator(".mc-msg.is-maud").count();
+    assert(maudMsgs >= 2 && (await p2.locator(".mc-msg.is-maud > .mc-by").count()) === maudMsgs, "every Maud message labelled");
+    assert((await p2.locator(".mc-msg.is-maud > .mc-by").first().textContent()) === "Maud, AI assistant", "Maud by-line words");
+    assert(await p2.locator(".mc-msg.is-user .mc-by").count() === 0, "no by-line on the visitor's messages");
     await p2.waitForTimeout(250);
     await shot(p2, "07-team-mode");
     // the poll does not draw the same team message twice
@@ -262,14 +293,14 @@ async function sendText(page, text) {
     await p2.goto(BASE + "/index.html");                           // another page of the site: the case carries on
     const title0 = await p2.title();
     assert(await p2.isHidden(".mc-badge") && await p2.isHidden(".mc-toast"), "nothing new: no count, no card");
-    fake2.teamSays(sess, "Good news: we added Canada last week.\nMore details in the app.");
+    fake2.teamSays(sess, "Good news: we added Canada last week.\nMore details in the app.", AMA);
     await p2.waitForSelector(".mc-toast:not([hidden])", { timeout: 8000 });
-    assert((await p2.textContent(".mc-toast-by")) === "SponsorJobs team", "card names the team");
+    assert((await p2.textContent(".mc-toast-by")) === "Ama", "card names the teammate");
     assert((await p2.textContent(".mc-toast-text")) === "Good news: we added Canada last week.", "card shows the first line");
     assert((await p2.textContent(".mc-bubble .mc-badge")) === "1", "count on the button");
     assert((await p2.getAttribute(".mc-bubble", "aria-label")) === "Chat with Maud, 1 new message", "button label says it");
     assert((await p2.title()) === "(1) " + title0, "tab title: " + (await p2.title()));
-    assert((await p2.textContent(".mc-live")).includes("Good news"), "a screen reader hears it");
+    assert((await p2.textContent(".mc-live")) === "Ama: Good news: we added Canada last week.", "a screen reader hears it, with the name");
     await p2.waitForTimeout(200);
     await shot(p2, "08-team-reply-closed");
     // X dismisses the card; the count stays, and the card never comes back for the same reply
@@ -279,13 +310,36 @@ async function sendText(page, text) {
     await p2.waitForTimeout(1600);
     assert(await p2.isHidden(".mc-toast"), "the same reply never pops up twice");
     assert((await p2.textContent(".mc-bubble .mc-badge")) === "1" && (await p2.title()).startsWith("(1) "), "count survives a page change");
-    // a second reply: card again, count 2; a click on the card opens the chat at it and clears everything
-    fake2.teamSays(sess, "Also, Ama here again.");
+    // a second teammate with no photo: card again (with their name), count 2; a click on the card
+    // opens the chat at it and clears everything
+    fake2.teamSays(sess, "Sam here, I can help with the Canada question too.", SAM);
     await p2.waitForFunction(() => document.querySelector(".mc-bubble .mc-badge").textContent === "2", null, { timeout: 8000 });
+    assert((await p2.textContent(".mc-toast-by")) === "Sam", "card names the second teammate");
     await p2.click(".mc-toast-open");
     await p2.waitForSelector("#maud-chat:not([hidden])");
     assert(await p2.locator(".mc-msg.is-team").count() === 3, "all three team replies in the chat");
     assert(await p2.isHidden(".mc-bubble .mc-badge") && !(await p2.title()).startsWith("("), "opening clears the count and the title");
+    assert(JSON.stringify(await joinedLines()) === JSON.stringify(["Ama joined the chat", "Sam joined the chat"]), "one joined line per teammate, drawn again after a page change");
+    assert((await p2.textContent(".mc-name")) === "Sam" && (await p2.textContent(".mc-sub")) === "SponsorJobs team", "header shows the latest teammate");
+    assert(await p2.locator(".mc-head .mc-av img").count() === 0 && await p2.locator(".mc-head .mc-av.is-person svg").count() === 1, "no photo: the person placeholder, never initials");
+    assert((await p2.textContent(".mc-head .mc-av")).trim() === "", "no letters in the avatar");
+    assert(await p2.locator(".mc-msg.is-team").last().locator(".mc-by-av svg").count() === 1, "placeholder on Sam's reply");
+    await p2.waitForTimeout(250);
+    await shot(p2, "11-teammate-no-photo");
+    await p2.keyboard.press("Escape");
+    // Ama writes again: no second joined line, and the header is Ama's again
+    fake2.teamSays(sess, "Also, Ama here again.", AMA);
+    await p2.waitForFunction(() => document.querySelector(".mc-bubble .mc-badge").textContent === "1", null, { timeout: 8000 });
+    await p2.click(".mc-bubble");
+    assert(JSON.stringify(await joinedLines()) === JSON.stringify(["Ama joined the chat", "Sam joined the chat"]), "no second joined line for Ama");
+    assert((await p2.textContent(".mc-name")) === "Ama", "header back to Ama");
+    // a reload draws the same chat and header
+    await p2.reload();
+    await p2.click(".mc-bubble");
+    assert(JSON.stringify(await joinedLines()) === JSON.stringify(["Ama joined the chat", "Sam joined the chat"]), "joined lines after a reload");
+    assert((await p2.textContent(".mc-name")) === "Ama" && (await p2.getAttribute(".mc-head .mc-av img", "src")) === AMA.photo, "header after a reload");
+    assert(await p2.locator(".mc-msg.is-team").count() === 4, "four team replies, each once");
+    assert((await p2.locator(".mc-msg.is-maud > .mc-by").count()) === (await p2.locator(".mc-msg.is-maud").count()), "Maud by-lines after a reload");
     await p2.keyboard.press("Escape");
     // our team closes the case: the closed chat stops asking
     fake2.teamCloses(sess);
@@ -294,6 +348,32 @@ async function sendText(page, text) {
     await p2.waitForTimeout(2200);
     assert(fake2.log.filter((l) => l.path === "/site/case").length === n0, "a closed case is not polled while the chat is closed");
     await ctx2.close();
+
+    // ---- an older team reply with no author: "SponsorJobs team", no joined line, no Maud by-line
+    const fakeF = createFake();
+    const ctxF = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await wire(ctxF, fakeF, {});
+    const pF = await ctxF.newPage();
+    pF.on("pageerror", (e) => errors.push(String(e)));
+    await pF.goto(BASE + "/index.html");
+    await pF.click(".mc-bubble");
+    await sendText(pF, "I need the team for this");
+    await pF.fill(".mc-card input[type=email]", "lee@example.com");
+    await pF.click(".mc-card .mc-go");
+    await pF.waitForSelector(".mc-ref");
+    fakeF.teamSays(await pF.evaluate(() => sessionStorage.getItem("sj_maud_session")), "Thanks, we will look into it.");
+    await pF.keyboard.press("Escape");
+    await pF.click(".mc-bubble");
+    await pF.waitForSelector(".mc-msg.is-team");
+    assert((await pF.textContent(".mc-msg.is-team .mc-by")) === "SponsorJobs team", "no author: the team label");
+    assert(await pF.locator(".mc-msg.is-team .mc-by-av").count() === 0, "no author: no face on the reply");
+    assert(await pF.locator(".mc-msg.is-joined").count() === 0, "no author: no joined line");
+    assert(await pF.locator(".mc-msg.is-maud > .mc-by").count() === 0, "no author: no Maud by-line");
+    assert((await pF.textContent(".mc-name")) === "SponsorJobs team" && await pF.isHidden(".mc-sub"), "no author: the header says the team");
+    assert(await pF.locator(".mc-head .mc-av.is-person svg").count() === 1, "no author: the person placeholder");
+    await pF.waitForTimeout(200);
+    await shot(pF, "12-team-no-author");
+    await ctxF.close();
 
     // ---- a visitor who never reached our team never polls
     const fakeN = createFake();
@@ -330,7 +410,7 @@ async function sendText(page, text) {
     assert(w2[0] <= w2[1], "no horizontal scroll with the panel open");
     await p3.waitForTimeout(300);
     await shot(p3, "06-mobile-panel");
-    await p3.click(".mc-chip >> text=How much does it cost?");
+    await p3.click(".mc-chip >> text=Start my free trial");
     await p3.waitForSelector(".mc-cta");
     await p3.waitForTimeout(250);
     await shot(p3, "06b-mobile-answer");

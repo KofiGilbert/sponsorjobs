@@ -7,6 +7,7 @@
 //
 // Canned replies by the words of the message:
 //   "cost" or "price"   an answer with bullets and a Start free trial button
+//   "free trial"        the same (the "Start my free trial" chip)
 //   "person" or "human" first time: Maud asks what they need; again: a Talk to a person button
 //   "team"              the chat moves to our team (mode "human"); later messages: a short receipt
 //   "spam"              429, too many messages at once
@@ -14,9 +15,42 @@
 //   "down"              503
 //   "markup"            HTML and unsafe links in the reply (they must show as plain words)
 //   anything else       a short answer with a link to the pricing page
+// Team replies carry `by` {id, name, photo} like the worker's (src/team_profiles.ts); the photo is
+// served at /site/team-photo/<id> (a drawn PNG, not a real person).
 // The test (tests/js/test_site_maud_chat.js) uses `createFake().handle` directly.
 "use strict";
-const http = require("http"), fs = require("fs"), path = require("path");
+const http = require("http"), fs = require("fs"), path = require("path"), zlib = require("zlib");
+
+// ---- a small drawn PNG for the team photo (a coloured disc on a soft background) ----------------------
+const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(buf) { let c = 0xffffffff; for (const b of buf) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+function drawPng(size = 96) {
+  const raw = Buffer.alloc((size * 3 + 1) * size);
+  for (let y = 0; y < size; y++) {
+    raw[y * (size * 3 + 1)] = 0;
+    for (let x = 0; x < size; x++) {
+      const dx = x - size / 2, dy = y - size * 0.42, head = dx * dx + dy * dy < (size * 0.2) ** 2;
+      const hair = dx * dx + (y - size * 0.36) ** 2 < (size * 0.22) ** 2 && y < size * 0.36;
+      const body = y > size * 0.68 && Math.abs(dx) < size * 0.42 - (size - y) * 0.25;
+      const o = y * (size * 3 + 1) + 1 + x * 3;
+      const [r, g, b] = hair ? [43, 30, 24] : head ? [205, 150, 112] : body ? [46, 125, 120] : [250 - y / 2, 226 - y / 3, 160 - y / 4];
+      raw[o] = r; raw[o + 1] = g; raw[o + 2] = b;
+    }
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr),
+    chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+const TEAM_PHOTO = drawPng();
+const PHOTO_PATH = /^\/site\/team-photo\/([a-f0-9]{24})$/;
+/** A teammate as the worker describes one: `photo` is null or a URL on the API host. */
+const teammate = (api, id, name, photo = true) => ({ id, name, photo: photo ? `${api}/site/team-photo/${id}?v=1766300000` : null });
 
 function createFake() {
   const sessions = new Map();
@@ -47,7 +81,7 @@ function createFake() {
       return [200, { reply: "Let me bring in someone from our team so you get the right answer. What's the best email to reach you?",
         actions: [{ type: "handoff" }], mode: "human" }];
     }
-    if (m.includes("cost") || m.includes("price")) {
+    if (m.includes("cost") || m.includes("price") || m.includes("free trial")) {
       return [200, { reply: "There are three ways to pay:\n- Standard, $49 a month\n- Pro, $119 a month\n- Pay as you go, 150 credits for $15\n\nStudents get Standard for $29 a month. See [Pricing](https://sponsorjobs.ai/pricing.html).",
         actions: [{ type: "trial" }] }];
     }
@@ -83,8 +117,9 @@ function createFake() {
     return [404, { reason: "not_found" }];
   }
 
-  // the team writes back (the test calls this; the standalone server does it 20 s after the email)
-  function teamSays(session, text) { S(session).msgs.push({ sender: "team", text, at: at() }); }
+  // the team writes back (the test calls this; the standalone server does it 20 s after the email).
+  // `by`: the teammate (teammate() above), or leave it out for a reply with no author (shown as the team)
+  function teamSays(session, text, by) { S(session).msgs.push({ sender: "team", text, at: at(), ...(by === undefined ? {} : { by }) }); }
   // the team closes the case: the closed chat stops asking
   function teamCloses(session) { S(session).status = "closed"; }
 
@@ -138,6 +173,10 @@ function serveApi(fake, port, { teamDelayMs = 20000 } = {}) {
     "Access-Control-Allow-Headers": "Content-Type", "Content-Type": "application/json" };
   const srv = http.createServer((req, res) => {
     if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
+    if (PHOTO_PATH.test(new URL(req.url, "http://x").pathname)) {
+      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" });
+      return res.end(TEAM_PHOTO);
+    }
     let raw = "";
     req.on("data", (c) => { raw += c; });
     req.on("end", () => {
@@ -145,7 +184,9 @@ function serveApi(fake, port, { teamDelayMs = 20000 } = {}) {
       try { body = raw ? JSON.parse(raw) : {}; } catch (e) { body = {}; }
       const [status, json] = fake.handle(req.method, req.url, body);
       if (req.url.startsWith("/site/handoff") && status === 200) {
-        setTimeout(() => fake.teamSays(body.session, "Hi, this is Ama from SponsorJobs. Happy to help with that."), teamDelayMs);
+        const api = `http://localhost:${srv.address().port}`;
+        setTimeout(() => fake.teamSays(body.session, "Hi, this is Ama from SponsorJobs. Happy to help with that.",
+          teammate(api, "a1b2c3d4e5f6a7b8c9d0e1f2", "Ama")), teamDelayMs);
       }
       setTimeout(() => { res.writeHead(status, cors); res.end(JSON.stringify(json)); }, req.url.startsWith("/site/chat") ? 700 : 150);
     });
@@ -153,7 +194,7 @@ function serveApi(fake, port, { teamDelayMs = 20000 } = {}) {
   return new Promise((ok) => srv.listen(port, "127.0.0.1", () => ok(srv)));
 }
 
-module.exports = { createFake, serveSite, serveApi, siteHeaders };
+module.exports = { createFake, serveSite, serveApi, siteHeaders, TEAM_PHOTO, PHOTO_PATH, teammate };
 
 if (require.main === module) {
   const SITE = path.join(__dirname, "..", "..", "site");
