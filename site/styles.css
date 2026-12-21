@@ -3,12 +3,13 @@
  * built: the project · redesign: polish · v2.0.0 */
 /* Hallmark · waive 38iii · .vals-big is the live count of roles, a number fed by script.js, not a word · the features heading leads with that figure set big in the one blue, the way the app's own Jobs count reads */
 /* Hallmark · waive 39b · the Try buttons in the employer lookup are 32px suggestion chips with a 44px hit area · they sit inside the lookup panel as app UI under its own Check button */
-/* Hallmark · dropped 9:41, 8:59pm, 000)000-0000, 30hours, 95% · the figures of the Telegram phone mockup (its clock, message times, the sample resume and match score); it showed approvals the launch app does not have, and the Autofill demo replaces it */
+/* Hallmark · dropped 9:41, 8:59pm, 000)000-0000, 30hours, 95% · the figures of the Telegram phone mockup (its clock, message times, the sample resume and match score); it showed approvals the launch app does not have, and Maud's tour video replaces it */
 /* Hallmark · dismissed F4 · the two hero items are the Windows and macOS OS tabs, text tabs with an underline, not filled buttons */
 /* Hallmark · answered F15 · three gaps belong to three different objects: the download pill row, the lookup card and the footer grid; the polish keeps the layout */
 /* Hallmark · answered F24 · the download menu floats over the page, so it keeps both its hairline and its shadow, as the app's menus do */
 /* Hallmark · dismissed 25 · both long measures are single lines, the pricing lede and the footer copyright line, so no line ever runs 80 characters of prose */
-/* Hallmark · dropped img/apply video from the Apply step · it shows the old Applications review queue; the Autofill demo replaces it */
+/* Hallmark · dropped img/apply video from the Apply step · it shows the old Applications review queue; Maud's tour video replaces it */
+/* Hallmark · dropped the made-up Autofill form demo and the four short clips · one video, Maud's whole tour with her voice and captions, now fills the pinned window and follows the steps */
 /* Hallmark · reworded "Press Fill and the form fills in. You check it and click Submit. Approve packages from Telegram." to "Press Autofill. A blue pointer fills each field, then you press Submit and the Tracker marks it Applied." · the launch app has no Telegram approvals */
 
 /* SponsorJobs website.
@@ -58,22 +59,11 @@
   --shadow-head: 0 10px 30px -18px rgba(17, 18, 22, .28);
   --field-line: #8A8E97;   /* a field's edge, 3:1 or better on the page */
   /* One anchor hue: the app's pointer blue. Surfaces stay neutral; the blue marks the figure,
-     the rail, the chosen plan and the Autofill demo, nothing else. */
+     the rail, the chosen plan and the tour's Sound on button, nothing else. */
   --accent: #1E5BFF;
   --band: #F5F6F8;          /* the calm surface under a product picture (was a pastel gradient) */
   --band-line: #E7E8EC;
   --shot-bg: #1B1B1F;       /* behind a screenshot or clip while it loads */
-  /* The Autofill demo: the pointer, the glow ring and the Orb share the app's --sj-pointer. */
-  --pointer: #1E5BFF;
-  --on-pointer: #FFFFFF;
-  --demo-ground: #ECEDF1;
-  --demo-card: #FFFFFF;
-  --demo-box: #FFFFFF;
-  --demo-box-line: #C9CBD1;
-  --demo-btn: #19191C;
-  --demo-btn-ink: #FFFFFF;
-  --demo-shadow: 0 1px 2px rgba(17, 18, 22, .06), 0 10px 28px -14px rgba(17, 18, 22, .3);
-  --orb-shadow: rgba(18, 43, 110, .32);
   /* The footer is white, like the rest of the page; links turn the logo blue on hover. */
   --foot-bg: #FFFFFF;
   --foot-text: #5A5E67;
@@ -269,11 +259,9 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .val.is-on { opacity: 1; }
 .val h3 { font-size: 35px; line-height: 42px; font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
 .val p { font-size: 20px; line-height: 28px; margin: 24px 0 0; color: var(--text); }
-.vals-media { position: sticky; top: 170px; width: min(731px, 60.9%); flex: none; aspect-ratio: 750 / 512.5; height: fit-content; }   /* 731px: JetBrains' 750 less our band's own corners; it ends on the column's right edge */
-.vals-frames { position: relative; width: 100%; aspect-ratio: 750 / 512.5; }
-.vals-frame { position: absolute; inset: 0; margin: 0; border-radius: 16px; overflow: hidden; background: var(--shot-bg); box-shadow: var(--shadow); opacity: 0; transition: opacity .35s var(--ease); }
-.vals-frame.is-on { opacity: 1; }
-.vals-frame video, .vals-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.vals-media { position: sticky; top: 170px; width: min(731px, 60.9%); flex: none; height: fit-content; }   /* 731px: JetBrains' 750 less our band's own corners; it ends on the column's right edge */
+.vals-frames { position: relative; width: 100%; aspect-ratio: 16 / 10; margin: 0; overflow: hidden; background: var(--shot-bg); box-shadow: var(--shadow); }
+.vals-frames video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .vals-tag {
   position: absolute; left: 24px; bottom: 100%; z-index: 2; display: flex; align-items: center; gap: 12px;
   padding: 5px 11px; border: 1px solid var(--text); border-bottom: 0; border-radius: 6px 6px 0 0;
@@ -283,87 +271,39 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .vals-tag svg[hidden] { display: none; }   /* the UA's [hidden] rule covers HTML elements only, not SVG */
 .vals-tag span { display: none; }
 .vals-tag span.is-on { display: inline; }
-/* ---------- the Autofill demo (the Apply step's picture) ----------
-   A made-up job form being filled the way the app does it: the blue pointer moves to each field
-   with its label ("Filling: First name"), one box is left for the person with the glow ring, and the
-   pointer comes to rest on Submit, which the person presses. The Orb, the app's blue helper, says
-   one line. The markup is the finished state, so it reads complete with no script and under reduced
-   motion; script.js plays the steps when the Apply step comes into view. Sizes are in em off one
-   base that follows the window's width, so the form fits the pinned window at any size. */
-.fd-frame { container-type: inline-size; background: var(--demo-ground); }
-.fd { position: absolute; inset: 0; overflow: hidden; padding: 1.7em 2em; background: var(--demo-ground); color: var(--text);
-  font: 400 clamp(9px, 2.15cqw, 15px)/1.4 var(--sans); }
-.fd-form { position: relative; width: 27.5em; max-width: 100%; padding: 1.3em 1.4em 1.4em; border-radius: .9em;
-  background: var(--demo-card); box-shadow: var(--demo-shadow); }
-.fd-head { display: flex; align-items: center; gap: .8em; margin-bottom: 1.1em; }
-.fd-logo { flex: none; display: grid; place-items: center; width: 2.3em; height: 2.3em; border-radius: .6em;
-  background: var(--demo-ground); color: var(--text-2); font-weight: 600; }
-.fd-who { min-width: 0; }
-.fd-role { display: block; font-weight: 600; font-size: 1.08em; line-height: 1.25; }
-.fd-co { display: block; font-size: .88em; color: var(--text-3); }
-.fd-demo { margin-left: auto; align-self: flex-start; padding: .15em .65em; border-radius: 999px; border: 1px solid var(--demo-box-line);
-  font-size: .85em; color: var(--text-2); }
-.fd-field { position: relative; margin-top: .75em; }
-.fd-label { display: block; font-size: .88em; color: var(--text-2); margin-bottom: .3em; }
-.fd-box { position: relative; display: flex; align-items: center; gap: .5em; height: 2.4em; padding: 0 .8em; border-radius: .5em;
-  background: var(--demo-box); border: 1px solid var(--demo-box-line); white-space: nowrap; overflow: hidden; }
-.fd-box svg { width: 1.15em; height: 1.15em; flex: none; color: var(--text-3); }
-.fd-hint { color: var(--text-3); }
-.fd-field:not(.is-empty) .fd-hint { display: none; }
-.fd-field.is-empty .fd-file-ico { display: none; }
-/* the box left for the person: the glow ring and its chip */
-.fd-field.is-need .fd-box { border: 2px solid var(--pointer); padding: 0 calc(.8em - 1px);
-  box-shadow: 0 0 0 .25em color-mix(in srgb, var(--pointer) 22%, transparent), 0 0 1.2em .2em color-mix(in srgb, var(--pointer) 40%, transparent); }
-.fd-chip { position: absolute; right: .6em; top: 0; padding: .1em .75em; border-radius: 999px; background: var(--pointer); color: var(--on-pointer);
-  font-size: .82em; font-weight: 600; white-space: nowrap; display: none; }
-.fd-field.is-need .fd-chip { display: block; animation: fd-in .2s var(--ease) both; }
-@keyframes fd-in { from { opacity: .4; transform: translateY(.2em); } to { opacity: 1; transform: none; } }
-.fd-field.is-typing .fd-val::after { content: ""; display: inline-block; width: 1px; height: 1.1em; margin-left: 1px; vertical-align: -.2em;
-  background: var(--text); animation: caret-blink 1s steps(2, start) infinite; }
-.fd-actions { position: relative; margin-top: 1.1em; }
-.fd-submit { display: inline-grid; place-items: center; width: 6.4em; height: 2.5em; border-radius: .5em; background: var(--demo-btn); color: var(--demo-btn-ink); font-weight: 600; }
-/* the pointer: the app's arrow and its label; at rest on Submit until script.js moves it */
-.fd-pointer { position: absolute; left: .9em; top: calc(50% - .35em); z-index: 3; display: flex; align-items: flex-start; pointer-events: none;
-  transition: transform .45s var(--ease), opacity .2s var(--ease); }
-.fd > .fd-pointer { left: 0; top: 0; }
-.fd-pointer.is-off { opacity: 0; }
-.fd-pointer.is-still { transition: opacity .2s var(--ease); }
-.fd-pointer svg { flex: none; width: 1.55em; height: 1.9em; filter: drop-shadow(0 .1em .15em var(--orb-shadow)); }
-.fd-arrow { fill: var(--pointer); stroke: var(--on-pointer); stroke-width: 1.4; stroke-linejoin: round; }
-.fd-tag { margin: -.5em 0 0 4.4em; padding: .2em .8em; border-radius: 999px; background: var(--pointer); color: var(--on-pointer);
-  font-size: .9em; font-weight: 600; white-space: nowrap; box-shadow: 0 .15em .5em var(--orb-shadow); }
-/* the Orb and its one-line bubble, top right, the bubble opening below the ball as the app's does
-   when the ball sits in the top half (it keeps the bubble clear of the Submit row) */
-.fd-orb { position: absolute; right: 1.6em; top: 1.5em; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: .55em; }
-.fd-bubble { position: relative; display: block; white-space: nowrap; padding: .55em .85em; border-radius: .9em; background: var(--pointer); color: var(--on-pointer);
-  font-size: .92em; font-weight: 600; line-height: 1.35; box-shadow: 0 .4em 1em var(--orb-shadow); transition: opacity .2s var(--ease); }
-.fd-bubble::after { content: ""; position: absolute; right: 1.3em; top: -.3em; width: .75em; height: .75em; border-radius: .12em;
-  background: var(--pointer); transform: rotate(45deg); }
-.fd-bubble:empty { opacity: 0; }
-/* Maud is the app's own character images, never drawn here: she looks at the form while it fills
-   and down at Submit at the end (the same look_* frames the app shows). */
-.fd-maud { position: relative; width: 3.9em; height: 3.7em; }
-.fd-maud img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .2s var(--ease); }
-.fd-maud .m-c { opacity: 1; }
-.fd[data-orb="working"] .fd-maud .m-c, .fd[data-orb="needs"] .fd-maud .m-c, .fd[data-orb="done"] .fd-maud .m-c { opacity: 0; }
-.fd[data-orb="working"] .fd-maud .m-l, .fd[data-orb="needs"] .fd-maud .m-dl, .fd[data-orb="done"] .fd-maud .m-dl { opacity: 1; }
-@media (max-width: 960px) {
-  /* one card per step: the form sits in the flow, the Orb under it */
-  .val .fd-frame { aspect-ratio: auto; border-radius: 10px; }
-  .val .fd { position: relative; inset: auto; border-radius: 10px; padding: 16px; font-size: 13px; }
-  .val .fd-form { width: 100%; }
-  .val .fd-orb { position: static; flex-direction: row; justify-content: flex-end; align-items: center; margin-top: 14px; }
-  .val .fd-bubble::after { right: -.3em; top: calc(50% - .375em); }
-  .val .fd-maud { width: 48px; height: 46px; }
-  /* no room past Submit on a phone: the resting label wraps beside it */
-  .val .fd-tag { white-space: normal; width: max-content; max-width: 11em; border-radius: .8em; line-height: 1.3; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fd-pointer, .fd-bubble { transition: none; }
-  .fd-field.is-need .fd-chip { animation: none; }
-  .fd-maud img { transition: none; }
-  .fd-field.is-typing .fd-val::after { animation: none; }
-}
+/* ---------- the tour video (the pinned window's one picture) ----------
+   Maud's tour of the app, 16:10 like the recording. Its controls sit on the picture in black and
+   white: a pause button (WCAG 2.2.2) and Sound on, the one control in the logo blue while the tour
+   is muted. Maud's words show as captions from the WebVTT track, drawn here so they match the site's
+   type. A centre Play button shows when nothing plays by itself: on a phone, for people who asked
+   for less motion, and after the end. Sizes follow the window's width. */
+.tv { container-type: inline-size; }
+.tv-cap { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
+  margin: 0; padding: .3em .7em; border-radius: 6px; background: rgba(0, 0, 0, .78); color: #FFFFFF; text-align: center;
+  font: 500 clamp(12px, 2.25cqw, 16px)/1.45 var(--sans); white-space: pre-line; pointer-events: none; }
+.tv-cap:empty, .tv[data-mode="idle"] .tv-cap { display: none; }
+/* bottom left, over the app's Account corner, the one spot the tour never points at; the captions sit above it */
+.tv-bar { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 8px; }
+.tv-bar[hidden] { display: none; }
+.tv-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; min-width: 44px; padding: 0 16px 0 13px;
+  border: 0; border-radius: 999px; background: rgba(0, 0, 0, .78); color: #FFFFFF; font: 600 15px/1 var(--sans); cursor: pointer; }
+.tv-btn svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
+.tv-btn svg .s { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+.tv-pause { padding: 0; }
+.tv-pause .i-play, .tv[data-paused] .tv-pause .i-pause { display: none; }
+.tv[data-paused] .tv-pause .i-play { display: block; }
+.tv-sound .i-off, .tv[data-mode="listen"] .tv-sound .i-on { display: none; }
+.tv[data-mode="listen"] .tv-sound .i-off { display: block; }
+.tv[data-mode="scroll"] .tv-sound { background: var(--accent); }
+.tv-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 10px;
+  height: 52px; padding: 0 22px 0 18px; border: 0; border-radius: 999px; background: #FFFFFF; color: #111114;
+  font: 600 16px/1 var(--sans); box-shadow: 0 6px 24px rgba(0, 0, 0, .28); cursor: pointer; }
+.tv-play[hidden] { display: none; }
+.tv-play svg { width: 22px; height: 22px; fill: currentColor; }
+.tv button:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; box-shadow: 0 0 0 4px #111114; }
+.vals-step { all: unset; cursor: pointer; }
+.vals.is-live .val { cursor: pointer; }
+.vals-step:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; border-radius: 4px; }
 
 /* ---------- colour: the calm band under the window, one blue accent ----------
    The app window sits on the same neutral band as the hero's screenshot. One accent, the app's
@@ -372,7 +312,6 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .vals-thumb { background: var(--accent); }
 .vals-media { padding: 28px; border-radius: 24px; background: var(--band); box-shadow: inset 0 0 0 1px var(--band-line); }
 .vals-frames { border-radius: 12px; }
-.vals-frame { border-radius: 12px; }
 .vals-tag { left: 28px; border-color: var(--card-line); background: var(--card); border-radius: 8px 8px 0 0; }
 .vals-tag svg { color: var(--accent); }
 @media (max-width: 960px) {
@@ -382,18 +321,22 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
   #check::before { margin-bottom: 48px; }
   .vals-h { font-size: 32px; line-height: 38px; }
   .vals-big { font-size: 56px; line-height: 52px; vertical-align: -4px; }
-  /* One card per block, each with its own clip (jetbrains.com does the same under 1000px). */
-  .vals { display: block; margin-top: 48px; }
-  .vals-rail, .vals-media { display: none; }
+  /* One plain video above the steps: no pinning, nothing follows the scroll, a Play button starts it. */
+  .vals { display: flex; flex-direction: column; margin-top: 48px; }
+  .vals-rail, .vals-tag { display: none; }
+  .vals-media { order: -1; position: static; width: 100%; padding: 14px; border-radius: 18px; }
+  .vals-frames { border-radius: 10px; }
   .vals-text { width: 100%; padding: 0; }
   .val { padding: 0; margin-top: 48px; opacity: 1; position: relative; }
   .val h3 { font-size: 26px; line-height: 32px; }
   .val p { font-size: 17px; line-height: 25px; margin-top: 14px; }
-  /* The band travels with each card: the frame opens its overflow, the clip keeps its own corners, and
-     a layer behind the frame paints the band 14px around it. */
-  .val .vals-frame { position: relative; inset: auto; margin: 34px 14px 14px; aspect-ratio: 750 / 512.5; opacity: 1; border-radius: 10px; box-shadow: var(--shadow); overflow: visible; isolation: isolate; }
-  .val .vals-frame video, .val .vals-frame img { border-radius: 10px; }
-  .val .vals-frame::after { content: ""; position: absolute; inset: -14px; z-index: -1; border-radius: 18px; background: var(--band); box-shadow: inset 0 0 0 1px var(--band-line); }
+  /* a phone's video is a third as wide: smaller buttons, each still a 44px target */
+  .tv-bar { left: 8px; bottom: 8px; gap: 6px; }
+  .tv-btn { height: 34px; min-width: 34px; padding: 0 12px 0 10px; gap: 6px; font-size: 13px; }
+  .tv-btn::after { content: ""; position: absolute; inset: -5px; }
+  .tv-btn svg { width: 16px; height: 16px; }
+  .tv-cap { bottom: 50px; max-width: calc(100% - 16px); }
+  .tv-play { height: 44px; font-size: 15px; padding: 0 18px 0 14px; }
 }
 
 /* ---------- check an employer ---------- */

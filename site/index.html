@@ -109,25 +109,25 @@
     <div class="vals">
       <div class="vals-rail" aria-hidden="true"><span class="vals-thumb"></span></div>
       <div class="vals-text">
-        <div class="val is-on">
+        <div class="val is-on" data-t="26.7" data-end="57.4">
           <h3>Only jobs at employers that sponsor.</h3>
-          <p>Each role shows the employer’s real H-1B and green card record.</p>
+          <p>Pick your visa. Open a job to see its sponsor record from government data, year by year.</p>
         </div>
-        <div class="val">
+        <div class="val" data-t="57.4" data-end="72">
           <h3>A resume rebuilt for each posting.</h3>
-          <p>Paste the job. Your history is rewritten in the posting’s own words and compiled to one clean page.</p>
+          <p>Press Tailor and apply. Your resume is rewritten for that job: one page, ready to send.</p>
         </div>
-        <div class="val">
+        <div class="val" data-t="72" data-end="106.4">
           <h3>It fills the application form.</h3>
           <p>Press Autofill. A blue pointer fills each field, and the Tracker marks it Applied.</p>
         </div>
-        <div class="val">
+        <div class="val" data-t="125.2" data-end="135.15">
           <h3>Projects that prove the skills.</h3>
-          <p>Pick an idea for the role. The agent builds it on your GitHub. You learn it, then pass a quiz.</p>
+          <p>Missing a skill? Get project ideas for your target role, build one on GitHub, and show it on your resume.</p>
         </div>
-        <div class="val">
+        <div class="val" data-t="135.15" data-end="152.9">
           <h3>Practise the interview you will get.</h3>
-          <p>A recorded round in the HireVue format, timed and on camera, then a live interviewer who talks back.</p>
+          <p>Recorded, then live. Give the role, the job description and your resume, and every question fits that job.</p>
         </div>
       </div>
       <div class="vals-media">
@@ -139,38 +139,18 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/><path d="M8 11h8M8 14h5"/></svg>
           <span class="is-on">Find</span><span>Tailor</span><span>Apply</span><span>Projects</span><span>Interview</span>
         </div>
-        <div class="vals-frames">
-          <figure class="vals-frame is-on"><video muted loop playsinline preload="metadata" poster="img/find-poster.webp" width="3000" height="2050" aria-label="The Jobs screen: a search for Data Scientist with sponsors only, every role with its company logo, then a Google role opened with its visa record, skills and past pay."><source src="img/find.webm" type="video/webm"><source src="img/find.mp4" type="video/mp4"></video></figure>
-          <figure class="vals-frame"><video muted loop playsinline preload="none" poster="img/tailor-poster.webp" width="3000" height="2050" aria-label="The Home screen with a Google job description pasted in, then the resume templates."><source src="img/tailor.webm" type="video/webm"><source src="img/tailor.mp4" type="video/mp4"></video></figure>
-          <!-- The Autofill demo: a made-up form filled the way the app does it. The markup is the finished
-               state (readable with no script, and the still frame under reduced motion); script.js plays
-               the steps. The person presses Submit: the demo never shows the app submitting. -->
-          <figure class="vals-frame fd-frame" role="img" aria-label="Autofill on a made-up job form: a blue pointer fills First name, Email and the resume, rings the one box left for you, then rests on Submit for you to press.">
-            <div class="fd" aria-hidden="true">
-              <div class="fd-form">
-                <div class="fd-head">
-                  <span class="fd-logo">F</span>
-                  <span class="fd-who"><span class="fd-role">Data Analyst</span><span class="fd-co">Fernhill Labs, Austin, TX</span></span>
-                  <span class="fd-demo">Demo</span>
-                </div>
-                <div class="fd-field" data-k="first"><span class="fd-label">First name</span><span class="fd-box"><span class="fd-val" data-v="Priya">Priya</span></span></div>
-                <div class="fd-field" data-k="email"><span class="fd-label">Email</span><span class="fd-box"><span class="fd-val" data-v="priya.n@example.com">priya.n@example.com</span></span></div>
-                <div class="fd-field" data-k="resume"><span class="fd-label">Resume</span><span class="fd-box"><svg class="fd-file-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg><span class="fd-hint">Attach a file</span><span class="fd-val" data-v="priya-resume.pdf">priya-resume.pdf</span></span></div>
-                <div class="fd-field" data-k="start"><span class="fd-label">Earliest start date</span><span class="fd-box"><span class="fd-val" data-v="June 2027">June 2027</span></span><span class="fd-chip">Fill this, then press Enter</span></div>
-                <div class="fd-actions">
-                  <span class="fd-submit">Submit</span>
-                  <span class="fd-pointer"><svg viewBox="0 0 18 22"><path class="fd-arrow" d="M1.5 1.5 L1.5 17.5 L5.6 13.6 L8.6 20.2 L11.4 19 L8.5 12.5 L14.2 12.5 Z"/></svg><span class="fd-tag">All done. Press Submit when you&rsquo;re happy</span></span>
-                </div>
-              </div>
-              <div class="fd-orb">
-                <span class="fd-bubble">Your turn: check and submit</span>
-                <span class="fd-maud"><img class="m-c" src="img/maud-look-c.webp" alt=""><img class="m-l" src="img/maud-look-l.webp" alt=""><img class="m-dl" src="img/maud-look-dl.webp" alt=""></span>
-              </div>
-            </div>
-          </figure>
-          <figure class="vals-frame"><video muted loop playsinline preload="none" poster="img/projects-poster.webp" width="3000" height="2050" aria-label="The Projects screen: ideas aimed at the role, then a project in progress with its Learn it and Defend it stages."><source src="img/projects.webm" type="video/webm"><source src="img/projects.mp4" type="video/mp4"></video></figure>
-          <figure class="vals-frame"><video muted loop playsinline preload="none" poster="img/practise-poster.webp" width="3000" height="2050" aria-label="The Interview prep screen, then the recorded interview set up for a real job (30 seconds to think, 2 minutes to answer), then the live interview."><source src="img/practise.webm" type="video/webm"><source src="img/practise.mp4" type="video/mp4"></video></figure>
-        </div>
+        <!-- Maud's whole tour of the app, her voice and captions included. Muted, it plays the part
+             for the step in view; with sound on, it plays straight through and the steps follow it.
+             The controls attribute is for no script; script.js swaps in the buttons below. -->
+        <figure class="vals-frames tv" id="tv">
+          <video id="tvVideo" muted playsinline preload="metadata" controls poster="img/tour-maud-poster.webp" width="1376" height="860" aria-label="Maud's tour of the app, with her voice and captions: sponsor jobs, a tailored resume, Autofill on an application, projects and interview practice."><source src="img/tour-maud.mp4" type="video/mp4"><track kind="captions" src="img/tour-maud-en.vtt" srclang="en" label="English" default></video>
+          <p class="tv-cap" aria-hidden="true"></p>
+          <div class="tv-bar" hidden>
+            <button class="tv-btn tv-pause" type="button" aria-label="Pause the tour"><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
+            <button class="tv-btn tv-sound" type="button"><svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="s" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="s" d="m16 9.5 5 5M21 9.5l-5 5"/></svg><span>Sound on</span></button>
+          </div>
+          <button class="tv-play" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Play the tour</span></button>
+        </figure>
       </div>
     </div>
   </div>

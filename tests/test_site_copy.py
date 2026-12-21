@@ -254,42 +254,70 @@ def test_no_kicker_labels_or_display_italics():
 
 
 def test_home_features_section_is_whole():
-    """Five blocks of text scroll past five pinned pictures: four clips and, for Apply, the Autofill
-    demo. The first of each shows without JS, and every clip ships as webm, mp4 and a poster at
-    double resolution so it stays sharp on retina."""
+    """Five blocks of text scroll past one pinned video: Maud's whole tour of the app with her voice.
+    Each block names its part of the tour in seconds, in step order, inside the video's length."""
     html = (SITE / "index.html").read_text(encoding="utf-8")
-    blocks = re.findall(r'<div class="val( is-on)?">\s*<h3>([^<]+)</h3>\s*<p>([^<]+)</p>', html)
-    assert len(blocks) == 5, "five feature blocks"
-    assert blocks[0][0] == " is-on" and all(on == "" for on, _, _ in blocks[1:]), "only the first block is live without JS"
-    for _, h3, p in blocks:
+    blocks = re.findall(r'<div class="val( is-on)?" data-t="([\d.]+)" data-end="([\d.]+)">\s*<h3>([^<]+)</h3>\s*<p>([^<]+)</p>', html)
+    assert len(blocks) == 5, "five feature blocks, each with its part of the tour"
+    assert blocks[0][0] == " is-on" and all(b[0] == "" for b in blocks[1:]), "only the first block is live without JS"
+    for _, _, _, h3, p in blocks:
         assert len(h3.split()) <= 8, f"heading too long: {h3}"
         assert len(p.split()) <= 20, f"line too long: {p}"
-    frames = re.findall(r'<figure class="vals-frame( is-on)?"><video [^>]*poster="img/([a-z]+)-poster\.webp" width="3000" height="2050"', html)
-    assert [n for _, n in frames] == ["find", "tailor", "projects", "practise"]
-    order = [html.index('poster="img/tailor-poster.webp"'), html.index('class="vals-frame fd-frame"'), html.index('poster="img/projects-poster.webp"')]
-    assert order == sorted(order), "the Autofill demo is the Apply step's picture, between Tailor and Projects"
-    assert frames[0][0] == " is-on" and all(on == "" for on, _ in frames[1:]), "only the first clip shows without JS"
-    for _, name in frames:
-        for ext in ("webm", "mp4", "-poster.webp"):
-            f = SITE / "img" / (name + ("." + ext if not ext.startswith("-") else ext))
-            assert f.is_file(), f"missing {f.name}"
-    assert html.count('class="vals-tag"') == 1 and html.count('class="fd"') == 1 and 'class="phone"' not in html
+    parts = [(float(t), float(e)) for _, t, e, _, _ in blocks]
+    assert all(t < e for t, e in parts) and parts == sorted(parts), parts
+    assert all(e <= 153 for _, e in parts), "every part ends inside the 153 s tour"
+    assert parts[2][0] <= 74.5 and parts[2][1] >= 103, "the Apply step covers Autofill through Submit"
+    assert html.count("<video") == 1 and html.count('class="vals-tag"') == 1 and 'class="fd"' not in html
+    video = re.search(r"<video [^>]*>.*?</video>", html, re.S).group(0)
+    for attr in ('id="tvVideo"', " muted ", " playsinline ", 'preload="metadata"', " controls ",
+                 'poster="img/tour-maud-poster.webp"', 'width="1376" height="860"'):
+        assert attr in video, attr
+    assert " autoplay" not in video, "script.js starts it muted when the section shows, never on load"
+    assert '<source src="img/tour-maud.mp4" type="video/mp4">' in video
+    assert '<track kind="captions" src="img/tour-maud-en.vtt" srclang="en" label="English" default>' in video
+    for f in ("tour-maud.mp4", "tour-maud-poster.webp", "tour-maud-en.vtt"):
+        assert (SITE / "img" / f).is_file(), f
+    assert (SITE / "img" / "tour-maud.mp4").stat().st_size < 8_000_000, "the tour stays under 8 MB"
+    head = (SITE / "img" / "tour-maud.mp4").read_bytes()[:400_000]
+    assert 0 <= head.find(b"moov") < head.find(b"mdat"), "faststart: the index comes before the media"
+    for gone in ("find-tour", "tailor-tour", "projects-tour", "practise-tour"):
+        assert gone not in html and not list((SITE / "img").glob(gone + "*")), gone
+    for words in ('class="tv-btn tv-pause"', 'aria-label="Pause the tour"', "<span>Sound on</span>", "<span>Play the tour</span>"):
+        assert words in html, words
 
 
-def test_autofill_demo_shows_the_real_moment():
-    """The Apply picture is the launch product: assisted Autofill with the violet pointer, the person
-    pressing Submit. Its markup is the finished state, so it reads complete with no script."""
-    html = (SITE / "index.html").read_text(encoding="utf-8")
-    demo = html[html.index('class="vals-frame fd-frame"'):html.index('poster="img/projects-poster.webp"')]
-    for words in ("Fill this, then press Enter", "All done. Press Submit when you&rsquo;re happy", "Submit"):
-        assert words in demo, words
-    for gone in ("Telegram", "Approve", "John Doe", "application(s)"):
-        assert gone not in html, f"index.html still says {gone}"
-    assert "@example.com" in demo, "the demo applicant uses a reserved example address"
+def test_tour_captions_are_maud_s_own_words():
+    """The captions are the app tour's voice lines word for word, timed in order, two short lines at most."""
+    vtt = (SITE / "img" / "tour-maud-en.vtt").read_text(encoding="utf-8")
+    assert vtt.startswith("WEBVTT\n")
+    cues = re.findall(r"(\d\d):(\d\d):(\d\d\.\d{3}) --> (\d\d):(\d\d):(\d\d\.\d{3})\n((?:.+\n?)+)", vtt)
+    assert len(cues) > 30
+    sec = lambda h, m, s: int(h) * 3600 + int(m) * 60 + float(s)
+    last = 0.0
+    for c in cues:
+        a, b, text = sec(*c[0:3]), sec(*c[3:6]), c[6].strip()
+        assert last <= a < b <= 153, (a, b, text)
+        last = b
+        lines = text.split("\n")
+        assert len(lines) <= 2 and all(len(x) <= 42 for x in lines), text
+    words = " ".join(c[6].replace("\n", " ").strip() for c in cues)
+    for line in ("Hi, I'm Maud.", "Pick STEM OPT, for employers that use E-Verify.",
+                 "When one feels right, press Tailor and apply.", "The last click is always yours. You press Submit.",
+                 "You're ready. Let's find your next job."):
+        assert line in words, line
+    assert "\u2014" not in vtt and "\u2013" not in vtt
+
+
+def test_tour_video_script_follows_the_steps():
+    """Muted, the step in view picks the part; with sound on, the video leads and scrolling leaves it alone."""
     js = (SITE / "script.js").read_text(encoding="utf-8")
-    for label in ("Filling: First name", "Filling: Email", "Uploading resume"):
-        assert label in js, label
-    assert "reducedMotion" in js[js.index("function wireFillDemo"):], "reduced motion shows the still frame"
+    body = js[js.index("function wireValues"):js.index("// ---- 7.")]
+    for needle in ('mode === "listen") return', 'setMode("scroll")', "v.muted = false", "reducedMotion",
+                   '"(max-width: 960px)"', "IntersectionObserver", 'tt.mode = "hidden"', "userPaused"):
+        assert needle in body, needle
+    assert "wireFillDemo" not in js and "Filling: First name" not in js
+    for gone in ("Telegram", "Approve", "application(s)"):
+        assert gone not in (SITE / "index.html").read_text(encoding="utf-8"), gone
 
 
 def test_employer_lookup_is_wired():

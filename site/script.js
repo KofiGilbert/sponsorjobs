@@ -438,48 +438,112 @@ async function releaseInfo() {
 }
 
 
-// ---- 5. feature tabs ---------------------------------------------------------------------
-// ---- 5. features: text blocks scroll past a pinned app window --------------------------------
-// The block nearest the middle of the pinned zone is the live one: its text is full strength, the
-// rail's thumb sits on its fifth, its clip shows and plays, the tab names it. People who asked for
-// less motion get the still frame of each clip instead.
+// ---- 5. features: text blocks scroll past Maud's pinned tour video ---------------------------------
+// One video, Maud's whole tour of the app. Each step block names its part of it in seconds (data-t
+// to data-end). Muted, the tour plays the part for the step in view and loops it, so scrolling walks
+// through the steps. Sound on plays it straight through from that step: then the video leads, the
+// steps follow its time, and only a click on a step jumps. Nothing ever starts with sound by itself.
+// Phones get one plain video above the steps with a Play button, and nothing follows the scroll.
+// People who asked for less motion get the poster and a Play button.
 const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 function wireValues() {
   const root = document.querySelector(".vals");
   if (!root) return;
   const blocks = [...root.querySelectorAll(".val")];
-  const frames = [...root.querySelectorAll(".vals-frame")];
   const names = [...root.querySelectorAll(".vals-tag span")];
   const icons = [...root.querySelectorAll(".vals-tag svg")];
   const thumb = root.querySelector(".vals-thumb");
-  const fillDemo = wireFillDemo();
   const media = root.querySelector(".vals-media");
+  const tv = root.querySelector(".tv");
+  const v = tv && tv.querySelector("video");
+  const narrow = window.matchMedia("(max-width: 960px)");
+  const parts = blocks.map((b) => ({ t: parseFloat(b.dataset.t) || 0, end: parseFloat(b.dataset.end) || 0 }));
   let current = -1;
   const show = (i) => {
-    if (i === current) return;
+    if (i === current) return false;
     current = i;
     const section = root.closest("#product");
-    if (section) section.dataset.i = String(i);   // the step's hue (halo, thumb, tab) follows this
+    if (section) section.dataset.i = String(i);
     blocks.forEach((b, k) => b.classList.toggle("is-on", k === i));
     names.forEach((n, k) => n.classList.toggle("is-on", k === i));
     icons.forEach((s, k) => { if (k === i) s.removeAttribute("hidden"); else s.setAttribute("hidden", ""); });   // SVG has no .hidden property
-    frames.forEach((f, k) => {
-      const on = k === i;
-      f.classList.toggle("is-on", on);
-      const v = f.querySelector("video");
-      if (!v) return;
-      if (on) { if (!reducedMotion) { if (v.preload === "none") v.preload = "auto"; v.currentTime = 0; v.play().catch(() => {}); } }
-      else { v.pause(); }
-    });
     if (thumb) { thumb.style.height = (100 / blocks.length) + "%"; thumb.style.setProperty("--i", String(i)); }   // moves by transform
-    if (fillDemo) { if (frames[i] && frames[i].contains(fillDemo.root)) fillDemo.play(); else fillDemo.settle(); }
+    return true;
   };
+  if (!v) return;
+
+  const bar = tv.querySelector(".tv-bar");
+  const pauseBtn = tv.querySelector(".tv-pause");
+  const soundBtn = tv.querySelector(".tv-sound");
+  const soundLabel = soundBtn.querySelector("span");
+  const playBtn = tv.querySelector(".tv-play");
+  const playLabel = playBtn.querySelector("span");
+  const cap = tv.querySelector(".tv-cap");
+  v.controls = false;   // the buttons on the picture take over from the browser's own
+  // "idle": nothing started yet. "scroll": muted, the step in view leads. "listen": sound on, the video leads.
+  let mode = "idle";
+  let userPaused = false;   // the person pressed pause: nothing restarts the tour until they press play
+  let autoPaused = false;   // paused because the tour left the screen: it resumes when it comes back
+  let inView = false;
+  const setMode = (m) => { mode = m; tv.dataset.mode = m; soundLabel.textContent = m === "listen" ? "Sound off" : "Sound on"; };
+  setMode("idle");
+  let pending = null;   // a seek asked for before the video knew its length
+  v.addEventListener("loadedmetadata", () => { if (pending !== null) { v.currentTime = pending; pending = null; } });
+  const seek = (t) => { if (v.readyState >= 1) v.currentTime = t; else pending = t; };
+  const offerPlay = (label) => { playLabel.textContent = label; playBtn.hidden = false; };
+  const play = () => { const p = v.play(); if (p && p.catch) p.catch(() => { if (v.paused && mode !== "listen") offerPlay("Play the tour"); }); };
+  const stepAt = (t) => { let i = 0; parts.forEach((p, k) => { if (t >= p.t) i = k; }); return i; };
+
+  // Maud's words: the WebVTT track drawn on the picture in the site's type.
+  const track = v.querySelector("track");
+  const tt = track && track.track;
+  if (tt) {
+    tt.mode = "hidden";
+    tt.addEventListener("cuechange", () => { const c = tt.activeCues; cap.textContent = c && c.length ? [...c].map((x) => x.text).join("\n") : ""; });
+  }
+
+  const start = () => {   // muted, the part for the step in view
+    if (mode !== "idle" || narrow.matches || reducedMotion || !inView) return;
+    setMode("scroll"); bar.hidden = false; playBtn.hidden = true;
+    v.preload = "auto"; seek(parts[Math.max(current, 0)].t); play();
+  };
+  const listen = (t) => {   // sound on: straight through from t
+    setMode("listen"); bar.hidden = false; playBtn.hidden = true;
+    userPaused = false; autoPaused = false;
+    v.preload = "auto"; v.muted = false; seek(t); play();
+  };
+  const listenFrom = (i) => (i <= 0 ? 0 : parts[i].t);   // the first step starts at Maud's hello
+
+  v.addEventListener("play", () => { delete tv.dataset.paused; pauseBtn.setAttribute("aria-label", "Pause the tour"); playBtn.hidden = true; });
+  v.addEventListener("pause", () => { tv.dataset.paused = ""; pauseBtn.setAttribute("aria-label", "Play the tour"); });
+  v.addEventListener("timeupdate", () => {
+    if (narrow.matches) return;
+    const t = v.currentTime;
+    if (mode === "scroll" && current >= 0) { const p = parts[current]; if (t >= p.end - 0.08 || t < p.t - 0.5) seek(p.t); }
+    else if (mode === "listen") show(stepAt(t));
+  });
+  v.addEventListener("ended", () => {
+    if (mode === "scroll" && !narrow.matches && current >= 0) { seek(parts[current].t); play(); return; }
+    offerPlay("Watch again");
+  });
+  pauseBtn.addEventListener("click", () => {
+    if (v.paused) { userPaused = false; autoPaused = false; if (v.ended) seek(mode === "scroll" ? parts[Math.max(current, 0)].t : 0); play(); }
+    else { userPaused = true; v.pause(); }
+  });
+  soundBtn.addEventListener("click", () => {
+    if (mode !== "listen") { listen(narrow.matches ? v.currentTime : listenFrom(current)); return; }
+    v.muted = true; setMode("scroll");
+    if (!narrow.matches) { const i = current; current = -1; pick(); if (current === i) seek(parts[i].t); }   // back to the step in view
+  });
+  playBtn.addEventListener("click", () => listen(v.ended ? 0 : narrow.matches ? v.currentTime : listenFrom(Math.max(current, 0))));
+
   // The live block, by the same rule jetbrains.com uses (read from its page script): a block is
   // live while its top is above the bottom of the pinned window and its bottom is more than 100px
   // below the window's top; the first block also while its bottom is below the window's top. When
-  // several qualify, the last one wins.
+  // several qualify, the last one wins. While the tour is muted the video goes to that block's part;
+  // with sound on, scrolling leaves Maud alone.
   const pick = () => {
-    if (!media || narrow.matches) return;
+    if (!media || narrow.matches || mode === "listen") return;
     const stickyTop = parseFloat(getComputedStyle(media).top) || 170;
     const winH = media.getBoundingClientRect().height || 500;
     let i = 0;
@@ -488,142 +552,52 @@ function wireValues() {
       const on = k === 0 ? r.bottom >= stickyTop : (r.top < winH && r.bottom > stickyTop + 100);
       if (on) i = k;
     });
-    show(i);
+    if (show(i) && mode === "scroll") { seek(parts[i].t); if (!userPaused && inView) play(); }
   };
+  // A click on a step jumps the tour to its part, with or without sound.
+  const jump = (i) => {
+    show(i);
+    if (mode === "idle") { seek(parts[i].t); return; }
+    seek(parts[i].t); userPaused = false; play();
+  };
+  const steps = blocks.map((b, i) => {
+    const h = b.querySelector("h3");
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "vals-step"; btn.setAttribute("aria-controls", "tvVideo");
+    b.addEventListener("click", () => { if (!narrow.matches) jump(i); });
+    return { h, btn };
+  });
+  const wrapSteps = (on) => steps.forEach(({ h, btn }) => {
+    if (on && btn.parentNode !== h) { btn.append(...h.childNodes); h.append(btn); }
+    if (!on && btn.parentNode === h) { h.append(...btn.childNodes); btn.remove(); }
+  });
+
   let ticking = false;
   const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { pick(); ticking = false; }); } };
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll);
-  if (reducedMotion) frames.forEach((f) => { const v = f.querySelector("video"); if (v) { v.removeAttribute("autoplay"); v.pause(); } });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([e]) => {
+      inView = e.isIntersecting;
+      if (inView) { if (mode === "idle") start(); else if (autoPaused && !userPaused) { autoPaused = false; play(); } }
+      else if (!v.paused) { autoPaused = true; v.pause(); }
+    }, { threshold: 0.35 }).observe(tv);
+  }
 
-  // Narrow screens: jetbrains.com swaps the pinned layout for one card per block, each with its own
-  // picture. Here each block takes its own clip (the Apply block its Autofill demo), and a clip
-  // plays while its card is mostly on screen.
-  const narrow = window.matchMedia("(max-width: 960px)");
-  const framesHome = root.querySelector(".vals-frames");
-  let io = null;
   const layout = () => {
+    root.classList.toggle("is-live", !narrow.matches);
     if (narrow.matches) {
-      frames.forEach((f, k) => { const b = blocks[k]; if (b && f.parentElement !== b) b.append(f); });
-      frames.forEach((f) => f.classList.add("is-on"));
-      if (fillDemo) fillDemo.settle();
-      if (!io && "IntersectionObserver" in window) {
-        io = new IntersectionObserver((entries) => entries.forEach((e) => {
-          if (fillDemo && e.target.contains(fillDemo.root)) { if (e.isIntersecting) fillDemo.play(); else fillDemo.settle(); return; }
-          const v = e.target.querySelector("video"); if (!v) return; if (e.isIntersecting && !reducedMotion) { if (v.preload === "none") v.preload = "auto"; v.play().catch(() => {}); } else v.pause(); }), { threshold: 0.5 });
-        frames.forEach((f) => io.observe(f));
-      }
+      wrapSteps(false);
+      if (mode === "scroll") { v.pause(); setMode("idle"); bar.hidden = true; }   // a phone plays only when asked
+      if (mode === "idle") offerPlay("Play the tour");
     } else {
-      frames.forEach((f) => { if (f.parentElement !== framesHome) framesHome.append(f); });
-      if (fillDemo) fillDemo.settle();
-      if (io) { io.disconnect(); io = null; }
-      current = -1;
-      pick();
+      wrapSteps(true);
+      current = -1; pick();
+      if (mode === "idle") { if (reducedMotion) offerPlay("Play the tour"); else { playBtn.hidden = true; start(); } }
     }
   };
   narrow.addEventListener("change", layout);
   layout();
-  if (!narrow.matches) pick();
-}
-
-// ---- 6. the Autofill demo --------------------------------------------------------------------
-// The Apply step's picture: a made-up form filled the way the app fills one. The blue pointer goes
-// to each field with the app's own label, one box is left for the person (the glow ring and "Fill
-// this, then press Enter"), and the pointer comes to rest on Submit. The person presses Submit; the
-// demo never does. The HTML is the finished state, so with no script, or for people who asked for
-// less motion, the still frame is what shows. play() runs the steps once; settle() stops and shows
-// the finished state.
-function wireFillDemo() {
-  const root = document.querySelector(".fd");
-  if (!root) return null;
-  const pointer = root.querySelector(".fd-pointer");
-  const tag = root.querySelector(".fd-tag");
-  const bubble = root.querySelector(".fd-bubble");
-  const submit = root.querySelector(".fd-submit");
-  const home = pointer && pointer.parentElement;    // at rest the pointer sits on Submit by CSS alone
-  const field = (k) => root.querySelector('.fd-field[data-k="' + k + '"]');
-  const fields = [...root.querySelectorAll(".fd-field")];
-  if (!pointer || !tag || !bubble || !submit || !fields.length) return null;
-  const DONE_TAG = tag.textContent;
-  const DONE_SAY = bubble.textContent;
-  let run = 0;          // bumps on every play or settle, so a stale run stops at its next wait
-  let target = null;    // { el, mode } the pointer is on, re-placed when the window resizes
-
-  const wait = (ms, id) => new Promise((resolve, reject) => setTimeout(() => (id === run ? resolve() : reject(new Error("stale"))), ms));
-  function place(el, mode, still) {
-    target = { el, mode };
-    if (pointer.parentElement !== root) root.append(pointer);    // the script moves it in px from here
-    const base = root.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    const em = parseFloat(getComputedStyle(root).fontSize) || 13;
-    let x, y;
-    if (mode === "on") {          // the tip on the button, the label past its right edge
-      x = r.left - base.left + Math.min(18, r.width / 4);
-      y = r.top - base.top + r.height / 2 - 4;
-      tag.style.marginLeft = Math.max(0, r.right - base.left - x + 8 - 1.55 * em) + "px";
-      tag.style.marginTop = (-0.5 * em) + "px";
-    } else if (base.right - r.right > 12 * em) {   // room on the right: beside the field
-      x = r.right - base.left + 0.5 * em;
-      y = r.top - base.top + r.height / 2 - 6;
-      tag.style.marginLeft = "0px"; tag.style.marginTop = (1.2 * em) + "px";
-    } else {                      // a narrow card: the tip on the field's lower edge, the label under it
-      x = r.left - base.left + 10;
-      y = r.bottom - base.top - 8;
-      tag.style.marginLeft = "0px"; tag.style.marginTop = (1.2 * em) + "px";
-    }
-    pointer.classList.toggle("is-still", !!still);
-    pointer.style.transform = "translate(" + Math.round(x) + "px, " + Math.round(y) + "px)";
-  }
-  const say = (text) => { bubble.textContent = text || ""; };
-  function fill(f, text) { const v = f.querySelector(".fd-val"); if (v) v.textContent = text; f.classList.toggle("is-empty", !text); }
-  async function type(f, text, per, id) { for (let n = 1; n <= text.length; n++) { fill(f, text.slice(0, n)); await wait(per, id); } }
-  const valueOf = (f) => { const v = f.querySelector(".fd-val"); return v ? v.dataset.v || "" : ""; };
-
-  function finished() {
-    fields.forEach((f) => { fill(f, valueOf(f)); f.classList.remove("is-need", "is-typing"); });
-    tag.textContent = DONE_TAG;
-    say(DONE_SAY);
-    root.dataset.orb = "";
-    pointer.classList.remove("is-off", "is-still");
-    target = null;
-    if (home && pointer.parentElement !== home) home.append(pointer);
-    pointer.style.transform = ""; tag.style.marginLeft = ""; tag.style.marginTop = "";
-  }
-  function settle() { run++; finished(); }
-  async function play() {
-    if (reducedMotion) { settle(); return; }
-    const id = ++run;
-    try {
-      fields.forEach((f) => { fill(f, ""); f.classList.remove("is-need", "is-typing"); });
-      say(""); root.dataset.orb = "working";
-      pointer.classList.add("is-off");
-      const first = field("first"), email = field("email"), resume = field("resume"), start = field("start");
-      await wait(450, id);
-      tag.textContent = "Filling: First name"; place(first.querySelector(".fd-box"), "right", true);
-      await wait(60, id); pointer.classList.remove("is-off");
-      await wait(380, id); await type(first, valueOf(first), 70, id);
-      await wait(320, id);
-      tag.textContent = "Filling: Email"; place(email.querySelector(".fd-box"), "right");
-      await wait(480, id); await type(email, valueOf(email), 26, id);
-      await wait(320, id);
-      tag.textContent = "Uploading resume"; place(resume.querySelector(".fd-box"), "right");
-      await wait(900, id); fill(resume, valueOf(resume));
-      await wait(520, id);
-      pointer.classList.add("is-off");
-      start.classList.add("is-need"); root.dataset.orb = "needs";
-      say("Filled 3 of 4. 1 needs you");
-      await wait(1700, id);
-      start.classList.add("is-typing"); await type(start, valueOf(start), 110, id);
-      await wait(450, id);
-      start.classList.remove("is-need", "is-typing");
-      await wait(350, id);
-      tag.textContent = DONE_TAG; place(submit, "on");
-      pointer.classList.remove("is-off");
-      say(DONE_SAY); root.dataset.orb = "done";
-    } catch (_stale) { /* a newer play or settle took over */ }
-  }
-  window.addEventListener("resize", () => { if (target) place(target.el, target.mode, true); });
-  return { root, play, settle };
 }
 
 // ---- 7. the header's scroll edge -------------------------------------------------------------
