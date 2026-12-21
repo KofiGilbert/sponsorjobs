@@ -5250,6 +5250,23 @@ def keyword_add(cv_id):
     return jsonify(s.keyword_add(term))
 
 
+@app.post("/api/cv/<cv_id>/keyword/add_many")
+@_guard
+def keyword_add_many(cv_id):
+    """Body {terms: [...], declined: [...]}. The chat's tick list (2026-12-21): every ticked
+    skill goes on Skills and into the saved profile in ONE rebuild; the unticked ones are not
+    asked again. Returns the session state with ``added`` and ``failed``."""
+    s = _keyword_session(cv_id)
+    if s is None:
+        return jsonify({"error": "Open this resume in the builder first."}), 404
+    body = request.json or {}
+    terms = [str(t) for t in (body.get("terms") or []) if str(t).strip()][:12]
+    declined = [str(t) for t in (body.get("declined") or []) if str(t).strip()][:24]
+    if not terms and not declined:
+        return jsonify({"error": "No skills given."}), 400
+    return jsonify(s.keyword_add_many(terms, declined))
+
+
 @app.post("/api/cv/<cv_id>/keyword/undo")
 @_guard
 def keyword_undo(cv_id):

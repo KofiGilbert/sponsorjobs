@@ -6147,7 +6147,14 @@ class WebIntake:
         bits = []
         if moved("reworded"):
             bits.append(n(cur["reworded"], "bullet reworded", "bullets reworded"))
-        term = " ".join(str(args[0] if args else "").split())[:60]
+        arg = args[0] if args else ""
+        if isinstance(arg, (list, tuple)):      # the tick list's Add
+            got = [t for t in (out.get("added") if isinstance(out, dict) else None) or []]
+            term = ""
+            if kind == "keyword" and got:
+                bits.append(f"{got[0]} added" if len(got) == 1 else f"{len(got)} skills added")
+        else:
+            term = " ".join(str(arg).split())[:60]
         if kind == "keyword" and term:
             bits.append(f"{term} added")
         elif kind == "keyword_undo" and term:
@@ -6226,8 +6233,14 @@ class WebIntake:
                "written": list(ch.get("written") or []), "cuts": list(ch.get("trimmed") or []),
                "fill": pct, "one_page": one_page, "flag": flag, "counts": self._build_counts(ch)}
         if bt["kind"] in self._KEYWORD_KINDS:
-            term = " ".join(str((bt.get("args") or ("",))[0] or "").split())[:60]
-            rec["added"] = [term] if term and bt["kind"] == "keyword" else []
+            arg = (bt.get("args") or ("",))[0]
+            many = [" ".join(str(t).split())[:60] for t in arg] if isinstance(arg, (list, tuple)) else None
+            term = "" if many is not None else " ".join(str(arg or "").split())[:60]
+            if many is not None:      # the tick list's Add: the terms that went on
+                on = {str(a.get("term") or "").lower() for a in self.keyword_actions or []}
+                rec["added"] = [t for t in many if t and t.lower() in on]
+            else:
+                rec["added"] = [term] if term and bt["kind"] == "keyword" else []
             rec["removed"] = [term] if term and bt["kind"] == "keyword_undo" else []
             merged = self._merge_keyword_build(bt, rec, page)
             if merged is not None:
@@ -6422,9 +6435,11 @@ class WebIntake:
             cards = self._project_offer(msgs)
         chips = self._chips_card() if self._agent_on() and not e.get("unattended") else None
         if chips:
-            line = self._fact("keyword_chips", self.CHIPS_LINE, exact=None,
-                              job_terms_to_tap=chips["terms"],
-                              how="each is a chip under the message; one tap adds it to the page")
+            line = self._fact("keyword_chips", self._chips_line(chips), exact=None,
+                              job_terms_to_tick=chips["terms"],
+                              how="a tick box for each under the message; the person ticks the "
+                                  "ones they have used and presses Add, which puts them all on "
+                                  "the page")
             msgs.append(line)
             self._append("agent", line)
             self.history[-1]["card"] = chips
@@ -6870,18 +6885,34 @@ class WebIntake:
         self._persist()
         return [v["card"]] if v.get("card") else []
 
-    CHIPS = 8
-    CHIPS_LINE = ("Optional: the job also asks for the skills below. If you've used any, tap it "
-                  "and I'll add it.")
+    # (2026-12-21, Kofi) The job's skills only the person can claim are a tick list in the chat:
+    # nothing ticked to start, tick the ones you have used, ONE Add puts them all on and the page
+    # rebuilds once; "None of these" answers it. When the Skills lines stop short of the edge the
+    # list says so, so the person knows ticking is how the lines fill (never a typed question).
+    CHIPS = 10
+    CHIPS_LINE = ("Optional: this job also asks for the skills below. Tick any you've used, then "
+                  "press Add.")
+    CHIPS_LINE_SHORT = ("Your Skills lines need a few more skills to fill the page. This job asks "
+                        "for the ones below. Tick any you've used, then press Add.")
+
+    def _skills_short(self) -> bool:
+        """The page's Skills lines lack real material to run full (tailoring/linefit.py line_gaps)."""
+        gaps = getattr(self.assembled, "line_gaps", None) or {}
+        return bool(gaps.get("skills_needed") or gaps.get("short_skills"))
 
     def _chips_card(self) -> dict | None:
-        """The job's terms only the person can claim, as tappable ADD chips (the keyword panel's
-        ADD: a tap is the person saying they have it)."""
+        """The job's terms only the person can claim, as a tick list (a tick is the person saying
+        they have it, the keyword panel's ADD)."""
         try:
             un = self._unsupported_terms()
         except Exception:      # noqa: BLE001
             return None
-        return {"type": "keyword_chips", "terms": un[: self.CHIPS]} if un else None
+        if not un:
+            return None
+        return {"type": "keyword_chips", "terms": un[: self.CHIPS], "short": self._skills_short()}
+
+    def _chips_line(self, chips: dict | None) -> str:
+        return self.CHIPS_LINE_SHORT if (chips or {}).get("short") else self.CHIPS_LINE
 
     @_one_voice
     def _done_reply(self) -> dict:
@@ -6940,7 +6971,7 @@ class WebIntake:
         if missing:
             lines.append("- Still missing: " + "; ".join(missing) + ".")
         if chips:
-            lines.append("- " + self.CHIPS_LINE)
+            lines.append("- " + self._chips_line(chips))
         # One recommended next action.
         action_card = None
         if not one_page:
@@ -7837,6 +7868,10 @@ class WebIntake:
             return ""
         e = self.essentials
         if gaps.get("skills_needed") or gaps.get("short_skills"):
+            if self._agent_on() and self._chips_card():
+                # (2026-12-21, Kofi) the tick list under the build's message asks this, as
+                # options to tick, not a question to answer in words
+                return ""
             terms = self._missing_jd_skills()[:2]
             if terms:
                 e["skills_pending"] = list(terms)
@@ -10210,6 +10245,96 @@ class WebIntake:
                                      "saved": saved})
         self._persist()
         return self._keyword_result(term, True, "")
+
+    # The chat's tick list (2026-12-21, Kofi: "select the ones you have used before ... they
+    # just select and we apply"): every ticked skill in ONE rebuild, the same rules as one ADD.
+    TICK_MAX = 12
+
+    @_locked
+    @_builds("keyword")
+    def keyword_add_many(self, terms: list, declined: list | None = None) -> dict:
+        """Add every term in ``terms`` to Skills and the saved profile, then rebuild the page once.
+        ``declined``: the list's terms left unticked; they are not asked again. When the page
+        cannot take them all at once, each is added on its own (``keyword_add``), so the ones that
+        fit still go on. Returns the session state with ``added`` (the terms now on the page) and
+        ``failed`` [{term, reason}]."""
+        import copy as _copy
+        from tailoring.linefit import place_term
+        from tailoring.keywords import is_requirement
+        seen, picked = set(), []
+        for t in terms or []:
+            t = " ".join(str(t or "").split())[:80]
+            if t and t.lower() not in seen:
+                seen.add(t.lower())
+                picked.append(t)
+        picked = picked[: self.TICK_MAX]
+        e = self.essentials
+        not_picked = [" ".join(str(t or "").split())[:80] for t in declined or []]
+        not_picked = [t for t in not_picked if t and t.lower() not in seen]
+        if not_picked:
+            # unticked = "not this one": not asked again (the line question, the bubble)
+            low = {str(x).lower() for x in e.get("skills_declined") or []}
+            e["skills_declined"] = list(e.get("skills_declined") or []) + [t for t in not_picked
+                                                                           if t.lower() not in low]
+        a = dict(self.asks or {})
+        if a:
+            a["declined"] = list(dict.fromkeys(list(a.get("declined") or []) + not_picked))
+            a["skills_done"] = True       # the list is answered, in every place it shows
+            self.asks = a
+        failed = [{"term": t, "reason": f"{t} is something the job requires, not a skill. If you "
+                                         "hold it, add it to Education or Certifications."}
+                  for t in picked if is_requirement(t)]
+        picked = [t for t in picked if not is_requirement(t)]
+        if self.assembled is None or not self.assembled.tex_source:
+            out = self._keyword_result(", ".join(picked), False,
+                                       "Build the resume first, then add skills to it.")
+            out.update({"added": [], "failed": failed})
+            return out
+        if not picked:
+            self._persist()
+            out = self._keyword_result("", not failed, "")
+            out.update({"added": [], "failed": failed})
+            return out
+        saved = {t: self._save_added_skill(t) for t in picked}
+        before = _copy.deepcopy(self.profile)
+        width_fn, avail = self._skill_widths()
+        skills = self.profile.get("skills") or {}
+        keep = list(self._skill_keep())
+        places = []
+        for t in picked:
+            pl = place_term(skills, t, width_fn=width_fn, avail=avail, jd_text=self.jd, keep=keep)
+            skills = pl.skills
+            keep.append(t)               # a later tick never sheds an earlier one
+            places.append((t, pl))
+        show = [t for t, pl in places if not (pl.already and self._term_on_page(t))]
+        ok_all = (not show) or self._planned_rebuild(
+            lambda: self.profile.__setitem__("skills", skills), show, before)
+        if ok_all:
+            si = e.setdefault("skills_input", [])
+            have = {str(x).lower() for x in si}
+            for t, pl in places:
+                for x in pl.shed:
+                    if x.lower() not in have and x.lower() not in seen:
+                        si.append(x)
+                        have.add(x.lower())
+                if t in show:
+                    self.keyword_actions.append({"term": t, "kind": "skill", "label": pl.label,
+                                                 "before": "", "after": t, "shed": list(pl.shed),
+                                                 "saved": saved[t]})
+        else:
+            # Not all at once: one at a time, so every one that fits still goes on.
+            for t in show:
+                r = self.keyword_add(t)
+                if not r.get("ok"):
+                    failed.append({"term": t, "reason": str(r.get("reason") or "")})
+                elif self.keyword_actions and self.keyword_actions[-1].get("term") == t:
+                    self.keyword_actions[-1]["saved"] = saved[t]    # its undo takes back the save
+        self._persist()
+        on = {str(x.get("term") or "").lower() for x in self.keyword_actions or []}
+        added = [t for t in picked if t.lower() in on or (t not in show)]
+        out = self._keyword_result(", ".join(added), bool(added), "")
+        out.update({"added": added, "failed": failed})
+        return out
 
     # -- the job's terms on the page (2026-11-11) --------------------------------------- #
     # Tailoring means the job's own words go on the page wherever the person's material backs

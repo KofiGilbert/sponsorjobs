@@ -5419,31 +5419,118 @@
 
   // The job's terms only the person can claim, as tappable chips in the chat (WebIntake._chips_card).
   // A tap is the keyword panel's ADD (kwAdd): the person saying they have the skill.
+  /* (2026-12-21, Kofi) The job's skills only the person can claim are a TICK LIST: nothing ticked
+     to start, tick the ones you have used, ONE "Add 3 skills" puts them all on (one rebuild,
+     /keyword/add_many), "None of these" answers it. Maud's small chat shows the same boxes
+     (orb_chat_core.js: a .kw-pick is a tick box). Answered, the list becomes one line saying what
+     went on. A skill added or answered elsewhere (the resume page panel, Maud's bubble) shows here. */
   function renderKeywordChips(card) {
     const terms = (card.terms || []).filter(t => String(t || "").trim());
     if (!terms.length) return;
-    const wrap = el("div", "agent-acts chat-card kw-chips");
-    const onPage = new Set((KW_ACTIONS || []).map(a => String(a.term || "").toLowerCase()));
+    const onPage = new Set((KW_ACTIONS || []).map(a => askLow(a.term)));
+    const stateOf = (t) => (onPage.has(askLow(t)) ? "added" : asksStateOf(t));
+    if (!terms.some(t => !stateOf(t) || stateOf(t) === "open")) {
+      // answered before this chat was drawn: the line, not dead boxes
+      const added = terms.filter(t => stateOf(t) === "added");
+      if (added.length) {
+        const done = el("div", "agent-acts chat-card kw-chips kw-ticks");
+        kwTickNote(done, added, []);
+        chat.appendChild(done);
+      }
+      return;
+    }
+    const wrap = el("div", "agent-acts chat-card kw-chips kw-ticks");
+    const row = el("div", "kw-tick-row");
+    const picks = [];
     terms.forEach(t => {
-      const btn = el("button", "btn btn-sm btn-ghost kw-chip");
-      btn.type = "button";
-      btn.dataset.term = String(t);
-      const done = onPage.has(String(t).toLowerCase());
-      btn.textContent = done ? `${unDash(t)} added` : `+ ${unDash(t)}`;
-      // answered in another place ("None of these" on the resume page): answered here too
-      btn.disabled = done || asksStateOf(t) === "declined";
-      btn.addEventListener("click", () => {
-        if (btn.disabled) return;
-        kwAdd(t, btn);
-        KW_QUEUE.then(() => {
-          const added = (KW_ACTIONS || []).some(a => String(a.term || "").toLowerCase() === String(t).toLowerCase());
-          btn.textContent = added ? `${unDash(t)} added` : `+ ${unDash(t)}`;
-          btn.disabled = added;
-        });
+      const b = el("button", "btn btn-sm btn-ghost kw-chip kw-pick");
+      b.type = "button";
+      b.dataset.term = String(t);
+      b.setAttribute("aria-pressed", "false");
+      b.textContent = unDash(t);
+      const st = stateOf(t);
+      if (st === "added") { b.textContent = `${unDash(t)} added`; b.disabled = true; }
+      else if (st === "declined") b.disabled = true;
+      b.addEventListener("click", () => {
+        if (b.disabled || wrap.classList.contains("is-busy")) return;
+        const on = b.getAttribute("aria-pressed") !== "true";
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        b.classList.toggle("is-on", on);
+        sync();
       });
-      wrap.appendChild(btn);
+      row.appendChild(b);
+      picks.push(b);
     });
+    const foot = el("div", "kw-tick-foot");
+    const add = el("button", "btn btn-sm btn-primary kw-tick-add");
+    add.type = "button";
+    const none = el("button", "btn btn-sm btn-ghost kw-tick-none");
+    none.type = "button";
+    none.textContent = T("kw.none", "None of these");
+    foot.append(add, none);
+    const ticked = () => picks.filter(b => !b.disabled && b.getAttribute("aria-pressed") === "true");
+    function sync() {
+      if (wrap.classList.contains("is-busy")) return;
+      const n = ticked().length;
+      add.hidden = !n;
+      add.textContent = n === 1 ? T("kw.addOne", "Add 1 skill") : T("kw.addMany", "Add {n} skills").replace("{n}", n);
+      none.hidden = !!n || !picks.some(b => !b.disabled);
+      foot.hidden = add.hidden && none.hidden;
+    }
+    wrap._sync = sync;
+    add.addEventListener("click", () => { if (!wrap.classList.contains("is-busy")) kwAddTicked(wrap, picks, false); });
+    none.addEventListener("click", () => { if (!wrap.classList.contains("is-busy")) kwAddTicked(wrap, picks, true); });
+    sync();
+    wrap.append(row, foot);
     chat.appendChild(wrap); chat.scrollTop = chat.scrollHeight;
+  }
+
+  // The list answered: one line in place of the boxes (what went on, what could not and why).
+  function kwTickNote(wrap, added, failed) {
+    wrap.textContent = "";
+    wrap.classList.remove("is-busy");
+    const p = el("p", "kw-tick-note");
+    const bits = [];
+    if (added.length) bits.push(T("kw.addedList", "Added to your Skills: {list}.").replace("{list}", orbAnd(added.map(unDash))));
+    (failed || []).forEach(f => { if (f && f.reason) bits.push(unDash(String(f.reason))); });
+    if (!bits.length) bits.push(T("kw.noneSaid", "Okay, I left those off."));
+    p.textContent = bits.join(" ");
+    wrap.appendChild(p);
+  }
+  function orbAnd(xs) {
+    if (xs.length <= 1) return xs.join("");
+    return xs.slice(0, -1).join(", ") + " " + T("kw.and", "and") + " " + xs[xs.length - 1];
+  }
+
+  function kwAddTicked(wrap, picks, none) {
+    const open = picks.filter(b => !b.disabled);
+    const terms = none ? [] : open.filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.dataset.term);
+    const declined = open.filter(b => none || b.getAttribute("aria-pressed") !== "true").map(b => b.dataset.term);
+    if (!terms.length && !declined.length) return;
+    wrap.classList.add("is-busy");
+    const add = wrap.querySelector(".kw-tick-add");
+    if (add && terms.length) add.textContent = kwT("kw.adding", "Adding");
+    const noneBtn = wrap.querySelector(".kw-tick-none");
+    if (noneBtn) noneBtn.hidden = true;
+    terms.forEach(t => KW_BUSY.add(askLow(t)));
+    KW_QUEUE = KW_QUEUE.then(async () => {
+      const writes = terms.length > 0 && typeof orbWriting === "function";
+      if (writes) orbWriting(+1);
+      let st = null;
+      try { st = await api("/api/cv/live/keyword/add_many", { terms, declined }); }
+      catch (err) { toast(err.message || T("asks.fail", "That did not work just now.")); st = null; }
+      finally { if (writes) orbWriting(-1); }
+      if (!st) {                       // nothing changed: the list as it was, to try again
+        wrap.classList.remove("is-busy");
+        if (wrap._sync) wrap._sync();
+        return;
+      }
+      applyState(st);
+      kwTickNote(wrap, st.added || [], st.failed || []);
+    }).finally(() => {
+      terms.forEach(t => KW_BUSY.delete(askLow(t)));
+      if (KW_LAST_COV) renderCovDetail(KW_LAST_COV);
+    });
   }
 
   // ---- GitHub from the chat (Kofi, test build 13): the chat checks GitHub before it offers a
@@ -22574,9 +22661,10 @@ async function tourPrep(d) {
     if (!a) return;
     chat.querySelectorAll(".kw-chips .kw-chip[data-term]").forEach((b) => {
       const st = asksStateOf(b.dataset.term);
-      if (st === "added") { b.textContent = `${unDash(b.dataset.term)} added`; b.disabled = true; }
+      if (st === "added") { b.textContent = `${unDash(b.dataset.term)} added`; b.disabled = true; b.classList.remove("is-on"); b.setAttribute("aria-pressed", "false"); }
       else if (st === "declined") b.disabled = true;
     });
+    chat.querySelectorAll(".kw-ticks").forEach((w) => { if (w._sync) w._sync(); });
     const p = a.project;
     if (p && p.token && p.state !== "open") {
       chat.querySelectorAll(`.agent-act[data-token="${CSS.escape(p.token)}"]`).forEach((b) => {
@@ -22602,6 +22690,28 @@ async function tourPrep(d) {
       if (asksStateOf(term) === "open") toast(T("asks.addFail", "Couldn't add {term}. Try again.").replace("{term}", unDash(term)));
     });
     return done;
+  }
+  // The panel's ticks: the chat's Add (one rebuild); the chat's own list then says what went on.
+  function asksAddMany(terms, declined) {
+    terms.forEach((t) => KW_BUSY.add(askLow(t)));
+    asksRepaint();
+    KW_QUEUE = KW_QUEUE.then(async () => {
+      if (typeof orbWriting === "function") orbWriting(+1);
+      let st = null;
+      try { st = await api("/api/cv/live/keyword/add_many", { terms, declined }); }
+      catch (err) { toast(err.message || T("asks.fail", "That did not work just now.")); st = null; }
+      finally { if (typeof orbWriting === "function") orbWriting(-1); }
+      terms.forEach((t) => KW_BUSY.delete(askLow(t)));
+      if (!st) { asksRepaint(); return; }
+      applyState(st);
+      chat.querySelectorAll(".kw-ticks").forEach((w) => { if (!w.querySelector(".kw-tick-note")) kwTickNote(w, st.added || [], st.failed || []); });
+      (st.failed || []).forEach((f) => { if (f && f.reason) toast(unDash(String(f.reason))); });
+      asksRepaint();
+    }).finally(() => {
+      terms.forEach((t) => KW_BUSY.delete(askLow(t)));
+      if (KW_LAST_COV) renderCovDetail(KW_LAST_COV);
+    });
+    return KW_QUEUE;
   }
   function asksRepaint() {
     if (window.SJWorkspace && SJWorkspace.asksPaint) SJWorkspace.asksPaint();
@@ -22798,7 +22908,7 @@ async function tourPrep(d) {
     }, true);
   }
   if (window.SJWsBridge) Object.assign(window.SJWsBridge, {
-    asks: () => ASKS, asksAdd, asksOp, asksProject, askCheck,
+    asks: () => ASKS, asksAdd, asksAddMany, asksOp, asksProject, askCheck,
     asksBusy: (t) => KW_BUSY.has(askLow(t)),
   });
 

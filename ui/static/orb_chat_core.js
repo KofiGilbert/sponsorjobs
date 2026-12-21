@@ -173,6 +173,8 @@
           // a chip or a choice that is picked shows as picked
           on: (b.getAttribute && b.getAttribute("aria-pressed") === "true") || / (is-on|is-picked|is-sel|is-active) /.test(bc) };
         if (/ btn-link /.test(bc)) x.link = true;       // a quiet text button (Cancel)
+        // (2026-12-21) the job's skills as a tick list: a box, ticked or not
+        if (/ kw-pick /.test(bc)) x.tick = true;
         // a file review's item: the field it belongs to, so the small chat shows it under its heading
         const grp = b.closest ? b.closest(".upl-group") : null;
         const gh = grp && grp.querySelector ? grp.querySelector(".upl-group-h") : null;
