@@ -1,0 +1,93 @@
+"""Maud on the website (site/maud-chat.js, 2026-12-21): the chat bubble and panel on every page.
+
+The end to end run (tests/js/test_site_maud_chat.js) drives the real pages, served with the site's
+own CSP, against the local fake of the /site/* API (tests/js/site_maud_fake.js). The checks here
+guard the copy and the wiring that the run cannot see.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = ROOT / "site"
+JS = (SITE / "maud-chat.js").read_text(encoding="utf-8")
+try:
+    from tests.test_form_widgets import _playwright_dir
+except ImportError:                                   # run from the tests folder
+    from test_form_widgets import _playwright_dir  # type: ignore
+
+GREETING = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"
+
+
+def _strings() -> list[str]:
+    return re.findall(r'"((?:[^"\\\n]|\\.)*)"', JS)
+
+
+def test_copy_rules():
+    for s in _strings():
+        assert not re.search(r"[–—]", s), f"dash in {s!r}"
+        assert not re.search(r"\bCVs?\b", s), f"say resume: {s!r}"
+        assert "!" not in s or s == GREETING, f"exclamation mark in {s!r}"
+    assert GREETING in JS
+
+
+def test_never_explains_limits_or_escalation():
+    """Kofi, 12-21: no counts, limits, ceilings, busy, or how the hand-off works in the widget."""
+    words = " ".join(s for s in _strings() if " " in s).lower()
+    for banned in ("left", "limit", "ceiling", "busy", "questions today", "quota", "escalat"):
+        assert banned not in words, banned
+    assert "d.left" not in JS and "d.reason" not in JS, "the widget never shows a count or a reason code"
+
+
+def test_server_words_never_become_markup():
+    assert "innerHTML" not in JS and "insertAdjacentHTML" not in JS and "outerHTML" not in JS
+    assert "document.write" not in JS and "eval(" not in JS
+
+
+def test_every_page_has_the_chat_and_none_loads_turnstile_up_front():
+    footer = (ROOT / "scripts" / "site_partials" / "footer.html").read_text(encoding="utf-8")
+    assert '<script src="maud-chat.js" defer></script>' in footer
+    for page in SITE.glob("*.html"):
+        html = page.read_text(encoding="utf-8")
+        if "<!-- partial:footer -->" in html:
+            assert "maud-chat.js" in html, page.name
+        assert "challenges.cloudflare.com" not in html, f"{page.name} loads Turnstile with the page"
+
+
+def test_config_constants():
+    assert 'var API_BASE = "https://api.sponsorjobs.ai";' in JS
+    assert re.search(r'var TURNSTILE_SITE_KEY = "[^"]+";', JS)
+    assert "sessionStorage" in JS and "localStorage" not in JS
+
+
+def test_csp_allows_the_chat():
+    headers = (SITE / "_headers").read_text(encoding="utf-8")
+    csp = next(l for l in headers.splitlines() if "Content-Security-Policy" in l)
+    script = re.search(r"script-src ([^;]+);", csp).group(1)
+    connect = re.search(r"connect-src ([^;]+);", csp).group(1)
+    frame = re.search(r"frame-src ([^;]+);", csp).group(1)
+    assert "https://challenges.cloudflare.com" in script
+    assert "https://api.sponsorjobs.ai" in connect
+    assert frame.strip() == "https://challenges.cloudflare.com"
+    assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp and "style-src 'self';" in csp
+
+
+def test_privacy_policy_covers_the_website_chat():
+    html = (SITE / "privacy.html").read_text(encoding="utf-8")
+    assert 'href="#site-chat"' in html and 'id="site-chat"' in html
+    section = html[html.index('id="site-chat"'):html.index('id="share"')]
+    for words in ("30 days", "email address", "Turnstile", "AI model"):
+        assert words in section, words
+
+
+@pytest.mark.skipif(not shutil.which("node") or _playwright_dir() is None,
+                    reason="needs node + playwright (shell-electron devDependency)")
+def test_website_chat_end_to_end():
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_site_maud_chat.js")],
+                         capture_output=True, text=True, timeout=240)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout[-3000:] + out.stderr[-3000:]
