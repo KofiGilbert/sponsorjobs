@@ -23,16 +23,23 @@ import { actionTabs, ago, badge, card, esc, facts, kpi, menu, num, pageTitle, ta
 import type { Env } from "./env";
 import { gapGroups, type GapGroup, helpStats, type HelpStats, markFixed } from "./help_feedback";
 import {
-  CLOSE_REASONS, type CaseStatus, caseByRef, closeCase, coachDraft, COACH_MAX_INSTRUCTION, expireAnswered, MAX_TEAM_MESSAGE, messagesOf,
+  CLOSE_REASONS, type CaseStatus, caseByRef, closeCase, coachDraft, COACH_MAX_INSTRUCTION, expireAnswered, isSiteCase, MAX_TEAM_MESSAGE, messagesOf,
   queue, type QueueRow, statusCounts, type SupportCase, SupportError, type SupportMessage, teamReply,
 } from "./support";
+import { MAX_SITE_CEILING, siteChatStats, type SiteChatStats } from "./site_chat";
 
 export const SUPPORT_PATH = /^\/support(?:\/(SJ-\d{4,6}|help))?(?:\/(reply|coach|close|fixed))?$/;
 
 export const REASON_LABEL: Record<string, string> = {
   human_requested: "Asked for a person", no_answer: "Maud had no answer", billing: "Billing", account: "Account",
   privacy: "Privacy", bug: "Something broke", frustrated: "Upset", tester_feedback: "Tester feedback",
+  // website cases (src/site_chat.ts): why the visitor's messages went to the team instead of Maud
+  site_limit: "Past 15 AI questions", site_busy: "Website chat ceiling", site_ai_down: "AI unavailable",
 };
+/** A website case: the "Website" badge and the e-mail the visitor typed (no account to link to). */
+export const websiteBadge = () => badge("Website", "plain");
+const personCell = (c: Pick<SupportCase, "email" | "account_id">) =>
+  isSiteCase(c) ? `${websiteBadge()} ${c.email ? esc(c.email) : `<span class="muted">no email</span>`}` : personHtml(c.email, c.account_id);
 export const CLOSE_LABEL: Record<string, string> = { solved: "Solved", no_reply: "No reply", duplicate: "Duplicate", other: "Other" };
 const STATUS: Record<CaseStatus, [string, "warn" | "ok" | "plain"]> = {
   waiting: ["Waiting", "warn"], answered: ["Answered", "ok"], closed: ["Closed", "plain"],
@@ -56,11 +63,28 @@ const supportTabs = (on: "cases" | "help") => `<div class="ltabs">` +
 
 // ---- the queue --------------------------------------------------------------------------------- //
 
-export function supportQueuePage(o: { rows: QueueRow[]; counts: Record<CaseStatus, number>; closed: boolean; rated: { n: number; avg: number | null }; now: number }): string {
+// ---- the Website chat card (Maud on the website, src/site_chat.ts) ------------------------------ //
+
+export function siteChatCard(st: SiteChatStats): string {
+  const rows: Array<[string, keyof SiteChatStats["today"]]> = [["Chats opened", "opens"], ["Questions to Maud", "questions"],
+    ["Messages to the team", "human"], ["Hand-offs (cases)", "handoffs"], ["Trial clicks", "trial_clicks"]];
+  const state = st.atCeiling ? badge("At ceiling", "bad") : badge(`${num(st.today.questions)} of ${num(st.ceiling)} today`, "ok");
+  const form = `<form class="act" method="post" action="/settings/site-chat-ceiling"><div class="row">` +
+    `<label class="muted small" style="display:grid;gap:4px;flex:0 1 220px">Daily ceiling, questions to Maud` +
+    `<input type="number" name="ceiling" min="0" max="${MAX_SITE_CEILING}" step="1" required value="${esc(String(st.ceiling))}"></label>` +
+    `<button class="btn primary" type="submit" style="align-self:end">Save</button></div>` +
+    `<p class="muted small">For the whole website, each Chicago day. Past it, or past 15 questions from one visitor, ` +
+    `new questions come here as cases instead of going to the AI. 0 sends every question to the team.</p></form>`;
+  return card("Website chat", table(["", "Today", "Last 7 days"], rows.map(([l, k]) => [esc(l), num(st.today[k]), num(st.week[k])]), "") + form,
+    { span: 2, id: "site-chat", aside: state });
+}
+
+export function supportQueuePage(o: { rows: QueueRow[]; counts: Record<CaseStatus, number>; closed: boolean; rated: { n: number; avg: number | null }; now: number;
+                                      site?: SiteChatStats }): string {
   const filter = menu(o.closed ? "Closed" : "Open", [{ label: "Open", href: "/support" }, { label: "Closed", href: "/support?filter=closed" }]);
   const rows = o.rows.map((r) => [
     `<a class="mono" href="${caseHref(r.ref)}">${esc(r.ref)}</a>`,
-    personHtml(r.email, r.account_id),
+    personCell(r),
     esc(REASON_LABEL[r.reason] ?? r.reason),
     statusBadge(r.status),
     esc(o.closed ? when(r.closed_at, o.now) : ago(r.created_at, o.now)),
@@ -75,7 +99,8 @@ export function supportQueuePage(o: { rows: QueueRow[]; counts: Record<CaseStatu
     card(o.closed ? "Closed cases" : "Open cases",
       table(["Case", "Person", "Reason", "Status", o.closed ? "Closed" : "Age", "Last message"], rows, o.closed ? "None yet" : "No open cases"),
       { head: supportTabs("cases"),
-        aside: o.closed ? `<a class="muted small" href="/support">Open cases</a>` : `<span class="muted small">Waiting first, oldest first</span>` });
+        aside: o.closed ? `<a class="muted small" href="/support">Open cases</a>` : `<span class="muted small">Waiting first, oldest first</span>` }) +
+    (o.site ? siteChatCard(o.site) : "");
 }
 
 // ---- Help answers (2026-12-17): was Maud's help answer helpful, and what she could not answer --- //
@@ -132,12 +157,14 @@ export function supportCasePage(o: { c: SupportCase; msgs: SupportMessage[]; sta
     (ctx.length ? ctx.map((m) => bubble(m, now)).join("") + `<div class="tsep">Sent to the team ${esc(when(c.created_at, now))}</div>` : "") +
     `<div class="tm maud"><span class="tw">Request</span><div class="tb">${esc(c.summary)}</div></div>` +
     live.map((m) => bubble(m, now)).join("") + `</div>`;
-  const person = `<a href="${userHref(c.account_id)}">${personHtml(c.email, c.account_id)}</a>`;
+  const site = isSiteCase(c);
+  const person = site ? personCell(c) : `<a href="${userHref(c.account_id)}">${personHtml(c.email, c.account_id)}</a>`;
   const details = facts([
     ["Person", person],
-    ["Plan", esc(STATUS_LABEL[o.status] ?? o.status)],
-    ...(showsTrial(o.status) ? [["Trial", esc(o.trial)] as [string, string]] : []),
-    ["App", esc([c.app_version, c.os].filter(Boolean).join(", ") || "unknown")],
+    ...(site ? [["From", "Website chat, replies go by email"] as [string, string]] : [
+      ["Plan", esc(STATUS_LABEL[o.status] ?? o.status)] as [string, string],
+      ...(showsTrial(o.status) ? [["Trial", esc(o.trial)] as [string, string]] : []),
+      ["App", esc([c.app_version, c.os].filter(Boolean).join(", ") || "unknown")] as [string, string]]),
     ["Reason", esc(REASON_LABEL[c.reason] ?? c.reason)],
     ["Opened", esc(when(c.created_at, now))],
     ...(c.status === "closed" ? [["Closed", esc(`${CLOSE_LABEL[c.close_reason ?? ""] ?? c.close_reason ?? ""}, ${when(c.closed_at, now)}`)] as [string, string]] : []),
@@ -149,7 +176,7 @@ export function supportCasePage(o: { c: SupportCase; msgs: SupportMessage[]; sta
   }
   const forms: Record<SupportAct, string> = {
     reply: `<form class="act" method="post" action="${href}/reply">` +
-      `<textarea name="text" required maxlength="${MAX_TEAM_MESSAGE}" placeholder="Write to them. It shows in their Maud as SponsorJobs team." aria-label="Reply">${esc(o.draft ?? "")}</textarea>` +
+      `<textarea name="text" required maxlength="${MAX_TEAM_MESSAGE}" placeholder="${site ? "Write to them. It goes to their email from support@sponsorjobs.ai." : "Write to them. It shows in their Maud as SponsorJobs team."}" aria-label="Reply">${esc(o.draft ?? "")}</textarea>` +
       `<div class="row"><button class="btn primary" type="submit">Send</button>` +
       (o.draft ? `<span class="muted small">Maud's draft. Edit it, then send.</span>` : "") + `</div></form>`,
     coach: `<form class="act" method="post" action="${href}/coach">` +
@@ -164,6 +191,12 @@ export function supportCasePage(o: { c: SupportCase; msgs: SupportMessage[]; sta
   return head + card("Conversation", thread, { span: 3 }) + card("Details", details, { span: 1 }) +
     actionTabs({ tabs, on: o.act, href: (k) => `${href}?act=${k}`, panes: forms, span: 3 });
 }
+
+/** What the team sees after Send: an app case shows in Maud; a website case goes by e-mail. */
+export const replyFlash = (emailed: boolean | null): { kind: "ok" | "bad"; text: string } =>
+  emailed === null ? { kind: "ok", text: "Sent. It shows in their Maud." }
+  : emailed ? { kind: "ok", text: "Sent to them by email." }
+  : { kind: "bad", text: "Saved, but the email did not go out. Write to them from the support inbox." };
 
 // ---- the handler (admin.ts calls it for /support paths, after the Access check) ---------------- //
 
@@ -203,8 +236,8 @@ export async function handleSupport(req: Request, env: Env, url: URL, path: stri
     const home = caseHref(ref);
     try {
       if (verb === "reply") {
-        await teamReply(env, admin, ref, f.get("text") ?? "", now);
-        return { redirect: home, flash: { kind: "ok", text: "Sent. It shows in their Maud." } };
+        const { emailed } = await teamReply(env, admin, ref, f.get("text") ?? "", now);
+        return { redirect: home, flash: replyFlash(emailed) };
       }
       if (verb === "close") {
         await closeCase(env, admin, ref, f.get("reason") ?? "", f.get("note") ?? "", now);
@@ -231,10 +264,11 @@ export async function handleSupport(req: Request, env: Env, url: URL, path: stri
   if (!ref) {
     await expireAnswered(env.DB, now);
     const closed = url.searchParams.get("filter") === "closed";
-    const [rows, counts, rated] = await Promise.all([queue(env.DB, { closed }), statusCounts(env.DB),
-      env.DB.prepare("SELECT COUNT(*) AS n, AVG(rating) AS avg FROM support_cases WHERE rating IS NOT NULL").first<{ n: number; avg: number | null }>()]);
+    const [rows, counts, rated, site] = await Promise.all([queue(env.DB, { closed }), statusCounts(env.DB),
+      env.DB.prepare("SELECT COUNT(*) AS n, AVG(rating) AS avg FROM support_cases WHERE rating IS NOT NULL").first<{ n: number; avg: number | null }>(),
+      siteChatStats(env.DB, now * 1000)]);
     return { title: "Support", sub: closed ? "closed" : undefined,
-             body: supportQueuePage({ rows, counts, closed, rated: { n: Number(rated?.n ?? 0), avg: rated?.avg == null ? null : Number(rated.avg) }, now }) };
+             body: supportQueuePage({ rows, counts, closed, rated: { n: Number(rated?.n ?? 0), avg: rated?.avg == null ? null : Number(rated.avg) }, now, site }) };
   }
   await expireAnswered(env.DB, now);
   const act = (["reply", "coach", "close"] as const).find((k) => k === url.searchParams.get("act")) ?? "reply";

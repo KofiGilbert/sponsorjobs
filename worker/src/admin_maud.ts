@@ -26,13 +26,13 @@
 
 import { STATUS_LABEL, userDetail } from "./admin_data";
 import { trialLine } from "./admin_pages";
-import { CLOSE_LABEL, REASON_LABEL, showsTrial } from "./admin_support";
+import { CLOSE_LABEL, REASON_LABEL, replyFlash, showsTrial } from "./admin_support";
 import { esc } from "./admin_ui";
 import { MAUD_AVATAR_WEBP_B64 } from "./admin_maud_avatar";
 import type { Env } from "./env";
 import {
   CLOSE_REASONS, caseByRef, cleanText, closeCase, coachDraft, COACH_MAX_INSTRUCTION, MAX_TEAM_MESSAGE, messagesOf, queue,
-  SupportError, teamReply,
+  isSiteCase, SupportError, teamReply,
 } from "./support";
 
 export const MAUD_PATH = /^\/maud\/(?:avatar\.webp|poll|case\/(SJ-\d{4,6})\/(reply|coach|close)|team\/(send|read))$/;
@@ -115,9 +115,9 @@ async function caseView(env: Env, ref: string, since: number, now: number) {
     const u = await userDetail(env.DB, c.account_id, now);
     const status = u?.status ?? "no_trial";
     Object.assign(out, {
-      person: c.email || c.account_id, user_href: `/users/${encodeURIComponent(c.account_id)}`,
+      person: c.email || c.account_id, user_href: isSiteCase(c) ? `/support/${encodeURIComponent(c.ref)}` : `/users/${encodeURIComponent(c.account_id)}`,
       plan: STATUS_LABEL[status] ?? status, trial: showsTrial(status) && u ? trialLine(u, now) : null,
-      app: [c.app_version, c.os].filter(Boolean).join(", ") || "unknown", reason: REASON_LABEL[c.reason] ?? c.reason,
+      app: isSiteCase(c) ? "Website chat, replies go by email" : [c.app_version, c.os].filter(Boolean).join(", ") || "unknown", reason: REASON_LABEL[c.reason] ?? c.reason,
     });
   }
   return { case: out, messages: msgs.map((m) => ({ id: m.id, sender: m.sender, text: m.text, at: m.created_at, context: m.context ? 1 : 0 })) };
@@ -217,8 +217,9 @@ export async function handleMaud(req: Request, env: Env, url: URL, path: string,
   try {
     const [, ref, verb, team] = m;
     if (ref && verb === "reply") {
-      await teamReply(env, me, ref, f.get("text") ?? "", now);
-      return json({ ok: true, text: "Sent. It shows in their Maud." });
+      const { emailed } = await teamReply(env, me, ref, f.get("text") ?? "", now);
+      const flash = replyFlash(emailed);
+      return json({ ok: true, text: flash.text });
     }
     if (ref && verb === "close") {
       await closeCase(env, me, ref, f.get("reason") ?? "", f.get("note") ?? "", now);

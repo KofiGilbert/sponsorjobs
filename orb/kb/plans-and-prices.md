@@ -3,7 +3,7 @@ id: plans-and-prices
 title: Plans and prices
 section: Account and billing
 sources: [site/help.html#how-much-does-it-cost, site/help.html#where-do-i-buy-a-plan-or-credit, site/help.html#how-many-resumes-can-i-tailor, site/pricing.html]
-updated: 2026-12-16
+updated: 2026-12-21
 ---
 There is a free trial, pay as you go credit and monthly plans. The pricing page has every price. Buy a plan or credit inside the app: click Upgrade on Home, or open your account menu and choose Upgrade plan.
 
@@ -13,6 +13,8 @@ There is a free trial, pay as you go credit and monthly plans. The pricing page 
 - Pro, $119 a month: everything in Standard, plus 100 tailored resumes, 5 live interviews, 40 recorded practice interviews and 6 projects a month.
 
 Students get Standard for $29 a month. Confirm a school email in the app to get it.
+
+How can I pay? With a credit or debit card. A phone or browser wallet also shows on the payment page when your device supports it.
 
 How many resumes can I tailor? It depends on your plan or credit, as listed above.
 

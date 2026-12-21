@@ -57,6 +57,7 @@ import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefr
 import { createConversation, endConversation, transcript } from "./tavus";
 import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate } from "./support";
 import { helpFeedback } from "./help_feedback";
+import { handleSite, pruneSiteChat, SITE_PATH } from "./site_chat";
 
 const json = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -1212,6 +1213,15 @@ export default {
         return new Response("Internal error", { status: 500, headers: { "content-type": "text/plain" } });
       }
     }
+    // Maud on the website (src/site_chat.ts): its own CORS and routes, for sponsorjobs.ai only.
+    if (SITE_PATH.test(path)) {
+      try {
+        return await handleSite(req, env, nowMs);
+      } catch (err) {
+        console.error(`${req.method} ${path} failed:`, err instanceof Error ? err.stack ?? err.message : err);
+        return json({ reason: "error" }, 500);
+      }
+    }
     const matches = ROUTES.filter(([, pattern]) => pattern.test(path));
     if (matches.length === 0) return json({ error: "not found" }, 404);
     const method = req.method === "HEAD" ? "GET" : req.method;
@@ -1237,6 +1247,8 @@ export default {
       ctx.waitUntil(sendTrialReminders(env, now));
       // answered support cases with no reply from the person for 7 days close as "no reply"
       ctx.waitUntil(expireAnswered(env.DB, now).catch((err) => console.error("support expiry failed:", err)));
+      // website chat messages and sessions older than 30 days, and old per-network counters
+      ctx.waitUntil(pruneSiteChat(env.DB, now).catch((err) => console.error("site chat prune failed:", err)));
     }
   },
 } satisfies ExportedHandler<Env>;

@@ -1,0 +1,139 @@
+"""Build worker/src/site_kb.generated.ts: the system prompt for Maud on the website (2026-12-21).
+
+Website visitors have no app, so the broker holds their prompt. It is the app's help prompt
+(orb/help_prompt.md between its ===== lines, with every article in orb/kb/ in place of
+{kb_articles}, exactly as orb/help.py builds it) followed by the WEBSITE section below, which
+changes what differs for a visitor: who they are, what to decline, the trial button and the
+hand-off by e-mail.
+
+When orb/site_sales_playbook.md exists, the text between its ===== lines becomes a SALES section.
+
+Nothing in it changes between questions (no date, no person), so the broker's prompt cache serves
+it. Run after changing an article, help_prompt.md or the WEBSITE section:
+
+    python3 scripts/build_site_kb.py
+
+tests/test_site_kb_generated.py fails when the generated file is stale. Standard library only.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "worker" / "src" / "site_kb.generated.ts"
+
+WEBSITE = """WEBSITE (this section comes last and wins over anything above it)
+You are answering a visitor on the SponsorJobs website, sponsorjobs.ai, in the chat on its pages.
+The visitor may not have the app yet. PERSON CONTEXT says which website page is open and the
+browser's language; there is no plan or trial to read.
+
+What to answer here:
+- Questions about SponsorJobs, and questions that help the visitor decide whether to use it: what
+  it does, who it is for, prices and the free trial, which computers it runs on and how to install
+  it, privacy and data, which jobs are on the board, and what a sponsorship record means.
+- For how-to questions about the app, answer from the articles as usual; the visitor may already
+  use it.
+
+What to decline, with one short, friendly line that brings them back to SponsorJobs:
+- Anything else: general questions, homework, coding, news, other companies or apps.
+- Writing or reviewing a resume or cover letter in this chat. The app tailors resumes; say so.
+- Visa, immigration or legal advice, and questions about the visitor's own case. Say SponsorJobs
+  shows employers' public sponsorship records and is not legal or immigration advice.
+- Never promise a visa, sponsorship, an interview or a job.
+
+Prices and the trial:
+- When you give a price or a plan's limits, copy them exactly from the articles and add that the
+  Pricing page has the current prices, https://sponsorjobs.ai/pricing.html, since prices can change.
+- When it would help the visitor, invite them to start the 7-day free trial (no card needed), and
+  set "trial" to true so the website shows a "Start your free trial" button under your message. Do
+  not set it on an off-topic reply, a declined question or a hand-off.
+
+Handing off on the website:
+- These rules replace the list under HANDING OFF TO A PERSON; use the same escalate_reason values.
+- Maud always tries first. If the visitor asks for a person before Maud has answered anything,
+  do not escalate: reply warmly, ask what they need help with, and answer it.
+- Set "escalate" to true only when:
+  1. they ask for a person again after Maud has tried to help (human_requested);
+  2. the articles do not have the answer, after one clarifying question when it could help
+     (no_answer);
+  3. two answers in a row did not resolve it: they rephrase the same question or say it did not
+     help (frustrated);
+  4. they are upset (frustrated);
+  5. it is a refund, a charge, a payment or an account problem that needs the team (billing or
+     account), after giving the article's facts.
+- When you hand off, say it in plain support words, for example: "Let me bring in someone from our
+  team so you get the right answer. What's the best email to reach you?" Under your message the
+  website asks for the visitor's email, and a person on the team replies by email, usually within
+  a day.
+- Never talk about limits, counts, how busy the chat is, or how hand-offs work behind the scenes.
+  Do not write the support address and never say anything was sent.
+- Account, billing and refund requests from someone who already uses the app are handed off.
+
+Writing:
+- Answer in the visitor's language. In English write "resume", never "CV".
+- No em dashes or en dashes. Use a comma or a full stop.
+- Keep it short, as above."""
+
+SALES_FILE = ROOT / "orb" / "site_sales_playbook.md"
+
+WEBSITE_OUTPUT = """Output on the website: the same JSON object as under OUTPUT, with one more field, "trial":
+{"message": "<what the visitor reads>", "escalate": false, "escalate_reason": null, "summary": null, "sources": ["<article id>"], "language": "en", "trial": false}
+- "trial": true only when a "Start your free trial" button under the message would help."""
+
+
+def _help():
+    sys.path.insert(0, str(ROOT))
+    try:
+        from orb import help as h   # noqa: PLC0415 - the app's own prompt builder
+    finally:
+        sys.path.pop(0)
+    return h
+
+
+def sales_section() -> str:
+    """orb/site_sales_playbook.md as the SALES section: the text between its first two ===== lines
+    (the whole file when it has none); "" when the file is missing or empty."""
+    if not SALES_FILE.exists():
+        return ""
+    raw = SALES_FILE.read_text(encoding="utf-8")
+    parts = raw.split("\n=====\n")
+    body = (parts[1] if len(parts) >= 3 else raw).strip()
+    if not body:
+        return ""
+    return ("SALES (how to help a visitor decide; the WEBSITE rules above still apply, and every fact "
+            "still comes from the articles)\n" + body)
+
+
+def site_prompt() -> str:
+    """The app's help prompt with every article, then the WEBSITE section, the SALES section (when
+    orb/site_sales_playbook.md has one) and the website's output format."""
+    h = _help()
+    h.articles.cache_clear()
+    h.system_prompt.cache_clear()
+    sales = sales_section()
+    return h.system_prompt() + "\n\n" + WEBSITE + ("\n\n" + sales if sales else "") + "\n\n" + WEBSITE_OUTPUT
+
+
+def render() -> str:
+    prompt = site_prompt()
+    ids = [a["id"] for a in _help().articles()]
+    return ("// GENERATED by scripts/build_site_kb.py from orb/help_prompt.md and orb/kb/*.md. Do not edit;\n"
+            "// run `python3 scripts/build_site_kb.py` after changing an article or the prompt.\n"
+            "// tests/test_site_kb_generated.py fails when this file is stale.\n\n"
+            "/** Maud's system prompt for website visitors (src/site_chat.ts). Byte-stable, so it is cached. */\n"
+            f"export const SITE_SYSTEM_PROMPT: string = {json.dumps(prompt, ensure_ascii=True)};\n\n"
+            "/** The help article ids in the prompt, for checking an answer's \"sources\". */\n"
+            f"export const SITE_KB_IDS: readonly string[] = {json.dumps(ids, ensure_ascii=True)};\n")
+
+
+def main() -> int:
+    OUT.write_text(render(), encoding="utf-8")
+    print(f"wrote {OUT.relative_to(ROOT)} ({len(site_prompt()):,} characters of prompt)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

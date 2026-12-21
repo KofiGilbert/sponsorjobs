@@ -124,6 +124,12 @@ export interface Env {
   FEED_R2_PREFIX?: string;              // key prefix in the bucket; default "feed" (the workflow's R2_PREFIX)
   FEED_ACCOUNT_LIMITER?: RateLimit;     // Workers rate limits (wrangler.jsonc "ratelimits")
   FEED_IP_LIMITER?: RateLimit;
+  // Maud on the website (src/site_chat.ts). Both are secrets (`wrangler secret put`). Without
+  // TURNSTILE_SECRET (Cloudflare Turnstile's secret key for the website's widget) /site/chat and
+  // /site/handoff answer 503 not_configured. SITE_CHAT_SALT is any long random string: a visitor's
+  // network is counted as SHA-256(salt + IP), so no raw IP is stored; unset, a fixed dev salt is used.
+  TURNSTILE_SECRET?: string;
+  SITE_CHAT_SALT?: string;
   // The free trial (src/trial.ts): description shards a PREVIEW account (no trial running, no plan)
   // may read a day; default 30. Plain var.
   PREVIEW_JD_PER_DAY?: string;

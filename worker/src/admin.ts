@@ -45,6 +45,7 @@ import { ICON_16_SVG, ICON_PNG_B64, ICON_SVG } from "./admin_brand";
 import { blendedPerToken, INPUT_SHARE, RATES, round2, TAVUS_PER_MINUTE } from "./admin_data";
 import { handleSupport, SUPPORT_PATH } from "./admin_support";
 import { waitingCount } from "./support";
+import { setSiteCeiling, SiteChatError, siteChatStats } from "./site_chat";
 import { handleMaud, MAUD_PATH, MAUD_SCRIPT, maudBubble, touchSeen } from "./admin_maud";
 import { addInvites, interviewMinutes, inviteOnly, listTesters, removeInvite, saveTesterSettings, TesterError, testerConfig } from "./testers";
 import { testersPage } from "./admin_testers";
@@ -389,8 +390,9 @@ async function railData(env: Env, nowMs: number, stats?: Stats) {
     recentActivity(env.DB, 6), suspendedCount(env.DB), cfUsage(env, nowMs), recentAlerts(env.DB, now).catch(() => [] as AuditRowT[]),
     waitingCount(env.DB).catch(() => 0)]);
   const credit = await creditView(env.DB).catch(() => undefined);
+  const siteChat = await siteChatStats(env.DB, nowMs).catch(() => undefined);
   const cf = { usage: cfu, verdict: cfVerdict(cfu) };
-  const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts, credit });
+  const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts, credit, siteChat });
   const contacts = st.recent_users.map((r) => ({ account_id: r.account_id, email: r.email }));
   return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, credit, notice: cfBanner(cf.verdict), support,
            rail: rail({ attention: att, activity, contacts, now }) };
@@ -453,6 +455,14 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
         return back(withFlash("/alerts", "ok", await setCredit(env, admin, await formOf(req), now)) + "#ai-credit");
       } catch (e) {
         if (e instanceof CreditError) return back(withFlash("/alerts", "err", e.message) + "#ai-credit");
+        throw e;
+      }
+    }
+    if (path === "/settings/site-chat-ceiling") {
+      try {
+        return back(withFlash("/support", "ok", await setSiteCeiling(env, admin, await formOf(req), now)) + "#site-chat");
+      } catch (e) {
+        if (e instanceof SiteChatError) return back(withFlash("/support", "err", e.message) + "#site-chat");
         throw e;
       }
     }
