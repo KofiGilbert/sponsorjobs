@@ -23,9 +23,9 @@
   "use strict";
 
   // ---- config --------------------------------------------------------------------------------
-  // Cloudflare Turnstile site key. This is Cloudflare's always-pass TEST key: Kofi replaces it
-  // with the real site key from the Cloudflare dashboard (Turnstile, sponsorjobs.ai) before launch.
-  var TURNSTILE_SITE_KEY = "1x00000000000000000000AA";
+  // Cloudflare Turnstile site key (public): widget "SponsorJobs website chat", Managed mode,
+  // hostnames sponsorjobs.ai and www.sponsorjobs.ai. Its secret is the broker's TURNSTILE_SECRET.
+  var TURNSTILE_SITE_KEY = "0x4AAAAAAG6vZ78KUWxFpncW";
   var API_BASE = "https://api.sponsorjobs.ai";
   var TURNSTILE_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
   var POLL_MS = 30000;
