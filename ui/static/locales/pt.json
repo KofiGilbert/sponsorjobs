@@ -2203,6 +2203,7 @@
   "ws.fixN": "Corrija {n} linhas para se candidatar",
   "ws.free1": "Uma página, 1 linha livre",
   "ws.freeN": "Uma página, {n} linhas livres",
+  "ws.notFull": "Página ainda não está cheia: {n} linhas livres",
   "ws.fromProfile": "Tudo do seu perfil",
   "ws.gaps": "Lacunas a considerar",
   "ws.gapsWhy": "A vaga pede isto e seu perfil não mostra. Adicione só se for verdade.",

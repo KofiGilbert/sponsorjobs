@@ -510,6 +510,19 @@ class FakeLLM:
         from tailoring.keywords import skill_terms
         return skill_terms(jd_text)
 
+    def own_skills(self, text: str) -> dict:
+        from tailoring.keywords import skill_terms
+        from tailoring.linefit import skill_theme
+        out: dict = {}
+        for t in skill_terms(text):
+            out.setdefault(skill_theme(t), []).append(t)
+        return out
+
+    def repeated_claims(self, entries: list) -> list:
+        """Deterministic stand-in: nothing beyond the word test (filler.near_duplicate), which
+        the page-wide pass already ran."""
+        return []
+
     # -- "Add this keyword" (tailoring/keyword_action.py) ------------------ #
     def keyword_action(self, term: str, jd_text: str, profile: dict, entries: list[dict],
                        allow_new: bool) -> dict:

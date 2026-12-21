@@ -2203,6 +2203,7 @@
   "ws.fixN": "Fix {n} lines to apply",
   "ws.free1": "One page, 1 line free",
   "ws.freeN": "One page, {n} lines free",
+  "ws.notFull": "Page not full yet: {n} lines free",
   "ws.fromProfile": "All from your profile",
   "ws.gaps": "Gaps to consider",
   "ws.gapsWhy": "The job asks for these and your profile does not show them. Add them only if they are true.",

@@ -1398,7 +1398,10 @@ def _dedupe_entry_bullets(profile: dict) -> int:
     return dropped
 
 
-def _dedupe_page_bullets(profile: dict, strict_jobs: bool = False) -> list[str]:
+REPEAT_MIN_SHARED = 0.3  # see _dedupe_page_bullets: the model's repeat call needs this word overlap too
+
+
+def _dedupe_page_bullets(profile: dict, strict_jobs: bool = False, llm=None) -> list[str]:
     """No two bullets ANYWHERE on the page make the same claim (``filler.near_duplicate``: the
     same fact, or the same claim reworded), in place. Read in order of weight: the jobs, most
     recent first, then projects, then activities; the later copy goes. When the later copy is
@@ -1446,6 +1449,45 @@ def _dedupe_page_bullets(profile: dict, strict_jobs: bool = False) -> list[str]:
                 seen = [s for s in seen if not (s[0] is h and s[1] is x)]
                 seen.append((bl, b))
             i += 1
+    # The same claim in OTHER words (2026-12-20, Kofi's JPMorgan page: two Annalisa bullets both
+    # "21-document ... 7 languages", two SponsorJobs bullets both "desktop app, Python, Electron,
+    # Cloudflare Workers ... forms"). Word overlap cannot separate a rewording from an honest
+    # second fact, so the model names the later copies; one goes only while its entry keeps
+    # another bullet, and the caller refills the page.
+    if llm is not None and hasattr(llm, "repeated_claims"):
+        try:
+            later = llm.repeated_claims([list(bl) for bl in holders])
+        except Exception as exc:                          # noqa: BLE001 - a check, never a crash
+            _fill_log(step="repeats-error", label="page", why=str(exc)[:200])
+            later = []
+        _fill_log(step="repeats", label="page", n=len(later or []),
+                  why=[[list(a), list(b)] for a, b in (later or [])])
+        from .filler import _dup_stems, _numbers
+        go = set()
+        for pair in later or []:
+            try:
+                (i, j), (k, m) = pair
+                b, x = holders[i][j], holders[k][m]
+            except (TypeError, ValueError, IndexError):
+                continue
+            # Guards on the model's call, measured on Kofi's pages (2026-12-20): only within one
+            # entry; two bullets that each state a figure the other lacks are two facts (280,000+
+            # postings processed, 145,000+ roles matched); and the pair shares at least
+            # REPEAT_MIN_SHARED of the shorter bullet's content words (the real repeats were
+            # 0.35 and 0.5; the honest pairs it once flagged were below 0.3).
+            nb, nx = _numbers(str(b)), _numbers(str(x))
+            sb, sx = _dup_stems(str(b)), _dup_stems(str(x))
+            if (i != k or (nb - nx and nx - nb) or not sb or not sx
+                    or len(sb & sx) / min(len(sb), len(sx)) < REPEAT_MIN_SHARED):
+                continue
+            # Keep the stronger wording: a later copy that adds a figure the earlier one lacks
+            # (the build, then the build WITH its result) stays and the earlier one goes.
+            if _numbers(str(b)) - _numbers(str(x)) and not _numbers(str(x)) - _numbers(str(b)):
+                i, j = k, m
+            go.add((i, j))
+        for i, j in sorted(go, key=lambda x: (x[0], -x[1])):
+            if len(holders[i]) > 1:
+                dropped.append(str(holders[i].pop(j)))
     return dropped
 
 
@@ -3533,15 +3575,27 @@ def assemble_cv(
     # THE EDGE POLISH (Kofi, 2026-11-10): one model call per role, every bullet given a
     # character budget from the measured line width (one full line, or two), so no bullet
     # stops short or spills a stub; re-measured, with one targeted retry.
+    plan_once = None                         # the plan writer, when this build plans the page
     if planning and result and result.ok and result.pages == 1:
         from . import plan_fill as _pf
         from .fact_gate import known_material, source_figures
         _say("fill", "Planning the page", "with each role's bullets sized to its lines")
-        result, planned = _pf.run_plan(
-            preamble, used, result, llm=llm, jd_text=jd_text, source=source_material,
-            material=material, gate_material=gate_material, sections=sections,
-            headings=headings, workdir=workdir, jobname=jobname, origins=origins,
-            fill_goal=FILL_GOAL, max_fill=MAX_FILL, role_terms=role_terms)
+        def plan_once(result):
+            return _pf.run_plan(
+                preamble, used, result, llm=llm, jd_text=jd_text, source=source_material,
+                material=material, gate_material=gate_material, sections=sections,
+                headings=headings, workdir=workdir, jobname=jobname, origins=origins,
+                fill_goal=FILL_GOAL, max_fill=MAX_FILL, role_terms=role_terms)
+        result, planned = plan_once(result)
+        # (2026-12-20, Kofi: "we also said we will never create an incomplete page and call it a
+        # complete resume") one plan that came back empty (a dropped call, a reply the checks
+        # refused) left the bullet-by-bullet fill to finish the page alone, and it stopped at 83%
+        # with Stanbic tied with the older role. The plan is the writer that fills a page: it
+        # gets a second try before anything else is asked to.
+        if not planned and result and result.ok and result.pages == 1 \
+                and result.fill_ratio is not None and result.fill_ratio < FILL_GOAL:
+            _fill_log(step="plan-retry", label="experience", fill=result.fill_ratio)
+            result, planned = plan_once(result)
         if planned:
             added = [a for a in added if a.get("section") != "experience"] + planned
         elif result and result.ok and result.pages == 1:
@@ -3585,18 +3639,32 @@ def assemble_cv(
     # transaction" beside "Built an open-source budgeting app ... that sorts every transaction
     # into a category"). The later copy goes; a page that comes out short is filled once more and
     # checked again.
-    if result and result.ok and result.pages == 1 and _dedupe_page_bullets(used, strict_jobs=True):
+    # Up to three rounds, because a refill can itself write a repeat. A page the bullet-by-bullet
+    # refill leaves short goes back to the plan writer (it fills whole roles; the refill alone
+    # stopped at 89 percent on Kofi's JPMorgan page, 2026-12-20). The last round's refill is
+    # checked by words only, so the page is never shipped short for a repeat.
+    def short(res):
+        return (res and res.ok and res.pages == 1 and res.fill_ratio is not None
+                and res.fill_ratio < FILL_GOAL)
+    for rnd in range(3):
+        if not (result and result.ok and result.pages == 1):
+            break
+        if not _dedupe_page_bullets(used, strict_jobs=True, llm=llm):
+            break
         result = compile_tex(render_cv(preamble, used, sections, probe=True, headings=headings),
                              workdir, jobname=f"{jobname}-dedupe")
-        if (result.ok and result.pages == 1 and result.fill_ratio is not None
-                and result.fill_ratio < FILL_GOAL):
+        if short(result):
             result, more, more_notes = fill_page(result)
             added += more
             bullet_notes = list(dict.fromkeys(list(bullet_notes) + list(more_notes)))
-            if _dedupe_page_bullets(used, strict_jobs=True):
-                result = compile_tex(render_cv(preamble, used, sections, probe=True,
-                                               headings=headings),
-                                     workdir, jobname=f"{jobname}-dedupe")
+        if short(result) and plan_once is not None:
+            _fill_log(step="plan-after-repeats", label="experience", fill=result.fill_ratio)
+            result, again = plan_once(result)
+            if again:
+                added = [a for a in added if a.get("section") != "experience"] + again
+        if rnd == 2 and _dedupe_page_bullets(used, strict_jobs=True):
+            result = compile_tex(render_cv(preamble, used, sections, probe=True,
+                                           headings=headings), workdir, jobname=f"{jobname}-dedupe")
 
     # The grow, fill and restore passes compile under side jobnames (-full, -fill, -restore).
     # Whatever won must also exist under the REAL jobname, because that is the file the app serves (/api/cv.pdf?job=...);

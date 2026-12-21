@@ -2203,6 +2203,7 @@
   "ws.fixN": "Korrigiere {n} Zeilen, um dich zu bewerben",
   "ws.free1": "Eine Seite, 1 Zeile frei",
   "ws.freeN": "Eine Seite, {n} Zeilen frei",
+  "ws.notFull": "Seite noch nicht voll: {n} Zeilen frei",
   "ws.fromProfile": "Alles aus deinem Profil",
   "ws.gaps": "Lücken zum Bedenken",
   "ws.gapsWhy": "Die Stelle verlangt das, dein Profil zeigt es nicht. Füge es nur hinzu, wenn es stimmt.",
