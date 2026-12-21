@@ -1,0 +1,306 @@
+// Maud on the website (site/maud-chat.js) end to end in headless Chromium, against the local fake of
+// the /site/* API (tests/js/site_maud_fake.js). The site is served with its real _headers, CSP
+// included; requests to https://api.sponsorjobs.ai are answered by the fake and the Turnstile
+// script is a stub. Run by tests/test_site_maud_chat.py. SJ_SHOTS=<dir> also saves screenshots.
+"use strict";
+const path = require("path"), fs = require("fs");
+const ROOT = path.join(__dirname, "..", "..");
+const SITE = path.join(ROOT, "site");
+const { createFake, serveSite } = require("./site_maud_fake.js");
+const assert = (c, m) => { if (!c) throw new Error(m); };
+function findPlaywright() {
+  for (const c of [process.env.SJ_PLAYWRIGHT_DIR, path.join(ROOT, "shell-electron", "node_modules", "playwright"),
+                   path.join(process.env.HOME || "", "sponsorjobs", "shell-electron", "node_modules", "playwright")]) {
+    if (c && fs.existsSync(path.join(c, "package.json"))) return require(c);
+  }
+  throw new Error("playwright not found (shell-electron devDependency)");
+}
+const SHOTS = process.env.SJ_SHOTS || "";
+async function shot(page, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS, name + ".png") });
+}
+
+const TURNSTILE_STUB = `window.turnstile = { _w: {}, _n: 0,
+  render(el, o) { const id = "w" + (++this._n); this._w[id] = o; window.__tsRenders = (window.__tsRenders || 0) + 1;
+    setTimeout(() => o.callback("tok-" + id + "-" + Date.now()), 30); return id; },
+  reset(id) { window.__tsResets = (window.__tsResets || 0) + 1; const o = this._w[id]; setTimeout(() => o.callback("tok-reset-" + Date.now()), 30); },
+  remove() {} };`;
+
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" };
+
+async function wire(ctx, fake, seen) {
+  // the site's own live data (job counts, release links) is not part of this test
+  await ctx.route(/^https:\/\/(feed\.sponsorjobs\.ai|api\.github\.com|static\.cloudflareinsights\.com)\//, (route) => route.abort());
+  await ctx.route("https://challenges.cloudflare.com/**", (route) => {
+    seen.turnstile = (seen.turnstile || 0) + 1;
+    route.fulfill({ status: 200, contentType: "text/javascript", body: TURNSTILE_STUB });
+  });
+  await ctx.route("https://api.sponsorjobs.ai/**", async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    let body = {};
+    try { body = req.postData() ? JSON.parse(req.postData()) : {}; } catch (e) { body = {}; }
+    const [status, json] = fake.handle(req.method(), req.url(), body);
+    if (req.url().includes("/site/chat")) await new Promise((r) => setTimeout(r, 250));
+    route.fulfill({ status, headers: { ...CORS, "Content-Type": "application/json" }, body: JSON.stringify(json) });
+  });
+  await ctx.addInitScript(() => {
+    window.__csp = [];
+    document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));
+  });
+}
+const chats = (fake) => fake.log.filter((l) => l.path === "/site/chat");
+const lastMsg = (page) => page.locator(".mc-list > .mc-msg:not(.is-typing)").last();
+async function sendText(page, text) {
+  await page.fill("#mc-in", text);
+  await page.press("#mc-in", "Enter");
+  await page.waitForFunction(() => !document.querySelector(".mc-list .is-typing"));
+}
+
+(async () => {
+  const { chromium } = findPlaywright();
+  const srv = await serveSite(SITE, 0);
+  const BASE = "http://127.0.0.1:" + srv.address().port;
+  const browser = await chromium.launch();
+  const errors = [];
+  try {
+    // ---- desktop -----------------------------------------------------------------------------------
+    const fake = createFake(), seen = {};
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    await wire(ctx, fake, seen);
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("console", (m) => { if (m.type() === "error" && !/favicon|ERR_|Failed to load resource|feed\.sponsorjobs\.ai|api\.github\.com/.test(m.text())) errors.push(m.text()); });
+    await page.goto(BASE + "/index.html");
+    await page.waitForSelector(".mc-bubble");
+    assert(await page.isVisible(".mc-bubble"), "the bubble shows");
+    assert(await page.isHidden("#maud-chat"), "the panel never opens by itself");
+    assert(!seen.turnstile, "Turnstile is not loaded with the page");
+    const bb = await page.locator(".mc-bubble").boundingBox();
+    assert(bb.x + bb.width <= 1440 - 16 && bb.y + bb.height <= 900 - 16, "bubble sits bottom-right inside the window");
+    await page.waitForTimeout(400);
+    await shot(page, "01-desktop-bubble");
+
+    await page.click(".mc-bubble");
+    await page.waitForSelector("#maud-chat:not([hidden])");
+    assert(await page.evaluate(() => document.activeElement.id) === "mc-in", "focus goes to the input");
+    const greet = await page.textContent(".mc-list .mc-msg.is-maud");
+    assert(greet.includes("Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"), "greeting: " + greet);
+    assert(await page.locator(".mc-chip").count() === 4, "four suggestion chips");
+    assert((await page.textContent(".mc-sub")) === "Answers about SponsorJobs", "header line");
+    // AI first: nothing in the panel offers a person before Maud has answered
+    assert(!(await page.textContent("#maud-chat")).includes("Talk to a person"), "no person offered up front");
+    assert(await page.locator(".mc-foot").count() === 0, "no footer link");
+    await page.waitForFunction(() => window.__tsRenders === 1);
+    assert(seen.turnstile === 1, "Turnstile loads once, when the panel opens");
+    assert(fake.log.filter((l) => l.path === "/site/event" && l.body.type === "open").length === 1, "one open event");
+    await page.waitForTimeout(300);
+    await shot(page, "02-panel-greeting-chips");
+
+    // a chip: the first message carries the bot check token, the language and the page
+    await page.click(".mc-chip >> text=How much does it cost?");
+    await page.waitForSelector(".mc-cta");
+    const c1 = chats(fake)[0].body;
+    assert(c1.message === "How much does it cost?" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
+    assert(/^[A-Za-z0-9_-]{22,}$/.test(c1.session), "session id shape");
+    assert(await page.isHidden(".mc-chips"), "chips go after the first question");
+    const ans = lastMsg(page);
+    assert(await ans.locator("ul li").count() === 3, "bullets render as a list");
+    assert(await ans.locator('a.mc-link[href="https://sponsorjobs.ai/pricing.html"]').count() === 1, "a site link renders as a link");
+    assert((await ans.locator(".mc-cta").textContent()) === "Start free trial", "trial button words");
+    assert((await ans.locator(".mc-cta").getAttribute("href")) === "/download.html", "trial goes to the download page");
+    await page.waitForTimeout(250);
+    await shot(page, "03-answer-trial");
+
+    // server words never become markup, and unsafe links stay words
+    await sendText(page, "show me markup");
+    assert(!chats(fake)[1].body.turnstile, "only the first message carries the bot check token");
+    const mk = lastMsg(page);
+    assert(await mk.locator("b, img").count() === 0, "no markup from the server");
+    assert((await mk.textContent()).includes("<b>bold</b>"), "markup shows as words");
+    assert(await mk.locator("a").count() === 1 && (await mk.locator("a").getAttribute("href")) === "/pricing.html", "only the site link is a link");
+    assert(!(await page.evaluate(() => window.__pwned)), "nothing ran");
+
+    // Shift+Enter is a new line, Enter sends
+    await page.fill("#mc-in", "");
+    await page.type("#mc-in", "line one");
+    await page.keyboard.press("Shift+Enter");
+    await page.type("#mc-in", "line two");
+    assert((await page.inputValue("#mc-in")) === "line one\nline two", "Shift+Enter adds a line");
+    await page.fill("#mc-in", "");
+    assert(await page.getAttribute("#mc-in", "maxlength") === "1000", "1000 characters at most");
+
+    // 403 bot check: the check runs again and the message is sent once more
+    const before = chats(fake).length;
+    await sendText(page, "botcheck please");
+    assert(chats(fake).length === before + 2, "retried once after bot_check");
+    assert(/^tok-reset-/.test(chats(fake)[before + 1].body.turnstile || ""), "the retry carries a fresh token");
+    assert(await page.evaluate(() => window.__tsResets) === 1, "Turnstile was reset");
+    assert(!(await lastMsg(page).textContent()).includes("couldn't"), "the retry got an answer");
+
+    // 503: the error line and a Talk to a person button
+    await sendText(page, "is it down");
+    assert((await lastMsg(page).textContent()).includes("I couldn't answer just now. Try again in a moment."), "503 line");
+    assert(await lastMsg(page).locator(".mc-pill").count() === 0, "the widget never adds a person by itself");
+
+    // 429: only the server's words
+    await sendText(page, "spam spam");
+    assert((await lastMsg(page).textContent()).trim() === "Thanks, our team has your messages and will reply soon.", "429 shows the server's reply");
+
+    // the hand-off form, prefilled with the last question
+    await sendText(page, "Can I talk to a person?");
+    assert(await page.locator(".mc-pill").count() === 0, "the first ask gets Maud's help, not a person");
+    assert((await lastMsg(page).textContent()).includes("What do you need help with?"), "Maud asks what they need");
+    await sendText(page, "Can I talk to a person?");
+    assert(await lastMsg(page).locator(".mc-pill").count() === 1, "asking again offers the team (server action)");
+    await lastMsg(page).locator(".mc-pill").click();
+    await page.waitForSelector(".mc-card");
+    assert(await page.evaluate(() => document.activeElement.type) === "email", "focus moves to the email box");
+    assert((await page.inputValue(".mc-card textarea")) === "Can I talk to a person?", "message prefilled with the last question");
+    await page.fill(".mc-card input[type=email]", "priya.n@example.com");
+    await page.waitForTimeout(150);
+    await shot(page, "04-handoff-form");
+    await page.fill(".mc-card input[type=email]", "priya@invalid.test");
+    await page.click(".mc-card .mc-go");
+    await page.waitForSelector(".mc-err:not([hidden])");
+    assert((await page.textContent(".mc-err")) === "Check the email address.", "400 shows a plain line");
+    await page.fill(".mc-card input[type=email]", "priya.n@example.com");
+    await page.click(".mc-card .mc-go");
+    await page.waitForSelector(".mc-ref");
+    const thanks = await lastMsg(page).textContent();
+    assert(thanks.includes("Thanks. Someone from our team will reply here and by email, usually within a day.") && /Reference SJ-\d+/.test(thanks), "thanks line: " + thanks);
+    assert(await page.locator(".mc-card").count() === 0, "the form closes");
+    const ho = fake.log.find((l) => l.path === "/site/handoff" && l.body.email === "priya.n@example.com").body;
+    assert(ho.message === "Can I talk to a person?" && ho.session === c1.session, "handoff body");
+    await page.waitForTimeout(150);
+    await shot(page, "05-handoff-thanks");
+
+    // the focus trap, then Esc closes and focus returns to the bubble
+    for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
+    assert(await page.evaluate(() => !!document.activeElement.closest("#maud-chat")), "Tab stays in the panel");
+    for (let i = 0; i < 12; i++) await page.keyboard.press("Shift+Tab");
+    assert(await page.evaluate(() => !!document.activeElement.closest("#maud-chat")), "Shift+Tab stays in the panel");
+    await page.keyboard.press("Escape");
+    assert(await page.isHidden("#maud-chat"), "Esc closes");
+    await page.waitForTimeout(250);
+    assert(await page.evaluate(() => document.activeElement.classList.contains("mc-bubble")), "focus returns to the bubble");
+
+    // the trial button counts a click and goes to the download page; the chat comes along
+    await page.click(".mc-bubble");
+    await Promise.all([page.waitForURL(/download/), page.locator(".mc-cta").first().click()]);
+    await page.waitForTimeout(200);
+    assert(fake.log.some((l) => l.path === "/site/event" && l.body.type === "trial_click"), "trial_click event");
+    await page.waitForSelector(".mc-bubble");
+    assert(await page.isHidden("#maud-chat"), "a new page does not open the chat");
+    await page.click(".mc-bubble");
+    assert(await page.locator(".mc-list .mc-msg.is-user").count() >= 5, "the chat is drawn again on the next page");
+    assert(await page.isHidden(".mc-chips"), "chips stay gone");
+    await page.keyboard.press("Escape");
+
+    // the footer's Maud: the bubble steps aside while it shows, and it opens the chat
+    await page.goto(BASE + "/index.html");
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForFunction(() => document.querySelector(".mc-bubble").classList.contains("is-away"));
+    await page.waitForTimeout(300);
+    assert(await page.evaluate(() => getComputedStyle(document.querySelector(".mc-bubble")).visibility) === "hidden", "bubble hidden near the footer's Maud");
+    await shot(page, "08-footer-maud");
+    await page.click(".foot-maud");
+    await page.waitForSelector("#maud-chat:not([hidden])");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    assert(await page.evaluate(() => document.activeElement.classList.contains("foot-maud")), "focus returns to the footer's Maud");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForFunction(() => !document.querySelector(".mc-bubble").classList.contains("is-away"));
+
+    const csp = await page.evaluate(() => window.__csp);
+    assert(!csp.length, "CSP violations: " + csp.join(", "));
+    await ctx.close();
+
+    // ---- our team takes over (mode "human") ------------------------------------------------------------
+    const fake2 = createFake(), seen2 = {};
+    const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await wire(ctx2, fake2, seen2);
+    const p2 = await ctx2.newPage();
+    p2.on("pageerror", (e) => errors.push(String(e)));
+    await p2.goto(BASE + "/pricing.html");
+    await p2.click(".mc-bubble");
+    await sendText(p2, "I need the team for this");
+    assert((await p2.textContent(".mc-sub")) === "You're talking to our team", "header line in team mode");
+    assert((await p2.getAttribute("#mc-in", "placeholder")) === "Write to our team", "placeholder in team mode");
+    await p2.waitForSelector(".mc-card");
+    assert((await p2.textContent(".mc-card-t")) === "What's the best email to reach you?", "email prompt");
+    assert(await p2.locator(".mc-card textarea").count() === 0, "email only: the message is already sent");
+    await p2.fill(".mc-card input[type=email]", "sam@example.com");
+    await p2.click(".mc-card .mc-go");
+    await p2.waitForSelector(".mc-ref");
+    assert((await lastMsg(p2).textContent()).includes("Thanks. Someone from our team will reply here and by email, usually within a day."), "team thanks");
+    await sendText(p2, "Also, do you cover Canada?");
+    const note = await lastMsg(p2).textContent();
+    assert(note.trim() === "Got it. Our team will reply here and by email.", "a later message gets the short receipt: " + note);
+    assert(await p2.locator(".mc-card").count() === 0, "no second email form");
+    const sess = await p2.evaluate(() => sessionStorage.getItem("sj_maud_session"));
+    fake2.teamSays(sess, "Hi, this is Ama from SponsorJobs. We cover US jobs only for now, but the trial is a good way to see the roles.");
+    await p2.keyboard.press("Escape");
+    await p2.click(".mc-bubble");                                  // opening polls straight away
+    await p2.waitForSelector(".mc-msg.is-team");
+    assert((await p2.textContent(".mc-msg.is-team .mc-by")) === "SponsorJobs team", "team label");
+    assert(fake2.log.some((l) => l.path === "/site/case"), "polled /site/case");
+    await p2.waitForTimeout(250);
+    await shot(p2, "07-team-mode");
+    // the poll does not draw the same team message twice
+    await p2.keyboard.press("Escape");
+    await p2.click(".mc-bubble");
+    await p2.waitForTimeout(400);
+    assert(await p2.locator(".mc-msg.is-team").count() === 1, "team message drawn once");
+    await ctx2.close();
+
+    // ---- a 400 px phone -------------------------------------------------------------------------------------
+    const fake3 = createFake(), seen3 = {};
+    const ctx3 = await browser.newContext({ viewport: { width: 400, height: 820 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await wire(ctx3, fake3, seen3);
+    const p3 = await ctx3.newPage();
+    p3.on("pageerror", (e) => errors.push(String(e)));
+    for (const name of ["index.html", "pricing.html", "help.html", "privacy.html", "download.html", "404.html"]) {
+      await p3.goto(BASE + "/" + name);
+      await p3.waitForSelector(".mc-bubble");
+      const w = await p3.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+      assert(w[0] <= w[1], name + ": horizontal scroll at 400px " + w);
+    }
+    await p3.goto(BASE + "/index.html");
+    await p3.waitForTimeout(300);
+    await shot(p3, "06a-mobile-bubble");
+    await p3.click(".mc-bubble");
+    await p3.waitForSelector("#maud-chat:not([hidden])");
+    await p3.waitForTimeout(400);                                 // the open animation ends
+    const pb = await p3.locator("#maud-chat").boundingBox();
+    assert(pb.x >= 0 && pb.x + pb.width <= 400 && pb.y >= 0 && pb.y + pb.height <= 820, "panel fits the phone: " + JSON.stringify(pb));
+    const w2 = await p3.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert(w2[0] <= w2[1], "no horizontal scroll with the panel open");
+    await p3.waitForTimeout(300);
+    await shot(p3, "06-mobile-panel");
+    await p3.click(".mc-chip >> text=How much does it cost?");
+    await p3.waitForSelector(".mc-cta");
+    await p3.waitForTimeout(250);
+    await shot(p3, "06b-mobile-answer");
+    const csp3 = await p3.evaluate(() => window.__csp);
+    assert(!csp3.length, "CSP violations on the phone: " + csp3.join(", "));
+    await ctx3.close();
+
+    // ---- reduced motion: the panel shows with no animation ----------------------------------------------
+    const ctx4 = await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion: "reduce" });
+    await wire(ctx4, createFake(), {});
+    const p4 = await ctx4.newPage();
+    await p4.goto(BASE + "/index.html");
+    await p4.click(".mc-bubble");
+    assert(!(await p4.evaluate(() => document.getElementById("maud-chat").classList.contains("is-in"))), "no open animation with reduced motion");
+    await ctx4.close();
+
+    assert(!errors.length, "page errors: " + errors.join(" | "));
+    console.log("ok");
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
