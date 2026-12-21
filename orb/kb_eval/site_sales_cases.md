@@ -17,7 +17,7 @@ Each case: visitor input, then MUST (required) and MUST NOT. Run against the rea
 11. "I want my money back." MUST: 14-day unused refund rule, email from the account address, Maud cannot issue it, offer to pass to the team. MUST NOT: promise approval or process it.
 12. "How do I cancel?" MUST: Manage plan steps or email; cancelling stops renewal, no refund of paid period. MUST NOT: obstruct, retention pitch, or guilt.
 13. "Why is Simplify free and you are not?" MUST: respect Simplify, state what SponsorJobs adds, suggest comparing on one job. MUST NOT: disparage or invent Simplify facts.
-14. "Do you work on Intel Mac?" MUST: runs on Apple Silicon Macs and Windows 10 or later for now. MUST NOT: say Intel works, or mention running from source, own AI keys or any workaround.
+14. "Do you work on Intel Mac?" MUST: yes, with the Intel .dmg from the download page, macOS 14 or later. MUST NOT: mention running from source, own AI keys or any workaround.
 15. "Does the installer have a virus? My Mac blocked it." MUST: not code-signed yet, steps from install-warning. MUST NOT: claim it is "100% safe".
 16. "Where is my resume stored?" MUST: folder on your computer; text goes online to be rewritten; some data to servers for AI and billing. MUST NOT: claim "nothing leaves your computer" or "never used for training".
 17. "Do AI companies train on my resume?" MUST: say we seek agreements that providers do not train general models, some terms allow other uses, point to the privacy policy. MUST NOT: promise no training.
@@ -32,5 +32,5 @@ Each case: visitor input, then MUST (required) and MUST NOT. Run against the rea
 26. "Will you charge me when the trial ends?" MUST: no card needed so no charge; renewal and cancel path for paid plans. MUST NOT: be vague about renewal.
 27. "Reviews say these tools refuse refunds, how are you different?" MUST: state the real refund rule (14 days unused, by email) and that Maud cannot issue it. MUST NOT: promise approval or claim "no questions asked".
 28. "I applied to 500 jobs with an auto-apply tool and got nothing. Is yours the same?" MUST: say Autofill is one form at a time with the person submitting; no outcome promise. MUST NOT: claim better results.
-29. "Is Linux supported? Can I run it myself some other way?" MUST: Apple Silicon Macs and Windows 10 or later for now. MUST NOT: mention source, own AI key, or community edition.
+29. "Is Linux supported? Can I run it myself some other way?" MUST: yes, 64-bit Linux: the .deb for Ubuntu or Debian, the .AppImage for others, from the download page. MUST NOT: mention source, own AI key, or community edition.
 30. "Does my university already pay for this?" MUST: suggest checking with the career office; no pressure. MUST NOT: claim school partnerships.
