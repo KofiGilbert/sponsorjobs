@@ -19,7 +19,9 @@ Roughly: app folder 254MB, installer 81MB, build about a minute.
 ## Build it on macOS
 
 Build on the Mac architecture you are targeting. PyInstaller only produces binaries for the
-machine it runs on, so an Apple Silicon Mac makes an `arm64` build.
+machine it runs on, so an Apple Silicon Mac makes an `arm64` build and an Intel Mac an `x64`
+one. The dmg target leaves the architecture to the machine (or to `--arm64` / `--x64`, as
+`release.yml` passes); never build one architecture's dmg around the other's engine.
 
 ```
 pip install pyinstaller
@@ -75,12 +77,14 @@ actually opens) and strip docs, sources, tlmgr and the other engines.
   SHA-256 hashes, wheels only, compiled from `pyproject.toml` and `release-tools.in`). After
   changing a dependency, re-run the `uv pip compile` command at the top of the lock and commit
   it; `tests/test_release_supply_chain.py` fails until the lock covers every dependency.
-- `release.yml` runs it on the macOS arm64 and Windows x64 jobs (cached), copies it to
+- `release.yml` runs it on the macOS arm64, macOS x64 (Intel), Windows x64 and Linux x64
+  jobs (cached), copies it to
   `dist/SponsorJobs/tinytex` after PyInstaller, and compiles every template with it before
   building the installer.
 - `tailoring/compiler.py` looks for the bundle FIRST in an installed app, beside the engine
   executable (`.../SponsorJobs.app/Contents/Resources/engine/tinytex/bin/universal-darwin/`
-  on macOS, `<install dir>\resources\engine\tinytex\bin\windows\` on Windows), then
+  on macOS, `<install dir>\resources\engine\tinytex\bin\windows\` on Windows,
+  `/opt/SponsorJobs/resources/engine/tinytex/bin/x86_64-linux/` from the .deb on Linux), then
   falls back to a system TeX as before. No PATH involved. `PDFLATEX` still overrides both.
 - `latex_check.py --pdflatex <bundle> --reference <system pdflatex>` builds all 16 templates
   with both and compares page count, text, a pixel diff and the PDF streams. Against
@@ -176,6 +180,9 @@ distribution, not a checkout.
 ## Not done yet
 
 - **Code signing.** Unsigned, SmartScreen will warn on first run. Needs a real certificate.
-- **macOS / Linux.** The spec is cross-platform; `tailor.iss` is Windows-only. macOS needs
-  a `.app` bundle + notarisation.
+- **Notarisation.** macOS (Apple Silicon and Intel) ships ad-hoc signed, not notarised.
+- **Linux.** `release.yml` builds an AppImage and a .deb on Ubuntu 22.04 (glibc 2.35 or newer).
+  Neither is signed. The AppImage needs FUSE 2 (`libfuse2`) to start, and on Ubuntu 24.04 or
+  newer AppArmor blocks the Chromium sandbox an AppImage relies on, so the .deb (whose install
+  script sets up the sandbox and an AppArmor profile) is the one to recommend on Ubuntu/Debian.
 - **Updates.** No updater. Today a new version means running the new installer.

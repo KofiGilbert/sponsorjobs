@@ -4,7 +4,9 @@ name: release
 #
 #   git tag v0.1.0 && git push origin v0.1.0
 #
-# or run it by hand from the Actions tab with an existing tag. Each OS job builds the
+# or run it by hand from the Actions tab with an existing tag. Run it with dry_run=true (any
+# branch, tag optional) to build and check every installer WITHOUT publishing anything: the
+# installers are then only kept as workflow artifacts for 7 days. Each OS job builds the
 # Python engine with PyInstaller (packaging/tailor.spec), then wraps it with
 # electron-builder (shell-electron/package.json "build"). Neither build is signed with a
 # paid certificate: Windows ships unsigned (SmartScreen warns once), macOS is ad-hoc signed
@@ -17,9 +19,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build and publish (e.g. v0.1.0)"
-        required: true
+        description: "Existing tag to build and publish (e.g. v0.1.0). Optional with dry_run."
+        required: false
         type: string
+      dry_run:
+        description: "Build and check the installers only: no release, nothing published"
+        required: false
+        type: boolean
+        default: false
 
 # Read-only by default. Only the publish job, which attaches the installers to the release,
 # can write to the repository.
@@ -28,6 +35,7 @@ permissions:
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
+  DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
   # No Developer ID certificate yet; stop electron-builder looking for one in the keychain.
   CSC_IDENTITY_AUTO_DISCOVERY: "false"
   PYTHONUTF8: "1"
@@ -45,14 +53,39 @@ jobs:
             label: windows-x64
             eb_args: --win
             asset_glob: shell-electron/release/*.exe
-          # macos-latest runs on Apple Silicon, which is the only Mac target we ship
-          # (electron-builder "mac.target.arch" is arm64). PyInstaller builds for the
-          # machine it runs on, so this produces an arm64 engine.
+          # PyInstaller builds the engine for the machine it runs on (no cross-compiling), so
+          # each Mac installer is built on a runner of its own architecture, and eb_args names
+          # that same architecture (package.json's dmg target leaves the arch to this flag).
+          # macos-latest runs on Apple Silicon: SponsorJobs-<v>-arm64.dmg.
           - os: macos-latest
             label: macos-arm64
             eb_args: --mac --arm64
             asset_glob: shell-electron/release/*.dmg
+          # Intel Macs: macos-15-intel is GitHub's x86_64 macOS runner (the last one; supported
+          # until about fall 2027). SponsorJobs-<v>-x64.dmg.
+          - os: macos-15-intel
+            label: macos-x64
+            eb_args: --mac --x64
+            asset_glob: shell-electron/release/*.dmg
+          # Linux x64: an AppImage (runs on most distributions) and a .deb (Ubuntu, Debian).
+          # Built on the older Ubuntu LTS so the engine needs only that glibc (2.35) or newer.
+          - os: ubuntu-22.04
+            label: linux-x64
+            eb_args: --linux --x64
+            asset_glob: |
+              shell-electron/release/*.AppImage
+              shell-electron/release/*.deb
     steps:
+      # A real release always names its tag (pushed, or typed in); only a dry run may build a
+      # branch without one.
+      - name: Check what is being built
+        shell: bash
+        run: |
+          if [ "$DRY_RUN" != "true" ] && [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "${{ inputs.tag }}" ]; then
+            echo "::error::Name an existing tag, or run with dry_run=true"; exit 1
+          fi
+          echo "building ${TAG} (dry run: ${DRY_RUN})"
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: ${{ inputs.tag || github.ref }}
@@ -104,6 +137,36 @@ jobs:
           exe=dist/SponsorJobs/SponsorJobs; [ -f "$exe.exe" ] && exe="$exe.exe"
           "$exe" --selftest-https
 
+      # The frozen engine starts with no window and serves: started the way the desktop shell
+      # starts it (TAILOR_SERVER_ONLY, a session token), it must answer /api/health and prove it
+      # holds that token (/api/session/proof, the shell's own check). A throwaway data folder and
+      # port, so nothing here touches a person's data. macOS and Linux (Windows has no shell job
+      # control worth trusting here; its engine is proven by the steps around this one).
+      - name: Start the engine headless and check it answers
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          d="$(mktemp -d)"; port=57123; token="$(openssl rand -hex 32)"
+          RESUME_AGENT_DATA_DIR="$d" RESUME_AGENT_CRED_FILE="$d/credentials.env" TAILOR_SERVER_ONLY=1 \
+            TAILOR_PORT=$port TAILOR_SESSION_TOKEN="$token" dist/SponsorJobs/SponsorJobs > "$d/engine.log" 2>&1 &
+          pid=$!
+          ok=""
+          for i in $(seq 1 90); do
+            if curl -fsS "http://127.0.0.1:$port/api/health" -H "X-Tailor-Session: $token" -o "$d/health.json"; then ok=1; break; fi
+            kill -0 $pid 2>/dev/null || break
+            sleep 2
+          done
+          if [ -z "$ok" ]; then echo "engine did not answer"; cat "$d/engine.log"; kill $pid 2>/dev/null; exit 1; fi
+          cat "$d/health.json"; echo
+          grep -q '"ok":[ ]*true' "$d/health.json"
+          n="$(openssl rand -hex 16)"
+          want="$(printf 'sj-engine:%s' "$n" | openssl dgst -sha256 -hmac "$token" | awk '{print $NF}')"
+          got="$(curl -fsS "http://127.0.0.1:$port/api/session/proof?n=$n" | python -c 'import json,sys; print(json.load(sys.stdin)["proof"])')"
+          [ "$got" = "$want" ] || { echo "session proof mismatch"; kill $pid; exit 1; }
+          echo "engine answered on $(uname -sm) and proved its session"
+          kill $pid; wait $pid 2>/dev/null || true
+          rm -rf "$d"
+
       # The installer carries its own LaTeX, so nobody installs MacTeX or MiKTeX: a pinned
       # TinyTeX (TeX Live's own pdflatex, only the packages the templates use; see
       # packaging/README.md). It goes in dist/SponsorJobs/tinytex, next to the engine
@@ -118,7 +181,8 @@ jobs:
           key: tinytex-${{ matrix.label }}-${{ hashFiles('packaging/install_tinytex.py', 'packaging/texlive-packages.txt') }}
 
       # tlmgr checks TeX Live's signatures with GnuPG and stops without it (install_tinytex.py).
-      # The Windows runner has it with Git; make sure the Mac runner has it too.
+      # The Windows runner has it with Git and the Linux runner ships it; make sure the Mac
+      # runners have it too.
       - name: Make sure GnuPG is there
         if: steps.tinytex-cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
         shell: bash
@@ -157,11 +221,19 @@ jobs:
           "$exe" --prerender-previews --check
 
       # The installer file names carry package.json's version (SponsorJobs-Setup-<v>.exe,
-      # SponsorJobs-<v>-arm64.dmg). Make that the tag's version so the asset matches the release.
+      # SponsorJobs-<v>-arm64.dmg, SponsorJobs-<v>-x64.dmg, SponsorJobs-<v>-x64.AppImage,
+      # SponsorJobs-<v>-x64.deb). Make that the tag's version so the asset matches the release.
+      # A dry run of a branch has no tag: package.json's own version, marked as a dry run.
       - name: Set the shell version from the tag
         shell: bash
         working-directory: shell-electron
-        run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+        run: |
+          if [ "$DRY_RUN" = "true" ] && [ -z "${{ inputs.tag }}" ]; then
+            v="$(node -p 'require("./package.json").version')-dryrun.${GITHUB_RUN_NUMBER}"
+          else
+            v="${TAG#v}"
+          fi
+          npm version "$v" --no-git-tag-version --allow-same-version
 
       - name: Install the shell
         working-directory: shell-electron
@@ -176,6 +248,35 @@ jobs:
         shell: bash
         run: ls -la shell-electron/release
 
+      # The Linux installer, installed and opened the way a person would: the .deb goes in with
+      # apt (its own script sets up the Chromium sandbox and, on Ubuntu 24+, the AppArmor
+      # profile), then the app starts under a virtual display and must bring its engine up
+      # from resources/engine on the app's own port. Proves the packed app, the fuses and the
+      # engine path on Linux, not just the engine on its own.
+      - name: Install the .deb and open the app headless (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+          sudo apt-get install -y -qq ./shell-electron/release/*.deb
+          ls -la /opt/SponsorJobs | head -20
+          test -x /opt/SponsorJobs/resources/engine/SponsorJobs
+          log="$(mktemp)"; token="$(openssl rand -hex 32)"
+          # The shell takes a test's session token from TAILOR_SESSION_TOKEN (main.js), so this
+          # check can call the engine the app itself started.
+          TAILOR_SESSION_TOKEN="$token" xvfb-run -a /opt/SponsorJobs/sponsorjobs --disable-gpu > "$log" 2>&1 &
+          ok=""
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:57000/api/health -H "X-Tailor-Session: $token"; then ok=1; break; fi
+            sleep 2
+          done
+          echo; tail -40 "$log"
+          pkill -f /opt/SponsorJobs/sponsorjobs || true
+          pkill -f /opt/SponsorJobs/resources/engine/SponsorJobs || true
+          [ -n "$ok" ] || { echo "the installed app did not bring its engine up"; exit 1; }
+          echo "installed app started its engine"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: installer-${{ matrix.label }}
@@ -186,6 +287,8 @@ jobs:
   publish:
     name: Attach to the release
     needs: build
+    # A dry run stops at the workflow artifacts: no release is created or changed.
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -209,7 +312,7 @@ jobs:
         run: |
           f="src/docs/release-notes/${TAG}.md"
           if [ -f "$f" ]; then cp "$f" notes.md; else
-            printf 'SponsorJobs %s for macOS (Apple Silicon) and Windows. Install steps: https://sponsorjobs.ai/download\n' "$TAG" > notes.md
+            printf 'SponsorJobs %s for macOS (Apple Silicon and Intel), Windows and Linux. Install steps: https://sponsorjobs.ai/download\n' "$TAG" > notes.md
           fi
           cat notes.md
 
@@ -222,6 +325,8 @@ jobs:
           files: |
             assets/*.exe
             assets/*.dmg
+            assets/*.AppImage
+            assets/*.deb
           fail_on_unmatched_files: true
           generate_release_notes: false
           draft: false

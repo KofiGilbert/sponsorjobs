@@ -3,3 +3,9 @@
 pyinstaller
 setuptools
 wheel
+
+# Intel Macs (the macos-15-intel release runner). onnxruntime (photo OCR) and cryptography (App
+# Lock) stopped publishing macOS x86_64 wheels after these versions, and the release installs
+# wheels only. Every other platform keeps the newer versions: uv --universal locks both.
+onnxruntime<1.24 ; sys_platform == 'darwin' and platform_machine == 'x86_64'
+cryptography<49 ; sys_platform == 'darwin' and platform_machine == 'x86_64'

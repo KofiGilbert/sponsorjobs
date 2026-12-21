@@ -11,7 +11,9 @@
     "dist:mac": "electron-builder --mac",
     "dist:mac:dir": "electron-builder --mac --dir",
     "test:e2e-pane": "node e2e-pane-zoom.mjs",
-    "test:e2e-agent": "node e2e-agent.mjs"
+    "test:e2e-agent": "node e2e-agent.mjs",
+    "dist:linux": "electron-builder --linux",
+    "dist:linux:dir": "electron-builder --linux --dir"
   },
   "devDependencies": {
     "electron": "^44.9.1",
@@ -68,12 +70,7 @@
     },
     "mac": {
       "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64"
-          ]
-        }
+        "dmg"
       ],
       "category": "public.app-category.productivity",
       "icon": "../ui/static/icon.png",
@@ -81,6 +78,29 @@
       "hardenedRuntime": false
     },
     "dmg": {
+      "artifactName": "SponsorJobs-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "../ui/static/icon.png",
+      "executableName": "sponsorjobs",
+      "synopsis": "Tailored resumes and job applications",
+      "maintainer": "BlackOrigin <support@sponsorjobs.ai>",
+      "vendor": "BlackOrigin",
+      "desktop": {
+        "entry": {
+          "Name": "SponsorJobs"
+        }
+      }
+    },
+    "appImage": {
+      "artifactName": "SponsorJobs-${version}-${arch}.${ext}"
+    },
+    "deb": {
       "artifactName": "SponsorJobs-${version}-${arch}.${ext}"
     },
     "afterPack": "scripts/after-pack.js",
