@@ -6,6 +6,8 @@ Website visitors have no app, so the broker holds their prompt. It is the app's 
 changes what differs for a visitor: who they are, what to decline, the trial button and the
 hand-off by e-mail.
 
+When orb/site_sales_playbook.md exists, the text between its ===== lines becomes a SALES section.
+
 Nothing in it changes between questions (no date, no person), so the broker's prompt cache serves
 it. Run after changing an article, help_prompt.md or the WEBSITE section:
 
@@ -73,9 +75,11 @@ Handing off on the website:
 Writing:
 - Answer in the visitor's language. In English write "resume", never "CV".
 - No em dashes or en dashes. Use a comma or a full stop.
-- Keep it short, as above.
+- Keep it short, as above."""
 
-Output on the website: the same JSON object as under OUTPUT, with one more field, "trial":
+SALES_FILE = ROOT / "orb" / "site_sales_playbook.md"
+
+WEBSITE_OUTPUT = """Output on the website: the same JSON object as under OUTPUT, with one more field, "trial":
 {"message": "<what the visitor reads>", "escalate": false, "escalate_reason": null, "summary": null, "sources": ["<article id>"], "language": "en", "trial": false}
 - "trial": true only when a "Start your free trial" button under the message would help."""
 
@@ -89,12 +93,28 @@ def _help():
     return h
 
 
+def sales_section() -> str:
+    """orb/site_sales_playbook.md as the SALES section: the text between its first two ===== lines
+    (the whole file when it has none); "" when the file is missing or empty."""
+    if not SALES_FILE.exists():
+        return ""
+    raw = SALES_FILE.read_text(encoding="utf-8")
+    parts = raw.split("\n=====\n")
+    body = (parts[1] if len(parts) >= 3 else raw).strip()
+    if not body:
+        return ""
+    return ("SALES (how to help a visitor decide; the WEBSITE rules above still apply, and every fact "
+            "still comes from the articles)\n" + body)
+
+
 def site_prompt() -> str:
-    """The app's help prompt with every article, then the WEBSITE section."""
+    """The app's help prompt with every article, then the WEBSITE section, the SALES section (when
+    orb/site_sales_playbook.md has one) and the website's output format."""
     h = _help()
     h.articles.cache_clear()
     h.system_prompt.cache_clear()
-    return h.system_prompt() + "\n\n" + WEBSITE
+    sales = sales_section()
+    return h.system_prompt() + "\n\n" + WEBSITE + ("\n\n" + sales if sales else "") + "\n\n" + WEBSITE_OUTPUT
 
 
 def render() -> str:

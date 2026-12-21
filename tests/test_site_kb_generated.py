@@ -32,14 +32,31 @@ def test_site_prompt_is_the_app_prompt_plus_the_website_section():
     b = _build()
     prompt = b.site_prompt()
     assert prompt.startswith(h.system_prompt())
-    assert prompt.endswith(b.WEBSITE)
-    for k in ('"trial"', "https://sponsorjobs.ai/pricing.html", "replies by email", "Let me bring in someone from our", "Never talk about limits", "not legal or immigration advice"):
+    assert b.WEBSITE in prompt
+    assert prompt.endswith(b.WEBSITE_OUTPUT)
+    assert '"trial"' in b.WEBSITE_OUTPUT
+    for k in ("https://sponsorjobs.ai/pricing.html", "replies by email", "Let me bring in someone from our", "Never talk about limits", "not legal or immigration advice"):
         assert k in b.WEBSITE
     for a in h.articles():
         assert f"[{a['id']}] {a['title']}" in prompt
     # byte-stable for the prompt cache: no date, and the copy rules hold
-    assert not re.search(r"\b20\d\d-\d\d-\d\d\b", b.WEBSITE)
-    assert not DASH.search(b.WEBSITE)
+    assert not re.search(r"\b20\d\d-\d\d-\d\d\b", b.WEBSITE + b.sales_section())
+    assert not DASH.search(b.WEBSITE + b.WEBSITE_OUTPUT + b.sales_section())
+
+
+def test_sales_playbook_becomes_the_sales_section(tmp_path, monkeypatch):
+    b = _build()
+    assert b.sales_section().startswith("SALES")
+    assert b.sales_section() in b.site_prompt()
+    assert "Recommend the free trial" in b.sales_section()
+    assert "placeholder" not in b.sales_section()          # only the text between the ===== lines
+    plain = tmp_path / "plain.md"
+    plain.write_text("Be honest.\n", encoding="utf-8")
+    monkeypatch.setattr(b, "SALES_FILE", plain)
+    assert b.sales_section().endswith("Be honest.")
+    monkeypatch.setattr(b, "SALES_FILE", tmp_path / "missing.md")
+    assert b.sales_section() == ""
+    assert "SALES" not in b.site_prompt().split("WEBSITE (this section")[1]
 
 
 def test_generated_file_holds_the_prompt_as_one_string():
