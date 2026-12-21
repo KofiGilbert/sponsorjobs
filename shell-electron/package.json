@@ -21,7 +21,7 @@
     "dist:linux:dir": "electron-builder --linux --dir"
   },
   "devDependencies": {
-    "electron": "^44.9.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.15.3",
     "playwright": "^1.62.1"
   },
