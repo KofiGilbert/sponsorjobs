@@ -49,7 +49,8 @@ def test_the_bubble_steps_aside_for_the_chat_and_the_page():
     body = _fn(APP, "bgPaint")
     assert 'curViewName() === "resume"' in body and "MINI && MINI.open" in body
     # repainted when the chat changes, the small chat opens or closes, and the page changes
-    assert "SJWorkspace.buildTick(); bgPaint(); })" in APP
+    i = APP.index("let BG_LATE = 0;")
+    assert "SJWorkspace.buildTick();\n    bgPaint();" in APP[i:i + 600]
     assert "bgPaint();" in _fn(APP, "miniOpen") and "bgPaint();" in _fn(APP, "miniClose")
     assert "bgPaint()" in _fn(APP, "showView")
     # a new question: one look and one chime, keyed so it never repeats
@@ -140,11 +141,11 @@ def test_tracker_says_a_built_resume_is_ready():
 
 def test_a_real_question_is_answered_in_the_bubble():
     paint = _fn(APP, "bgPaint")
-    assert "if (ask) bgAskBox(box, decline);" in paint
+    assert "else if (ask) bgAskBox(box, decline);" in paint
     box = _fn(APP, "bgAskBox")
     assert 'el("input", "bb-ask-in")' in box and "sendTurn(v, esc(v))" in box
     assert '#declineRequiredAction button' in box and 'orb.bg.leaveOff' in box
-    assert "BG_BUILD.returning === false" in box          # Upload only for someone with nothing saved
+    assert "orb.bg.upload" not in box                      # a typed question has no Upload button
     # the job's button never asks: Tailoring... until it is ready
     btns = _fn(APP, "bgJobBtns")
     assert "Answer Maud" not in APP and 'OT("orb.bg.btnBusy", "Tailoring...")' in btns
@@ -179,3 +180,65 @@ def test_an_off_screen_autofill_bar_never_rests_maud():
     # display:none, so a size test blanked every mood and she never looked at the person
     assert 'window.Panel.isOpen("browser"))) return "";' in body
     assert "getBoundingClientRect" not in body
+
+
+def test_maud_writes_from_the_press_of_tailor_2026_12_20():
+    # the owner: "why has Maud's animation stopped tailoring when the resume is not ready". The read
+    # of the job ("Reading the job...") is part of the tailoring: Maud writes through it, as she does
+    # for a job pasted on Home (withWorking), and hands on to the build's own writing (sendTurn)
+    body = _fn(APP, "tailorJob")
+    start = body.index("orbWriting(+1)")
+    assert start < body.index('api("/api/session/start_job"')
+    # never left writing: a question, an error or the hand-on all end this one
+    assert "finally { unwrite(); }" in body
+    assert body.index("bgAfterStart(st)") < body.rindex("unwrite()")
+
+
+def test_a_question_before_any_writing_reaches_the_bubble_2026_12_20():
+    # the owner: "it has been tailoring forever, it is stuck". The question came while sendTurn still
+    # counted as busy, the chat never changed again, and the bubble said "Reading the job..." for
+    # good. The chat's watcher reads the line again once the turn has settled.
+    i = APP.index("let BG_LATE = 0;")
+    watcher = APP[i:i + 600]
+    assert "bgPaint();" in watcher and "BG_LATE = setTimeout(" in watcher
+
+
+def test_the_resume_maud_asked_for_is_one_upload_button_2026_12_21():
+    # Kofi: "if it is just an upload we are looking for i don't think we need two buttons, we just
+    # need an upload button". The opening asks for the resume only, and its bubble has one button
+    # that opens the file picker in the same click (Maud's own window, data-pick).
+    paint = _fn(APP, "bgPaint")
+    assert "if (ask && BG_BUILD.wantsResume) bgUploadBtn(box);" in paint
+    up = _fn(APP, "bgUploadBtn")
+    assert 'OT("orb.bg.upload", "Upload your resume")' in up and 'up.setAttribute("data-pick", "file")' in up
+    assert "input" not in up and "orb.bg.send" not in up
+    assert 'BG_BUILD.wantsResume = !!st.wants_resume' in _fn(APP, "applyState")
+    orb = (ROOT / "ui" / "static" / "orb.js").read_text(encoding="utf-8")
+    core = (ROOT / "ui" / "static" / "orb_core.js").read_text(encoding="utf-8")
+    assert '"data-pick"' in orb and '"data-pick"' in core
+    assert 'if (t.dataset.pick === "file") { const f = document.querySelector("#ocFile"); if (f) f.click(); }' in orb
+    for lang in ("en", "de", "es", "fr", "pt"):
+        words = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
+        assert words.get("orb.bg.upload"), lang
+    # the engine says when the opening is still waiting for the resume
+    src = pathlib.Path(ROOT / "ui" / "session.py").read_text(encoding="utf-8")
+    assert '"wants_resume": bool(not self.returning' in src
+    assert "or just tell me about yourself" not in src
+
+
+def test_a_new_session_hands_its_id_to_the_page_2026_12_21():
+    # the chat header said "Globex · BI Analyst" while Initech was written: the start answered
+    # without the new session's id, so the page kept the earlier one
+    app_py = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
+    assert "return jsonify(session.start())" not in app_py
+    assert app_py.count('return jsonify({**session.start(), "session_id": str(session.jobname)})') == 2
+
+
+def test_a_resume_with_a_question_left_is_never_called_ready_2026_12_21():
+    # after Save on the file Maud asked for, she asked for the degree, then a second line said
+    # "Your resume is ready." with Open resume, which opened an empty resume page
+    i = APP.index('if (job && r.state) {')
+    block = APP[i:i + 1400]
+    gate = block.index('if (!(st.pdf && (st.phase === "review" || st.phase === "done"))) return;')
+    assert gate < block.index('OT("upl.ready", "Your resume is ready.")')
+    assert gate > block.index("applyState(r.state)")

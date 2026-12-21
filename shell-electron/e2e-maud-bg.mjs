@@ -17,6 +17,7 @@
 import { spawn, spawnSync } from "child_process";
 import crypto from "crypto";
 import fs from "fs";
+import http from "http";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -42,7 +43,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 if ([9233, 57010, 57000, 9223].includes(PORT) || [9233, 57010, 57000, 9223].includes(CDP)) { console.error("those ports belong to the dev app"); process.exit(2); }
 
 // ---- 1. a throwaway data folder with a saved profile ------------------------------------------
+// A signed-in account (2026-12-20): Maud waits for one (orbGated), and this run's fresh data had
+// none, so "Maud is on" failed. A tiny fake broker answers the account and usage calls (an active
+// trial); the engine's credentials file carries a fake token. Nothing reaches the real broker.
+const BPORT = Number(process.env.NC_BROKER || 57145);
+const BROKER = `http://127.0.0.1:${BPORT}`;
+if ([9233, 57010, 57000, 9223].includes(BPORT)) { console.error("that port belongs to the dev app"); process.exit(2); }
+const json = (res, status, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(status, { "content-type": "application/json", "content-length": b.length }); res.end(b); };
+const broker = http.createServer((req, res) => {
+  const p = new URL(req.url, BROKER).pathname;
+  const now = Math.floor(Date.now() / 1000);
+  if (p === "/health") return json(res, 200, { ok: true, real_providers: true });
+  if (p === "/account/register") return json(res, 200, { token: "fake-anon" });
+  if (p === "/account/me") return json(res, 200, { account_id: "acct-maudbg", email: "ama.mensah@example.com" });
+  if (p === "/me/usage") return json(res, 200, { plan: "free", tier: "free", access: "trial", preview_size: 10, packages_left: 3,
+    trial: { state: "active", ends_at: now + 5 * 86400, resumes_left: 3, resumes_total: 3, ended_reason: null } });
+  if (p === "/plans" || p === "/offers" || p.startsWith("/billing")) return json(res, 200, { plans: [], offers: [] });
+  return json(res, 404, { error: "not found" });
+}).listen(BPORT, "127.0.0.1");
+
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "sj-maudbg-"));
+fs.writeFileSync(path.join(DATA, "credentials.env"), "TAILOR_ACCOUNT_TOKEN=fake-maudbg-token\nTAILOR_ACCOUNT_EMAIL_LINKED=1\n");
 const seed = spawnSync(PY, ["-c", `
 import os, sys
 sys.path.insert(0, ${JSON.stringify(REPO)})
@@ -97,6 +118,7 @@ check("seeded a throwaway profile and two saved jobs", /ok/.test(seed.stdout));
 
 // ---- 2. the engine on the test model (the shell reuses it), then the real app -----------------
 const engineEnv = { ...process.env, RESUME_AGENT_DATA_DIR: DATA, RESUME_AGENT_DEV: "1", RESUME_AGENT_FAKE_LLM: "1",
+                    TAILOR_EDITION: "official", TAILOR_BROKER_URL: BROKER, JOBS_FEED_URL: BROKER + "/v1/feed", JOBS_FIRST_CRAWL: "0",
                     RESUME_AGENT_CRED_FILE: path.join(DATA, "credentials.env"), TAILOR_SERVER_ONLY: "1",
                     TAILOR_PORT: String(PORT), TAILOR_SESSION_TOKEN: SESSION };
 const engine = spawn(PY, ["-m", "ui.app"], { cwd: REPO, env: engineEnv, stdio: ["ignore", "ignore", "pipe"] });
@@ -106,6 +128,7 @@ let app = null;
 const cleanup = async () => {
   try { if (app) await app.close(); } catch {}
   try { engine.kill(); } catch {}
+  try { broker.close(); } catch {}
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch {}
 };
 process.on("SIGINT", async () => { await cleanup(); process.exit(130); });
@@ -119,6 +142,10 @@ if (!up) { await cleanup(); process.exit(1); }
 
 const exe = fs.existsSync(path.join(HERE, "node_modules", "electron")) ? undefined
   : MAIN_NM + "/electron/dist/Electron.app/Contents/MacOS/Electron";
+// A returning person: onboarding and the Apply setup were done long ago (they cover the window).
+for (const [u, b] of [["/api/onboarding/state", { seen: true, done: true }], ["/api/apply-setup/state", { seen: true }]]) {
+  await fetch(BASE + u, { method: "POST", headers: { ...SH, "Content-Type": "application/json" }, body: JSON.stringify(b) }).catch(() => null);
+}
 app = await electron.launch({
   executablePath: exe,
   args: [HERE, "--user-data-dir=" + path.join(DATA, "electron")],
@@ -126,7 +153,8 @@ app = await electron.launch({
   env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined, PATH: "/opt/homebrew/bin:" + process.env.PATH,
          TAILOR_PYTHON: PY, RESUME_AGENT_DATA_DIR: DATA, RESUME_AGENT_DEV: "1", RESUME_AGENT_FAKE_LLM: "1",
          RESUME_AGENT_CRED_FILE: path.join(DATA, "credentials.env"), TAILOR_SESSION_TOKEN: SESSION,
-         TAILOR_PORT: String(PORT), TAILOR_CDP_PORT: String(CDP) },
+         TAILOR_EDITION: "official", TAILOR_BROKER_URL: BROKER, JOBS_FEED_URL: BROKER + "/v1/feed", JOBS_FIRST_CRAWL: "0",
+         TAILOR_KEEP_BROKER: "1", TAILOR_PORT: String(PORT), TAILOR_CDP_PORT: String(CDP) },
 });
 const JD = "Acme Corp\nData Analyst\nChicago, IL\n\nAcme Corp is hiring a Data Analyst to build data pipelines and dashboards for the "
   + "finance team. You will own ETL in Airflow, write SQL and Python, build Tableau and Looker dashboards, run A/B testing, and "
@@ -153,6 +181,37 @@ async function orbEval(expr, shotName) {
   ws.close();
   return res && res.result ? res.result.value : null;
 }
+// A real (trusted) click on Maud's "Upload your resume" with the file picker caught over CDP, so no
+// file window opens on screen: the picker must open in that click, and the file goes in it.
+async function orbPick(file) {
+  const list = await fetch("http://127.0.0.1:" + CDP + "/json/list").then((r) => r.json()).catch(() => []);
+  const p = list.find((t) => /\/orb(\?|$)/.test(t.url));
+  if (!p) return "no Maud page";
+  const ws = new WebSocket(p.webSocketDebuggerUrl);
+  let n = 0, chooser = null;
+  const call = (method, params) => new Promise((resolve) => {
+    const id = ++n;
+    const on = (m) => { const d = JSON.parse(m.data); if (d.id === id) { ws.removeEventListener("message", on); resolve(d.result || d.error); } };
+    ws.addEventListener("message", on);
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); if (d.method === "Page.fileChooserOpened") chooser = d.params; });
+  await new Promise((r) => { ws.onopen = r; });
+  await call("Page.enable", {});
+  await call("Page.setInterceptFileChooserDialog", { enabled: true });
+  const r = await call("Runtime.evaluate", { returnByValue: true, expression: `(() => { const b = document.querySelector('#orbBubble button[data-pick="file"]');
+    if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 }; })()` });
+  const at = r && r.result && r.result.value;
+  if (!at) { ws.close(); return "no Upload button"; }
+  for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+  for (let t = 0; t < 5000 && !chooser; t += 100) await sleep(100);
+  if (!chooser) { ws.close(); return "no picker"; }
+  await sleep(900);   // the app opens the chat at the question meanwhile
+  await call("DOM.setFileInputFiles", { files: [file], backendNodeId: chooser.backendNodeId });
+  await call("Page.setInterceptFileChooserDialog", { enabled: false });
+  ws.close();
+  return "ok";
+}
 const ORB_STATE = `(() => { const p = document.querySelector("#orbChat"); const vis = (e) => !!e && !e.hidden && e.getClientRects().length > 0;
   return JSON.stringify({ open: vis(p), big: !!p && p.classList.contains("is-big"), w: p ? Math.round(p.getBoundingClientRect().width) : 0,
     msgs: [...document.querySelectorAll("#ocList .oc-msg")].map((m) => m.className.replace("oc-msg ", "") + ": " + (m.querySelector(".oc-text")?.textContent || "").slice(0, 70)),
@@ -173,6 +232,10 @@ const waitBubble = async (pred, ms = 30000) => {
 try {
   const win = await app.firstWindow();
   await win.waitForLoadState("domcontentloaded");
+  await win.waitForFunction(() => !!document.querySelector(".sidebar") && !!window.SJWorkspace, null, { timeout: 90000 });
+  // ...and Maud's welcome and tour were seen: then the page loads again as on a later start.
+  await win.evaluate(() => { try { localStorage.setItem("sj_orb_welcome", "1"); localStorage.removeItem("sj_orb_tour_due"); } catch {} });
+  await win.reload();
   await win.waitForFunction(() => !!document.querySelector(".sidebar") && !!window.SJWorkspace, null, { timeout: 90000 });
   await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setContentSize(1440, 860); w.center(); });
   check("the app window opens", true, await win.title());
@@ -240,6 +303,10 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   check("Tailor & apply keeps the job board on screen; the button says Tailoring...", b0.view === "view-jobs" && b0.btn === "Tailoring...", JSON.stringify(b0));
   const busy = await waitBubble((b) => b.vis && /reading|matching|writing|job/i.test(b.text), 8000);
   check("Maud's bubble says the step", busy.vis && !busy.btns.length, JSON.stringify(busy));
+  // (2026-12-20, the owner: "why has Maud's animation stopped tailoring when the resume is not
+  // ready") she writes from the press of Tailor, while the job is still being read
+  const pose0 = await orbEval(`document.querySelector("#orbRoot")?.dataset.state || ""`);
+  check("Maud writes from the press, while the job is read", pose0 === "writing", JSON.stringify({ pose0, bubble: busy.text }));
   await shot("1-tailoring");
   // watch every bubble until the page opens: never a question, never an answer box
   const said = new Set(); let asked = false, btnLabels = new Set(), orbStates = new Set(), redrawn = 0, openEarly = false;
@@ -347,38 +414,60 @@ print("ok" if m.load("default") is None else "still there")`], { encoding: "utf8
   await win.waitForSelector('#feedDetail [data-fd-tailor="mock:initech-da"]:visible', { timeout: 20000 });
   await win.evaluate(() => { window.__seen = []; });
   await win.click('#feedDetail [data-fd-tailor="mock:initech-da"]:visible');
-  const q = await waitBubble((b) => b.vis && /\?/.test(b.text), 60000);
-  const qx = JSON.parse((await orbEval(`(() => { const i = document.querySelector("#orbBubble input"); return JSON.stringify({ inp: !!i, ph: i && i.placeholder }); })()`)) || "{}");
+  const q = await waitBubble((b) => b.vis && b.btns.length > 0, 60000);
+  const qx = JSON.parse((await orbEval(`(() => { const i = document.querySelector("#orbBubble input"); return JSON.stringify({ inp: !!i }); })()`)) || "{}");
   const jb = await win.evaluate(() => document.querySelector('#feedDetail [data-fd-tailor="mock:initech-da"]').textContent.trim());
-  check("a real question: the updates stop and the bubble asks it, with a box, Send and Upload",
-        qx.inp && qx.ph === "Type your answer" && q.btns.includes("Send") && q.btns.includes("Upload a resume"), JSON.stringify({ q, qx }));
+  // (2026-12-21, Kofi) Maud asked for the resume: one Upload button, no box, no Send
+  check("Maud asks a new person for the resume, with one Upload your resume button and no box",
+        /Upload your resume/.test(q.text) && JSON.stringify(q.btns) === JSON.stringify(["Upload your resume"]) && !qx.inp, JSON.stringify({ q, qx }));
   check("the job's button still says Tailoring...", jb === "Tailoring...", jb);
   check("still on the job board; Maud's chat not opened", (await win.evaluate(() => document.querySelector(".view.is-active").id)) === "view-jobs" && !q.chat);
   await shot("4-question");
-  // type the answer in the bubble's box, as the person would
-  await orbEval(`(() => { const i = document.querySelector("#orbBubble input"); i.focus(); return true; })()`);
-  const orbPage = (await app.windows()).find((w) => /\/orb(\?|$)/.test(w.url()));
-  if (orbPage) { await orbPage.type("#orbBubble input", "Chess, running"); await orbPage.press("#orbBubble input", "Enter"); }
-  else {
-    await orbEval(`(() => { const i = document.querySelector("#orbBubble input"); i.value = "Chess, running"; i.dispatchEvent(new Event("input", { bubbles: true }));
-      i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
+  // press it as the person would: the file picker opens in that click and the resume goes in
+  const resumeFile = path.join(DATA, "Jordan Lee resume.txt");
+  fs.writeFileSync(resumeFile, ["Jordan Avery Lee", "jordan.lee@example.com | (312) 555-0147", "EXPERIENCE",
+    "Northwind Analytics, Chicago, IL", "Data Analyst, 2022 to 2025",
+    "Built weekly sales dashboards in Tableau used by 40 store managers.",
+    "EDUCATION", "Lakeshore State University, B.S. in Statistics, 2022", "SKILLS", "Python, SQL, Tableau"].join("\n"));
+  const picked = await orbPick(resumeFile);
+  check("one click on Upload your resume opens the file picker", picked === "ok", picked);
+  let up = {};
+  for (let t = 0; t < 30000; t += 500) {
+    up = await orbState();
+    if (up.msgs && up.msgs.some((m) => /Jordan Lee resume/.test(m)) && up.msgs.length && /^agent/.test(up.msgs[up.msgs.length - 1]) && !/Reading/.test(up.msgs[up.msgs.length - 1])) break;
+    await sleep(500);
   }
-  await sleep(600);
-  const said3 = await win.evaluate(() => [...document.querySelectorAll("#chatScroll .msg.user")].map((m) => m.textContent.trim()).pop() || "");
-  check("the answer typed in the bubble went to Maud", /Chess, running/.test(said3), said3);
+  await orbState("5-uploaded");
+  check("the resume lands in Maud's chat, open at the question", up.open && (up.msgs || []).some((m) => /Jordan Lee resume/.test(m)), JSON.stringify(up.msgs || []).slice(-400));
+  check("no 'What would you like me to do with it?' after the resume Maud asked for",
+        !(up.msgs || []).some((m) => /what would you like me to do/i.test(m)) && !(up.btns || []).some((b) => /my profile|ask me/i.test(b)), JSON.stringify({ msgs: (up.msgs || []).slice(-3), btns: up.btns }));
+  // Save on the review, as the person would (Kofi pressed it, 2026-12-21): the job board stays,
+  // the review and the file line stay in the chat, and Maud asks what is still missing
+  await orbEval(`(() => { const b = [...document.querySelectorAll("#ocList .oc-btn")].find((x) => x.textContent.trim() === "Save"); if (b) b.click(); return !!b; })()`);
+  let sv = {};
+  for (let t = 0; t < 30000; t += 500) {
+    sv = await orbState();
+    const last = (sv.msgs || [])[(sv.msgs || []).length - 1] || "";
+    if (/^is-agent/.test(last) && /\?|added|ready/i.test(last) && !/Here is exactly/.test(last)) break;
+    await sleep(500);
+  }
+  await sleep(1500);
+  sv = await orbState("5b-saved");
+  check("after Save the file line and the review stay in Maud's chat",
+        (sv.msgs || []).some((m) => /Jordan Lee resume/.test(m)) && (sv.msgs || []).some((m) => /Here is exactly/.test(m)), JSON.stringify(sv.msgs || []).slice(-500));
+  const lastFull = await win.evaluate(() => { const m = [...document.querySelectorAll("#chatScroll .msg")].pop(); return m ? m.className + ": " + m.textContent.replace(/\s+/g, " ").trim() : ""; });
+  check("after Save Maud asks what is missing, and never says it is ready",
+        !(sv.msgs || []).some((m) => /is ready/i.test(m)) && /agent/.test(lastFull) && /\?/.test(lastFull) && !/is ready/i.test(lastFull), lastFull.slice(0, 300));
   const seen3 = await win.evaluate(() => window.__seen.slice());
-  check("still on the job board after answering", (await win.evaluate(() => document.querySelector(".view.is-active").id)) === "view-jobs", seen3.join(" > "));
-  const after = await waitBubble((b) => b.vis, 8000);
-  const orbVis = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const v = (w.contentView.children || []).find((c) => /\/orb/.test(c.webContents.getURL())); return v ? JSON.stringify({ vis: v.getVisible ? v.getVisible() : null, b: v.getBounds() }) : "none"; });
-  check("after the answer Maud is still there and the bubble says what is next", after.vis, JSON.stringify(after) + " " + orbVis);
-  await shot("5-answered");
+  check("still on the job board after the upload", (await win.evaluate(() => document.querySelector(".view.is-active").id)) === "view-jobs", seen3.join(" > "));
 
   // ---- 4. Maud's chat has the upload button ----------------------------------------------------
-  await orbEval(`document.querySelector("#orb").click()`);
-  await sleep(700);
+  if (!(await orbState()).open) { await orbEval(`document.querySelector("#orb").click()`); await sleep(700); }
   const att = await orbEval(`(() => { const a = document.querySelector("#ocAttach"), i = document.querySelector("#ocIn");
     return !!a && a.getClientRects().length > 0 && a.getBoundingClientRect().right <= i.getBoundingClientRect().left + 1 && a.getAttribute("aria-label"); })()`);
-  check("Maud's chat has the upload button at the left of the box", /Upload a resume, transcript or certificate/.test(att || ""), String(att));
+  const sub = await orbEval(`(() => { const e = document.querySelector("#ocSub"); return e && !e.hidden ? e.textContent : ""; })()`);
+  check("the chat header never names an earlier resume while this one is written", !/Globex|Acme/.test(sub || ""), JSON.stringify(sub));
+  check("Maud's chat has the upload button at the left of the box", /attach a file|upload/i.test(att || ""), String(att));
   await shot("6-chat-upload");
   const seenAll = await win.evaluate(() => window.__seen.slice());
   check("the chat screen was never on show", !seen1.concat(seen2, seen3, seenAll).includes("view-builder"));

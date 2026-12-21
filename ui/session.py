@@ -4844,14 +4844,15 @@ class WebIntake:
                               company=self.company,
                               ask="whether anything is new or changed since last time, or to "
                                   "tailor what is on file to this job")
-        text = (f"I've read {role_phrase}{where}. <b>Upload your existing resume</b> "
-                "(Word, PDF, PowerPoint, or a photo/scan) and I'll pull in the details, or just "
-                "tell me about yourself: your name, schools, and work history. Either way I'll only "
+        # (2026-12-21, Kofi) the opening asks for one thing, the resume, and the bubble under it
+        # has one Upload button; someone without a file can still type in Maud's chat
+        text = (f"I've read {role_phrase}{where}. <b>Upload your resume</b> "
+                "(Word, PDF, PowerPoint, or a photo) and I'll pull in the details. I'll only "
                 "ask about anything that's missing.")
         return self._fact("opening", text, returning=False, job_role=self.role, company=self.company,
-                          ask="upload their existing resume (Word, PDF, PowerPoint, or a photo), "
-                              "or tell you their name, schools and work history; you only ask "
-                              "about what is missing")
+                          ask="upload their resume (Word, PDF, PowerPoint, or a photo); if they "
+                              "have none, they can tell you their name, schools and work history; "
+                              "you only ask about what is missing")
 
     # ------------------------------------------------------------------ client state
     def _ats_note(self) -> str:
@@ -4885,6 +4886,10 @@ class WebIntake:
             "template_sections": list(self.sections or []),
             "step": "review" if self.stage in ("review", "done") else "details",
             "returning": self.returning,
+            # (2026-12-21, Kofi) a new person with no background yet: Maud's opening asked for their
+            # resume, so her bubble offers one Upload button (no answer box, no Send)
+            "wants_resume": bool(not self.returning and not ((self.essentials or {}).get("experience")
+                                                             or (self.essentials or {}).get("education"))),
             # A returning user with a real saved profile can build in ONE click,
             # no conversation, the autonomous "just build it" path (CLAUDE.md §4c).
             "can_autobuild": bool(self.returning and (self.saved_profile or {}).get("experience")

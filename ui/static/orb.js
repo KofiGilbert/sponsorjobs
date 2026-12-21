@@ -15,7 +15,7 @@
   if (!S || !root) return;
 
   const TAGS = new Set(["span", "div", "button", "ol", "ul", "li", "input", "strong", "em", "b", "i", "p", "small"]);
-  const ATTRS = ["title", "aria-label", "aria-pressed", "aria-expanded", "placeholder"];
+  const ATTRS = ["title", "aria-label", "aria-pressed", "aria-expanded", "placeholder", "data-pick"];
   let data = { labels: {} };
   let treeKey = "";
   let chimeSeen = 0;
@@ -76,6 +76,9 @@
   bubble.addEventListener("click", (e) => {
     const t = e.target.closest("button");
     if (!t || !bubble.contains(t) || t.disabled) return;
+    // (2026-12-21) "Upload your resume": the file picker opens in this same click (it needs the
+    // click), while the app opens the chat at the question, where the file then lands
+    if (t.dataset.pick === "file") { const f = document.querySelector("#ocFile"); if (f) f.click(); }
     S.event({ kind: "act", op: "click", p: pathOf(t), label: t.textContent || "" });
   });
   bubble.addEventListener("input", (e) => {
