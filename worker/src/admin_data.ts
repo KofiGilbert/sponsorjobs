@@ -431,7 +431,7 @@ export async function recentActivity(db: D1Database, limit = 8): Promise<Activit
 
 export const ACTION_LABEL: Record<string, string> = {
   give_plan: "Give plan", give_pass: "Give plan", reveal_email: "Showed e-mail", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
-  set_free_pool: "Trial AI limit", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back",
+  set_free_pool: "Trial AI limit", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back", ai_credit_low: "AI credit low", set_ai_credit: "AI credit balance",
   support_reply: "Support reply", support_close: "Close case",
   invite_add: "Invite testers", invite_remove: "Remove invite", tester_settings: "Tester settings",
 };
@@ -439,7 +439,7 @@ export const ACTION_LABEL: Record<string, string> = {
 /** (2026-12-10) The outage alerts of the last 7 days, newest first (src/outage.ts writes them). */
 export async function recentAlerts(db: D1Database, now: number, limit = 10): Promise<AuditRow[]> {
   return (await db.prepare("SELECT id, at, admin, action, target, detail, reason FROM admin_actions " +
-    "WHERE action IN ('ai_outage', 'ai_recovered', 'test_alert') AND at >= ? ORDER BY id DESC LIMIT ?")
+    "WHERE action IN ('ai_outage', 'ai_recovered', 'ai_credit_low', 'test_alert') AND at >= ? ORDER BY id DESC LIMIT ?")
     .bind(now - 7 * 86_400, limit).all<AuditRow>()).results;
 }
 

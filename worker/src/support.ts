@@ -29,6 +29,7 @@
 import { identify } from "./accounts";
 import { type Env } from "./env";
 import { complete } from "./anthropic";
+import { addSpend } from "./ai_credit";
 import { chicagoDayOf, helpModel } from "./metering";
 import { countSend, mailerFrom } from "./mailer";
 
@@ -387,7 +388,7 @@ export async function coachDraft(env: Env, c: SupportCase, msgs: SupportMessage[
   const note = cleanText(rawNote, COACH_MAX_INSTRUCTION);
   if (note.length < 3) throw new SupportError("Type what Maud should tell them first.");
   if (!env.ANTHROPIC_API_KEY) throw new SupportError("Maud cannot draft right now: the AI is not configured. Write the reply yourself.");
-  let out: { text: string; stop_reason?: string | null };
+  let out: { text: string; stop_reason?: string | null; cost_micro?: number };
   try {
     out = await complete(env.ANTHROPIC_API_KEY, { model: helpModel(env), prompt: "", system: COACH_SYSTEM, maxTokens: COACH_MAX_TOKENS, effort: "low",
       messages: [{ role: "user", content: `CONVERSATION:\n${transcriptFor(c, msgs)}\n\nTEAM NOTE: ${note}` }] });
@@ -395,6 +396,7 @@ export async function coachDraft(env: Env, c: SupportCase, msgs: SupportMessage[
     console.error(`coach draft for ${c.ref} failed:`, err instanceof Error ? err.message : err);
     throw new SupportError("Maud could not draft that just now. Try again, or write the reply yourself.");
   }
+  await addSpend(env, out.cost_micro ?? 0, Math.floor(Date.now() / 1000));
   const text = String(out.text ?? "").trim().replace(/^["'“]+|["'”]+$/g, "").replace(DASHES, ", ").trim();
   if (!text || out.stop_reason === "refusal") throw new SupportError("Maud could not draft that. Write the reply yourself.");
   return cleanText(text, MAX_TEAM_MESSAGE);

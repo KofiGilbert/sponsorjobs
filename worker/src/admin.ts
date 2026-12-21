@@ -22,6 +22,7 @@
 // src/access.ts first. Output never contains a token, a token hash, a code hash, a salt, or a
 // forwarded mail's code or link: the queries select only the columns they show.
 
+import { CreditError, creditView, setCredit } from "./ai_credit";
 import { verifyAccess } from "./access";
 import { type Env, intVar } from "./env";
 import { type AiState, aiStatus, describeAi } from "./outage";
@@ -387,10 +388,11 @@ async function railData(env: Env, nowMs: number, stats?: Stats) {
     stats ? Promise.resolve(stats) : collectStats(env, nowMs), poolSetting(env), revenue(env, nowMs), feed(nowMs), githubRuns(env, nowMs),
     recentActivity(env.DB, 6), suspendedCount(env.DB), cfUsage(env, nowMs), recentAlerts(env.DB, now).catch(() => [] as AuditRowT[]),
     waitingCount(env.DB).catch(() => 0)]);
+  const credit = await creditView(env.DB).catch(() => undefined);
   const cf = { usage: cfu, verdict: cfVerdict(cfu) };
-  const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts });
+  const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts, credit });
   const contacts = st.recent_users.map((r) => ({ account_id: r.account_id, email: r.email }));
-  return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, notice: cfBanner(cf.verdict), support,
+  return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, credit, notice: cfBanner(cf.verdict), support,
            rail: rail({ attention: att, activity, contacts, now }) };
 }
 
@@ -443,6 +445,14 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
         return back(withFlash("/testers", "ok", done) + hash);
       } catch (e) {
         if (e instanceof TesterError) return back(withFlash("/testers", "err", e.message) + hash);
+        throw e;
+      }
+    }
+    if (path === "/settings/ai-credit") {
+      try {
+        return back(withFlash("/alerts", "ok", await setCredit(env, admin, await formOf(req), now)) + "#ai-credit");
+      } catch (e) {
+        if (e instanceof CreditError) return back(withFlash("/alerts", "err", e.message) + "#ai-credit");
         throw e;
       }
     }
@@ -540,7 +550,7 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   }
   if (path === "/alerts") {
     const [rd, ai] = await Promise.all([railData(env, nowMs), aiStatusRow(env.DB)]);
-    return page("alerts", "Alerts", alertsPage({ stats: rd.stats, env, ai, alerts: rd.alerts, now }), { rd });
+    return page("alerts", "Alerts", alertsPage({ stats: rd.stats, env, ai, alerts: rd.alerts, now, credit: rd.credit }), { rd });
   }
   if (path === "/audit") {
     const before = Number.parseInt(url.searchParams.get("before") ?? "", 10);

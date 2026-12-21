@@ -10,6 +10,7 @@ import {
 import { GIFT_LABEL, GIFT_PLANS, MAX_INTERVIEWS } from "./admin_actions";
 import { type CfUsage, type CfVerdict, cfCard } from "./admin_cf";
 import type { Env } from "./env";
+import { type CreditView, usd2 } from "./ai_credit";
 import { BILLING_URL } from "./outage";
 import type { RunOutcomes, StopGroup } from "./stoplog";
 import { minutesCard } from "./admin_testers";
@@ -40,13 +41,22 @@ export const personHtml = (email: string | null | undefined, id: string) =>
 export interface Attention { level: "bad" | "warn" | "ok"; text: string; sub?: string; href?: string; icon?: string }
 
 export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue; feed: Feed; runs: Runs; env: Env;
-                               now: number; suspended: number; cf?: CfVerdict; alerts?: AuditRow[] }): Attention[] {
+                               now: number; suspended: number; cf?: CfVerdict; alerts?: AuditRow[]; credit?: CreditView }): Attention[] {
   const out: Attention[] = [];
   const { stats: s, now } = o;
   if (o.cf?.level === "pay") out.push({ level: "bad", icon: "card", text: "Time to switch to Workers Paid ($5 a month)", sub: o.cf.reasons[0], href: "/health#cloudflare" });
   else if (o.cf?.level === "close") out.push({ level: "warn", icon: "card", text: "Getting close to the Cloudflare free plan", sub: o.cf.reasons[0], href: "/health#cloudflare" });
   if (s.ai.state === "company_outage") out.push({ level: "bad", icon: "bug", text: "The company AI key is failing", sub: ago(s.ai.since, now), href: "/alerts" });
   else if (s.ai.state === "transient") out.push({ level: "warn", icon: "bug", text: "The last AI call was rate limited", sub: ago(s.ai.since, now), href: "/alerts" });
+  // (2026-12-21) the company AI credit, counted down (src/ai_credit.ts): under the warning amount it
+  // says so here until the balance is typed in again; never typed in, it asks for it once set up
+  const cr = o.credit;
+  if (cr?.set && cr.low) {
+    out.push({ level: "bad", icon: "card", text: cr.left <= 0 ? "AI credit may be used up: top up now" : `AI credit is low: about ${usd2(cr.left)} left`,
+               sub: `Warning set at ${usd2(cr.warn)}`, href: "/alerts#ai-credit" });
+  } else if (cr && !cr.set) {
+    out.push({ level: "warn", icon: "card", text: "Type the AI credit balance to get low-credit warnings", href: "/alerts#ai-credit" });
+  }
   // (2026-12-10) outage alerts live here, not on Telegram: an outage that came and went in the last
   // day, and a test alert for ten minutes
   const back = (o.alerts ?? []).find((a) => a.action === "ai_recovered");
@@ -439,6 +449,10 @@ function alertDetail(a: AuditRow): string {
     const cause = /^Cause: (.*)$/m.exec(a.detail)?.[1] ?? "unknown";
     return `${esc(cause.slice(0, 90))} <a href="${BILLING_URL}" target="_blank" rel="noopener noreferrer">Check billing</a>`;
   }
+  if (a.action === "ai_credit_low") {
+    const left = /about (-?\$[\d.]+) left/.exec(a.detail)?.[1];
+    return `${left ? `About ${esc(left)} left. ` : ""}<a href="${BILLING_URL}" target="_blank" rel="noopener noreferrer">Top up</a>`;
+  }
   if (a.action === "ai_recovered") {
     const down = /\(down (\d+) min/.exec(a.detail)?.[1];
     return down ? `Calls go through again after ${esc(down)} min` : "Calls go through again";
@@ -446,12 +460,33 @@ function alertDetail(a: AuditRow): string {
   return "Test alert";
 }
 
+/** The company AI credit (src/ai_credit.ts): what is left by our count, and the form to type the
+ * balance the Anthropic Console shows and the amount to be warned under. */
+function creditCard(c: CreditView | undefined, now: number): string {
+  if (!c) return "";
+  const state = !c.set ? badge("Not set", "warn") : c.low ? badge("Low", "bad") : badge("OK", "ok");
+  const rows: Array<[string, string]> = c.set ? [
+    ["Left (our count)", `<b>${esc(usd2(c.left))}</b>`],
+    ["Balance typed in", `${esc(usd2(c.balance))}, ${esc(ago(c.set_at ?? now, now))}`],
+    ["Spent since", esc(usd2(c.spent))],
+    ["Warn under", esc(usd2(c.warn))],
+  ] : [["Left (our count)", "Not set yet"], ["Warn under", esc(usd2(c.warn))]];
+  const form = `<form class="act" method="post" action="/settings/ai-credit"><div class="row">` +
+    `<label class="muted small" style="display:grid;gap:4px;flex:0 1 150px">Balance now, $<input type="text" name="balance" inputmode="decimal" required placeholder="52.40"></label>` +
+    `<label class="muted small" style="display:grid;gap:4px;flex:0 1 150px">Warn me under, $<input type="text" name="warn" inputmode="decimal" value="${esc(String(c.warn))}"></label>` +
+    `<button class="btn primary" type="submit" style="align-self:end">Save</button></div>` +
+    `<p class="muted small">Type the balance the <a href="${BILLING_URL}" target="_blank" rel="noopener noreferrer">Anthropic Console</a> shows after each top-up. ` +
+    `Only calls made by SponsorJobs are counted, so the real balance can be a little lower.</p></form>`;
+  return card("AI Credit", mini(rows) + form, { span: 2, id: "ai-credit", aside: state });
+}
+
 export function alertsPage(o: { stats: Stats; env: Env; ai: { state: string; since: number; last_seen: number; last_alert_at: number | null; note: string } | null;
-                                alerts: AuditRow[]; now: number }): string {
+                                alerts: AuditRow[]; now: number; credit?: CreditView }): string {
   const { stats: s, now } = o;
   const e = s.sign_in_emails;
   const stateBadge = s.ai.state === "ok" ? badge("Working", "ok") : s.ai.state === "transient" ? badge("Busy", "warn") : badge("Down", "bad");
-  const kind = (a: AuditRow) => a.action === "ai_outage" ? badge("Outage", "bad") : a.action === "ai_recovered" ? badge("Back", "ok") : badge("Test", "warn");
+  const kind = (a: AuditRow) => a.action === "ai_outage" ? badge("Outage", "bad") : a.action === "ai_recovered" ? badge("Back", "ok")
+    : a.action === "ai_credit_low" ? badge("Low credit", "bad") : badge("Test", "warn");
   return title("Alerts") +
     kpi("AI Key", s.ai.state === "ok" ? "Working" : s.ai.state === "transient" ? "Busy" : "Down", { tone: "a" }) +
     kpi("Last Alert", o.alerts[0] ? ago(o.alerts[0].at, now) : "None", { tone: "b" }) +
@@ -463,6 +498,7 @@ export function alertsPage(o: { stats: Stats; env: Env; ai: { state: string; sin
       ["Cause", o.ai?.note ? esc(o.ai.note.slice(0, 40)) : "None"],
       ["Alerted", o.ai?.last_alert_at ? esc(when(o.ai.last_alert_at, now)) : "Never"],
     ]), { span: 2 }) +
+    creditCard(o.credit, now) +
     card("Recent Alerts", table(["When", "Kind", "Detail"], o.alerts.map((a) => [esc(when(a.at, now)), kind(a),
       `<span class="wrapc">${alertDetail(a)}</span>`]), "None in the last 7 days"),
       { span: 2, aside: `<form method="post" action="/admin/test-alert"><button class="btn primary" type="submit">Send test alert</button></form>` });
