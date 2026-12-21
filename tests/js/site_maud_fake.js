@@ -7,7 +7,7 @@
 //
 // Canned replies by the words of the message:
 //   "cost" or "price"   an answer with bullets and a Start free trial button
-//   "person" or "human" an answer with a Talk to a person button
+//   "person" or "human" first time: Maud asks what they need; again: a Talk to a person button
 //   "team"              the chat moves to our team (mode "human"); later messages: a short receipt
 //   "spam"              429, too many messages at once
 //   "botcheck"          403 bot_check the first time in a session, then an answer
@@ -52,6 +52,11 @@ function createFake() {
         actions: [{ type: "trial" }] }];
     }
     if (m.includes("person") || m.includes("human")) {
+      // AI first: the first ask gets Maud's own help; asking again offers the team
+      if (!s.askedPerson) {
+        s.askedPerson = true;
+        return [200, { reply: "I can help with most questions about SponsorJobs. What do you need help with?", actions: [] }];
+      }
       return [200, { reply: "I can pass this to our team.", actions: [{ type: "handoff" }] }];
     }
     return [200, { reply: "SponsorJobs finds jobs at employers with real H-1B records and tailors your resume to each one. The free trial lasts 7 days or 3 tailored resumes.\n\nMore on the [Help page](/help.html).",

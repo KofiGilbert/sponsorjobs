@@ -888,7 +888,7 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .mc-ts { flex: none; display: flex; justify-content: center; padding: 4px 16px 0; }
 
 /* the input pill */
-.mc-ask { flex: none; display: flex; align-items: flex-end; gap: 6px; margin: 10px 16px 6px; padding: 6px 6px 6px 16px;
+.mc-ask { flex: none; display: flex; align-items: flex-end; gap: 6px; margin: 10px 16px 16px; padding: 6px 6px 6px 16px;
   border-radius: 16px; background: #FFFFFF; box-shadow: 0 0 0 1px var(--line), 0 0 8px rgba(0, 0, 0, .1); }
 .mc-ask:focus-within { box-shadow: 0 0 0 1.5px #1E5BFF, 0 0 8px rgba(0, 0, 0, .08); }
 .mc-in { flex: 1 1 auto; min-width: 0; height: 36px; max-height: 120px; padding: 7px 0; border: 0; outline: none; resize: none;
@@ -900,8 +900,6 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .mc-send:disabled { background: var(--bg-soft); color: #9A9EA7; cursor: default; }
 .mc-panel button:focus-visible, .mc-panel a:focus-visible { outline: 2px solid #1E5BFF; outline-offset: 2px; }
 
-.mc-ask:has(+ .mc-foot[hidden]) { margin-bottom: 16px; }
-.mc-foot { flex: none; display: flex; justify-content: center; padding: 2px 16px 12px; }
 .mc-quiet { border: 0; background: none; padding: 6px 4px; color: var(--mc-muted); font: 400 13px/16px var(--sans);
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .mc-quiet:hover { color: var(--mc-ink); }

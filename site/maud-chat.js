@@ -13,7 +13,9 @@
      GET  /site/case?session=  {ref, status, messages:[{sender:"user"|"maud"|"team", text, at}]}  404 none
    With mode:"human" the chat goes on with our team: each message is passed to them, and their
    replies come back through /site/case (polled every 30 s while the panel is open and the tab is
-   visible). Copy rule (Kofi, 12-21): the widget shows only the server's reply words; it never shows
+   visible). AI first (Kofi, 12-21, after Intercom Fin): the panel itself never offers a person;
+   the only ways to our team are a handoff action the server sends under an answer, and its
+   human mode. Copy rule (Kofi, 12-21): the widget shows only the server's reply words; it never shows
    a count, a limit, a reason code or how the hand-off works.
 
    Server words are never parsed as HTML: every node is built here and filled with textContent. */
@@ -272,12 +274,9 @@
   sendBtn.appendChild(icon(["M12 19V5", "M5 12l7-7 7 7"]));
   ask.appendChild(lab); ask.appendChild(input); ask.appendChild(sendBtn);
 
-  var foot = el("div", "mc-foot");
-  var personBtn = el("button", "mc-quiet", "Talk to a person"); personBtn.type = "button";
-  foot.appendChild(personBtn);
 
   panel.appendChild(head); panel.appendChild(list); panel.appendChild(chipsBox); panel.appendChild(tsBox);
-  panel.appendChild(ask); panel.appendChild(foot);
+  panel.appendChild(ask);
 
   var isOpen = false, busy = false, opener = null, pollTimer = null, rendered = false;
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -290,15 +289,12 @@
   // the team can write here once the chat is with them, or once a person was asked for
   function withTeam() { return st.mode === "human" || !!st.email; }
 
-  // the quiet "Talk to a person" link: not while the form is open or once our team has the chat
-  function footSync() { foot.hidden = withTeam() || !!(formLi && formLi.parentNode); }
   function setMode(mode) {
     st.mode = mode === "human" ? "human" : "ai";
     var human = st.mode === "human";
     subEl.textContent = human ? SUB_HUMAN : SUB_AI;
     input.placeholder = human ? PH_HUMAN : PH_AI;
     panel.classList.toggle("is-human", human);
-    footSync();
     if (withTeam()) startPoll(); else stopPoll();
   }
 
@@ -443,11 +439,10 @@
     });
     formLi.appendChild(form);
     list.appendChild(formLi);
-    footSync();
     scrollEnd();
     if (isOpen) email.focus();
   }
-  function closeForm() { if (formLi && formLi.parentNode) formLi.parentNode.removeChild(formLi); formLi = null; footSync(); }
+  function closeForm() { if (formLi && formLi.parentNode) formLi.parentNode.removeChild(formLi); formLi = null; }
 
   // ---- sending -------------------------------------------------------------------------------------
   function chatOnce(text, token) {
@@ -488,8 +483,8 @@
       } else if (r.status === 429) {
         push({ k: "note", t: reply || "Thanks, our team has your messages and will reply soon." });
       } else {
-        // 503, a second bot check, or no connection: the server's words if it sent any
-        push({ k: "maud", t: (r.status === 503 && reply) || ERR_LINE, actions: actions.length ? actions : [{ type: "handoff" }] });
+        // 503, a second bot check, or no connection: the server's words and actions if it sent any
+        push({ k: "maud", t: (r.status === 503 && reply) || ERR_LINE, actions: actions });
       }
       save();
       sendBtn.disabled = !input.value.trim();
@@ -561,7 +556,6 @@
 
   bubble.addEventListener("click", function () { open(bubble); });
   closeBtn.addEventListener("click", close);
-  personBtn.addEventListener("click", function () { openForm(false); });
 
   function focusables() {
     return Array.prototype.filter.call(

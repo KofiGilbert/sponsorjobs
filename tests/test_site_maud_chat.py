@@ -44,6 +44,14 @@ def test_never_explains_limits_or_escalation():
     assert "d.left" not in JS and "d.reason" not in JS, "the widget never shows a count or a reason code"
 
 
+def test_ai_first_no_person_offered_by_the_panel():
+    """Kofi, 12-21 (Intercom Fin's pattern): the panel never offers a person by itself. The
+    only ways to the hand-off form are a handoff action from the server and its human mode."""
+    assert "mc-foot" not in JS and "mc-foot" not in (SITE / "styles.css").read_text(encoding="utf-8")
+    assert JS.count('"Talk to a person"') == 2, "only the server action's button and the form title"
+    assert '[{ type: "handoff" }]' not in JS, "the widget never adds a handoff action of its own"
+
+
 def test_server_words_never_become_markup():
     assert "innerHTML" not in JS and "insertAdjacentHTML" not in JS and "outerHTML" not in JS
     assert "document.write" not in JS and "eval(" not in JS

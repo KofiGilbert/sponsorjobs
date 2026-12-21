@@ -90,7 +90,9 @@ async function sendText(page, text) {
     assert(greet.includes("Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"), "greeting: " + greet);
     assert(await page.locator(".mc-chip").count() === 4, "four suggestion chips");
     assert((await page.textContent(".mc-sub")) === "Answers about SponsorJobs", "header line");
-    assert(await page.isVisible(".mc-foot .mc-quiet"), "quiet Talk to a person link in the footer");
+    // AI first: nothing in the panel offers a person before Maud has answered
+    assert(!(await page.textContent("#maud-chat")).includes("Talk to a person"), "no person offered up front");
+    assert(await page.locator(".mc-foot").count() === 0, "no footer link");
     await page.waitForFunction(() => window.__tsRenders === 1);
     assert(seen.turnstile === 1, "Turnstile loads once, when the panel opens");
     assert(fake.log.filter((l) => l.path === "/site/event" && l.body.type === "open").length === 1, "one open event");
@@ -141,7 +143,7 @@ async function sendText(page, text) {
     // 503: the error line and a Talk to a person button
     await sendText(page, "is it down");
     assert((await lastMsg(page).textContent()).includes("I couldn't answer just now. Try again in a moment."), "503 line");
-    assert(await lastMsg(page).locator(".mc-pill").count() === 1, "503 offers a person");
+    assert(await lastMsg(page).locator(".mc-pill").count() === 0, "the widget never adds a person by itself");
 
     // 429: only the server's words
     await sendText(page, "spam spam");
@@ -149,6 +151,10 @@ async function sendText(page, text) {
 
     // the hand-off form, prefilled with the last question
     await sendText(page, "Can I talk to a person?");
+    assert(await page.locator(".mc-pill").count() === 0, "the first ask gets Maud's help, not a person");
+    assert((await lastMsg(page).textContent()).includes("What do you need help with?"), "Maud asks what they need");
+    await sendText(page, "Can I talk to a person?");
+    assert(await lastMsg(page).locator(".mc-pill").count() === 1, "asking again offers the team (server action)");
     await lastMsg(page).locator(".mc-pill").click();
     await page.waitForSelector(".mc-card");
     assert(await page.evaluate(() => document.activeElement.type) === "email", "focus moves to the email box");
@@ -223,7 +229,6 @@ async function sendText(page, text) {
     await sendText(p2, "I need the team for this");
     assert((await p2.textContent(".mc-sub")) === "You're talking to our team", "header line in team mode");
     assert((await p2.getAttribute("#mc-in", "placeholder")) === "Write to our team", "placeholder in team mode");
-    assert(await p2.isHidden(".mc-foot"), "the footer link hides while the team has the chat");
     await p2.waitForSelector(".mc-card");
     assert((await p2.textContent(".mc-card-t")) === "What's the best email to reach you?", "email prompt");
     assert(await p2.locator(".mc-card textarea").count() === 0, "email only: the message is already sent");
