@@ -474,12 +474,28 @@ function destroyPane() {
 //    only here, in the main process: never the engine, the model, the broker, a log or the page's
 //    view (agent_view.js shows a password box's value as hidden).
 let sessionKeep = null, vault = null;
+// On Linux, safeStorage is only as strong as the desktop's keyring (GNOME Keyring / KWallet). With
+// none it falls back to "basic_text", a fixed key built into Chromium, and still reports
+// encryption as available. Saved sign-ins there would be as good as plain text, so on such a
+// desktop the stores count encryption as unavailable and keep nothing (as macOS and Windows would
+// with no keychain). Only after app ready: the backend is unknown before.
+const keptSafe = {
+  isEncryptionAvailable() {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    if (process.platform !== "linux") return true;
+    let backend = "";
+    try { backend = String(safeStorage.getSelectedStorageBackend() || ""); } catch (e) { backend = ""; }
+    return backend !== "" && backend !== "basic_text" && backend !== "unknown";
+  },
+  encryptString: (s) => safeStorage.encryptString(s),
+  decryptString: (b) => safeStorage.decryptString(b),
+};
 function signinStores() {
   if (vault) return;
   const dir = app.getPath("userData");
-  sessionKeep = sessionKeepMod.createSessionKeep({ cookies: session.defaultSession.cookies, safe: safeStorage,
+  sessionKeep = sessionKeepMod.createSessionKeep({ cookies: session.defaultSession.cookies, safe: keptSafe,
     file: path.join(dir, "job-site-sessions.bin"), log: debugLine || undefined });
-  vault = signinVault.createVault({ safe: safeStorage, file: path.join(dir, "job-site-signins.bin") });
+  vault = signinVault.createVault({ safe: keptSafe, file: path.join(dir, "job-site-signins.bin") });
 }
 const hostOfUrl = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ""; } };
 

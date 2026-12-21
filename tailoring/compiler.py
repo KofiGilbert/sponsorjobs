@@ -58,6 +58,8 @@ def no_window_kwargs() -> dict:
 # it in a folder called this, next to the frozen engine executable:
 #   macOS:   SponsorJobs.app/Contents/Resources/engine/tinytex/bin/universal-darwin/pdflatex
 #   Windows: <install dir>\resources\engine\tinytex\bin\windows\pdflatex.exe
+#   Linux:   /opt/SponsorJobs/resources/engine/tinytex/bin/x86_64-linux/pdflatex (the .deb; the
+#            AppImage mounts the same layout)
 BUNDLED_TEX_DIRNAME = "tinytex"
 
 # Variables that point kpathsea at ANOTHER TeX tree. A bundled pdflatex finds its own tree from

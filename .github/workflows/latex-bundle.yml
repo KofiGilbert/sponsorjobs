@@ -1,7 +1,8 @@
 name: bundled-latex
 
 # Proves the LaTeX the installers carry (packaging/install_tinytex.py) still builds every
-# resume template, on the two platforms we ship: macOS Apple Silicon and Windows x64. It
+# resume template, on every platform we ship: macOS Apple Silicon, macOS Intel, Windows x64 and
+# Linux x64, each on the same runner release.yml builds that installer on. It
 # installs the pinned TinyTeX exactly as .github/workflows/release.yml does, then compiles
 # every template as the INSTALLED engine would find it, and fails if any template fails or is
 # not exactly one page.
@@ -51,6 +52,10 @@ jobs:
             label: macos-arm64
           - os: windows-latest
             label: windows-x64
+          - os: macos-15-intel
+            label: macos-x64
+          - os: ubuntu-22.04
+            label: linux-x64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
@@ -78,7 +83,8 @@ jobs:
           key: tinytex-${{ matrix.label }}-${{ hashFiles('packaging/install_tinytex.py', 'packaging/texlive-packages.txt') }}
 
       # tlmgr checks TeX Live's signatures with GnuPG and stops without it (install_tinytex.py).
-      # The Windows runner has it with Git; make sure the Mac runner has it too.
+      # The Windows runner has it with Git and the Linux runner ships it; make sure the Mac
+      # runners have it too.
       - name: Make sure GnuPG is there
         if: steps.tinytex-cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
         shell: bash
