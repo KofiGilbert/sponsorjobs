@@ -223,7 +223,7 @@
     if (!cur || !shown || !wrap) return;
     if (Date.now() < glideUntil) return;               // mid-glide: it lands where it was sent
     if (!cur.el || !cur.el.isConnected) { hide(); return; }
-    const ra = cur.on || cur.modal ? { rect: cur.el.getBoundingClientRect() } : readingArea(cur.el);
+    const ra = cur.on || cur.modal || cur.own ? { rect: cur.el.getBoundingClientRect() } : readingArea(cur.el);
     const r = ra.rect;
     if (!visible(r) || (!cur.modal && coverOf(cur.el))) { wrap.classList.remove("on"); return; }
     const m = spot(r, cur.on);
@@ -531,7 +531,9 @@
         if (ok) cur = { el: h, label: t, modal: true };
         return ok;
       }
-      const ra = opts && opts.on ? { rect: el.getBoundingClientRect(), group: null } : readingArea(el);
+      // (2026-12-20) opts.own: the element itself, never its group (the tour names one checkbox of a
+      // list; Autofill's reading area would park the arrow at the list's middle for each of them)
+      const ra = opts && (opts.on || opts.own) ? { rect: el.getBoundingClientRect(), group: null } : readingArea(el);
       let r = ra.rect;
       // a box inside a same-origin frame: add the frame's own place on the page
       let w = el.ownerDocument && el.ownerDocument.defaultView;
@@ -543,7 +545,7 @@
       }
       if (dx || dy) r = { left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy, width: r.width, height: r.height };
       const ok = point(r, label, opts);
-      if (ok) cur = dx || dy ? null : { el, label, on: !!(opts && opts.on), group: ra.group };      // a frame's element: placed once, not followed
+      if (ok) cur = dx || dy ? null : { el, label, on: !!(opts && opts.on), own: !!(opts && opts.own), group: ra.group };      // a frame's element: placed once, not followed
       return ok;
     } catch (e) { return false; }
   }

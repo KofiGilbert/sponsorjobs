@@ -280,6 +280,7 @@
     return data;
   }
   // A failed call: the pop-up its reason needs, and the Error to throw (also for multipart calls).
+  const tourRunning = () => { try { return !!(ORB && ORB.tour); } catch { return false; } };
   function apiFailed(r, data) {
     if (data.reason === "locked") showLock();      // App Lock engaged mid-session
     // No key yet: this is the moment it is needed, so ask for it right here (just in time),
@@ -287,7 +288,9 @@
     else if (data.reason === "no_key" && window.__openAiKeyBox) window.__openAiKeyBox();
     else if (data.reason === "out_of_credit" && window.__topup) window.__topup(data);   // pay as you go (2026-12-09)
     else if (data.reason === "credit_tokens_used") creditTokensUsed(data);
-    else if (data.reason) showOutage(data.reason, data.limit);
+    // (2026-12-20, the owner) never a pop-up over the tour: what it shows never calls for one, and
+    // a page it passes through says its own failure in place
+    else if (data.reason && !tourRunning()) showOutage(data.reason, data.limit);
     const err = new Error(data.error || ("HTTP " + r.status));
     err.reason = data.reason || "";
     err.data = data;
@@ -11659,7 +11662,37 @@
   }
   function closeIdeas() { const box = $("#projIdeas"); if (box) box.hidden = true; renderProjList(); }
   const skelCards = (n, hero) => Array.from({ length: n }, (_, i) => `<div class="proj-idea is-skel${hero && !i ? " is-hero" : ""}" style="--i:${i}" aria-hidden="true"><b class="tech-tile"></b><i></i><i></i><i></i><i></i></div>`).join("");
+  // (2026-12-20, the owner: the AI's "briefly unavailable" pop-up opened over the tour) the tour's
+  // Projects step shows the same sample ideas every time, for John Doe's role, never asking the AI:
+  // nothing to wait for, nothing to fail, no daily idea spent. Gone again once the tour has passed.
+  const TOUR_IDEAS = [
+    { title: "Visa Sponsor Job Tracker", repo: "visa-job-tracker", tech: "React",
+      pitch: "A web app that reads public job feeds, flags employers that sponsor visas, and charts openings by city.",
+      skills: ["React", "TypeScript", "Node.js", "PostgreSQL", "Docker"], gaps: ["TypeScript", "Docker"] },
+    { title: "Real-Time Chat Service", repo: "realtime-chat-service", tech: "Go",
+      pitch: "A small chat backend with rooms, presence and message history, load tested to 10,000 users.",
+      skills: ["Go", "WebSockets", "Redis", "Kubernetes"], gaps: ["Kubernetes"] },
+    { title: "Expense Insights Dashboard", repo: "expense-insights", tech: "Python",
+      pitch: "Upload a bank export and see where the money goes, month by month, with clear charts.",
+      skills: ["Python", "pandas", "SQL", "Streamlit"], gaps: ["Streamlit"] },
+    { title: "Tested REST API with CI", repo: "fastapi-ci-starter", tech: "FastAPI",
+      pitch: "A REST API with tests that run on every push and a one-command deploy.",
+      skills: ["FastAPI", "pytest", "GitHub Actions", "Docker"], gaps: ["GitHub Actions"] },
+  ];
+  function tourIdeasShow() {
+    // a real request still on its way is outrun (its answer, or its failure, is dropped)
+    IDEAS = { ...IDEAS, seq: IDEAS.seq + 1, role: "Software Engineer", source: "tour", query: "",
+              ideas: TOUR_IDEAS.map((x) => ({ ...x })), batches: [TOUR_IDEAS.length], moreBusy: false };
+    renderTargetChip(IDEAS.role, false);
+    renderIdeas();
+    refreshIdeasGitHub();
+  }
+  function tourIdeasGone() {
+    if (IDEAS.source !== "tour") return;
+    IDEAS = { ...IDEAS, role: "", source: "", query: "", ideas: [], batches: [] };
+  }
   async function loadIdeas(body) {
+    if (tourRunning() && curViewName() === "projects") { tourIdeasShow(); return; }
     const seq = ++IDEAS.seq;
     const grid = $("#projIdeasGrid");
     renderTargetChip(body.role != null ? body.role : IDEAS.role, true);
@@ -21523,7 +21556,9 @@
         // ring === false: a thing to read, not to click (the pointer and its words only, no ring)
         const rg = ring === false ? null : shown(ring) ? ring : n;
         d.unring();                             // the ring leaves with the pointer, never left behind
-        try { window.TailorPointer?.at(n, f ? OT(k, f) : "", { on: !!on, stay: true, now: true, glide: ms }); } catch { /* the words still say it */ }
+        // own: the one thing named, never the list it is in ("the mouse moved glitchy" through the visa
+        // ticks, 2026-12-20: each tick's arrow stayed at the list's middle while only its ring moved)
+        try { window.TailorPointer?.at(n, f ? OT(k, f) : "", { on: !!on, own: true, stay: true, now: true, glide: ms }); } catch { /* the words still say it */ }
         if (ms) await d.wait(ms);               // it lands: the ring, then its words (the overlay, at +30 ms)
         run.ringed = rg ? ringOn(rg) : null;
         return true;
@@ -21791,6 +21826,18 @@
     // it opens through its own click, and the record inside is shown year by year (2026-12-18)
     const rec = await d.find(() => $('#feedDetail .pz-fold[data-fold="visa"] .pz-fold-b'), 2500);
     if (rec) {
+      // (2026-12-20) with rows above it (a new person's sponsorship question, the ticked visas) the
+      // board runs past the window's bottom (the stylesheet's height, kept on purpose: the page fades
+      // and scrolls it), so the record's button sat half under the window's edge, its ring cut. While
+      // the tour shows it, the board ends at the window's bottom (fitFeedFail's room); put back after
+      const feed = $("#feed"), view = $("#view-jobs");
+      if (feed && view && feed.getBoundingClientRect().bottom > (window.innerHeight || 800)) {
+        const h0 = feed.style.height;
+        const pad = parseFloat(getComputedStyle(view).paddingBottom) || 0;
+        const room = Math.min(view.getBoundingClientRect().bottom - pad, window.innerHeight || 800) - feed.getBoundingClientRect().top;
+        feed.style.height = Math.max(300, Math.floor(room)) + "px";
+        d.later(() => { feed.style.height = h0; });
+      }
       await d.said(TOUR_LINE_WAIT_MS);
       maudSay("jobs_record");
       await d.go(rec, "orb.tour.ptr.record", "Its sponsor record, from government data", true);
@@ -21814,12 +21861,15 @@
     }
     d.unring();                              // the ring stays with what is on screen
     const tailor = await d.find(() => $("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open], #feedDetail [data-fd-signup]"), 2000);
-    // the job's head (its buttons) stays at the pane's top while it scrolls: straight there; only
-    // when it is out of sight is the pane taken back to the top first
-    if (det && det.scrollTop > 4 && !(tailor && d.whole(tailor))) {
+    // (2026-12-20, the owner: "she has to scroll back up to the JD before pressing the tailor and
+    // apply so it makes sense") "When one feels right" is said over the job itself: the pane goes back
+    // to its top (the title and the description) before the line, even though the head's buttons
+    // stayed in view the whole time
+    if (det && det.scrollTop > 4) {
       d.quiet();
       try { det.scrollTo({ top: 0, behavior: d.still ? "auto" : "smooth" }); } catch { det.scrollTop = 0; }
-      await d.wait(d.still ? 150 : 650);
+      for (let left = d.still ? 150 : 1400; left > 0 && det.scrollTop > 2; left -= 50) await d.wait(50);
+      await d.wait(d.still ? 0 : 250);
     }
     await d.said(TOUR_LINE_WAIT_MS);
     if (tailor) maudSay("jobs_tailor");
@@ -22272,6 +22322,10 @@
   }
   // Projects: the target role the ideas are for, the ideas, then Connect GitHub.
   async function tourProjects(d) {
+    // the tour's sample ideas (loadIdeas), shown even when the page had real ones open, and the
+    // page's own back once the tour has moved on
+    if (typeof tourIdeasShow === "function" && $("#projIdeas") && !$("#projIdeas").hidden && IDEAS.source !== "tour") tourIdeasShow();
+    d.later(() => { if (typeof tourIdeasGone === "function") tourIdeasGone(); });
     const target = await d.find(() => $("#projTargetChip") || $("#projTargetBox"), 4000);
     if (target) { await d.go(target, "orb.tour.ptr.target", "Your target role"); await d.wait(2000); }
     const idea = await d.find(() => $("#projIdeasGrid .proj-idea:not(.is-skel)"), 3000);
@@ -22328,6 +22382,9 @@ function tourPasteMenu(box) {
   return m;
 }
 
+// where Maud's words begin in interview_setup.mp3 ("Type the job title, | paste the job description,
+// | and attach the resume you sent. Every question will fit that job."), measured on the file
+const TOUR_IV_CUES = { paste: 1.61, attach: 3.3 };
 async function tourPrep(d) {
     const tile = await d.find(() => $("#tileRound1"), 3000);
     if (!tile) return;
@@ -22353,20 +22410,26 @@ async function tourPrep(d) {
     if (!role || !jd) return;
     const title = String((real && real.job.title) || "").trim();
     // (2026-12-20, the owner) Maud says what to give the practice (title, job description, the resume
-    // sent) as the pointer fills each one, then "You're ready" on Start: each line after the one before
+    // sent) as the pointer fills each one, then "You're ready" on Start: each line after the one before.
+    // (2026-12-20, the owner: "the mouse pointer did not move the speech speed") each move starts on its
+    // own words of the line (TOUR_IV_CUES: seconds into interview_setup.mp3 where "paste" and "attach"
+    // begin), the pointer already on the title box as she starts, the steps between short enough to fit
     await d.said(TOUR_LINE_WAIT_MS);
+    if (real) await d.go(role, "orb.tour.ptr.role", "The role you are interviewing for", true);
     maudSay("interview_setup");
+    const t0 = performance.now();
+    const cue = (s) => d.wait(d.still ? 0 : Math.max(0, Math.round(t0 + s * 1000 - performance.now())));
     if (real) {
-      await d.go(role, "orb.tour.ptr.role", "The role you are interviewing for", true);
       try { role.focus({ preventScroll: true }); } catch { /* typed all the same */ }
+      const per = Math.min(38, Math.floor(850 / Math.max(1, title.length)));   // typed while she says it
       for (let i = 1; i <= title.length; i++) {
         role.value = title.slice(0, i); PREP_APP.role = role.value;
-        await d.wait(d.still ? 0 : 38);
+        await d.wait(d.still ? 0 : per);
       }
-      await d.wait(400);
+      await cue(TOUR_IV_CUES.paste - 0.45);          // it lands on the box as "paste" begins
       await d.go(jd, "orb.tour.ptr.jd", "Paste the job description", true);
       try { jd.focus({ preventScroll: true }); } catch { /* pasted all the same */ }
-      await d.wait(250);
+      await d.wait(100);
       const text = String((DETAIL_CACHE[real.job.source_id] || {}).jd || real.jd).trim();
       // (2026-12-20, the owner) a paste a person can follow: a right-click on the box opens a small
       // Cut / Copy / Paste menu, the pointer presses Paste, and the text is simply there, the box at its
@@ -22375,16 +22438,16 @@ async function tourPrep(d) {
       const menu = tourPasteMenu(jd);             // opened where the right-click was
       d.undo(() => menu.remove());
       menu.hidden = false;
-      await d.wait(350);
+      await d.wait(200);
       const paste = menu.querySelector("[data-act=paste]");
       await d.go(paste, "", "", true, false);
-      await d.wait(300);
+      await d.wait(120);
       await d.press(paste);
       menu.remove();
       jd.value = text; PREP_APP.jd = text;
       jd.scrollTop = 0;
       try { jd.setSelectionRange(0, 0); } catch { /* the caret is a detail */ }
-      await d.wait(900);
+      await d.wait(200);
       jd.blur();
       PREP_APP.company = coName(real.job) || "";
     }
@@ -22392,8 +22455,9 @@ async function tourPrep(d) {
     if (attach) {
       // (2026-12-19, the owner) the step always shows attaching the resume, even with none made yet.
       // Pressed, never clicked: the file window never opens; the field takes the newest resume
+      if (real) await cue(TOUR_IV_CUES.attach - 0.25);
       await d.go(attach, "orb.tour.ptr.attach", "Attach the resume you used", true);
-      await d.wait(500);
+      await d.wait(200);
       await d.press(attach);
       if (cv) {
         PREP_APP.cvName = cv;

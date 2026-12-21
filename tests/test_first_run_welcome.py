@@ -565,7 +565,8 @@ def test_interview_step_says_what_to_give_2026_12_20():
     # attach the resume they sent, as the pointer fills each, then "You're ready" on Start
     prep = _fn("tourPrep")
     setup = prep.index('maudSay("interview_setup")')
-    assert prep.index("await d.said(TOUR_LINE_WAIT_MS);") < setup < prep.index('"orb.tour.ptr.role"')
+    # (2026-12-20) the pointer is on the title box as she starts; she speaks as it types
+    assert prep.index("await d.said(TOUR_LINE_WAIT_MS);") < prep.index('"orb.tour.ptr.role"') < setup < prep.index("role.value = title.slice(0, i)")
     ready = prep.index('maudSay("interview_ready")')
     assert prep.index('"orb.tour.ptr.attach"') < ready < prep.index('"orb.tour.ptr.startReady"')
     assert prep.rindex("await d.said(TOUR_LINE_WAIT_MS);", 0, ready) > setup
@@ -641,3 +642,51 @@ def test_jd_pasted_by_right_click_2026_12_20():
     for lang in ("en", "de", "es", "fr", "pt"):
         words = json.loads((ROOT / "ui/static/locales" / f"{lang}.json").read_text(encoding="utf-8"))
         assert words.get("tour.menu.paste")
+
+
+def test_tour_never_shows_a_broken_moment_2026_12_20():
+    """(2026-12-20, the owner, on the v0.1.5 installer test: an empty practice form and the AI's
+    "briefly unavailable" pop-up over the tour) the tour shows the same sample every time."""
+    main = (ROOT / "shell-electron/main.js").read_text(encoding="utf-8")
+    assert "fetchAutofillPayload(recordId, _tourRun && isTourForm(url))" in main
+    assert '"?sample=tour"' in main
+    # no outage pop-up while the tour runs
+    assert "else if (data.reason && !tourRunning()) showOutage(data.reason, data.limit);" in JS
+    # the Projects step: fixed sample ideas, never the AI, gone again after the tour
+    load = JS[JS.index("async function loadIdeas(body) {"):][:300]
+    assert 'if (tourRunning() && curViewName() === "projects") { tourIdeasShow(); return; }' in load
+    assert "const TOUR_IDEAS = [" in JS and "examples" not in JS[JS.index("const TOUR_IDEAS = ["):JS.index("function tourIdeasShow")]
+    proj = JS[JS.index("async function tourProjects(d) {"):][:700]
+    assert "tourIdeasGone()" in proj and "tourIdeasShow()" in proj
+
+
+def test_tour_points_at_the_one_row_and_keeps_time_with_maud_2026_12_20():
+    # (2026-12-20, the owner: "when you were clicking through the visa types, the mouse moved
+    # glitchy") the tour names one checkbox of a list: the arrow goes to that row (own), never the
+    # list's middle, and the half-second re-check keeps it there
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui" / "static" / "app.js").read_text()
+    ov = (root / "extension" / "pointer_overlay.js").read_text()
+    assert "{ on: !!on, own: true, stay: true, now: true, glide: ms }" in js
+    assert "opts && (opts.on || opts.own) ? { rect: el.getBoundingClientRect(), group: null }" in ov
+    assert "cur.on || cur.modal || cur.own ?" in ov
+    # ("the mouse pointer did not move the speech speed") the Interview steps start on their words
+    assert "const TOUR_IV_CUES = { paste: 1.61, attach: 3.3 };" in js
+    body = js[js.index("async function tourPrep(d)"):js.index("function orbShowNudge(")]
+    assert body.index('await d.go(role, "orb.tour.ptr.role"') < body.index('maudSay("interview_setup")')
+    assert "await cue(TOUR_IV_CUES.paste - 0.45);" in body and "await cue(TOUR_IV_CUES.attach - 0.25);" in body
+
+
+def test_jobs_record_ring_never_under_the_window_edge_2026_12_20():
+    # a new person's board runs past the window (its question above): the tour fits it while it
+    # shows the record, and puts it back after
+    jobs = _fn("tourJobs")
+    assert "feed.getBoundingClientRect().bottom > (window.innerHeight || 800)" in jobs
+    assert "d.later(() => { feed.style.height = h0; });" in jobs
+
+def test_back_to_the_job_before_tailor_and_apply_2026_12_20():
+    # (the owner) "When one feels right" is said over the job, not over its sponsor record
+    jobs = _fn("tourJobs")
+    back = jobs.index("if (det && det.scrollTop > 4) {")
+    assert back < jobs.index('maudSay("jobs_tailor")') and "d.whole(tailor)" not in jobs[back - 300:back + 200]
