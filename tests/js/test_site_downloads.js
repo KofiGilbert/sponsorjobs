@@ -46,26 +46,22 @@ const shot = async (p, n) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: tru
   }
   const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
   const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-  const hint = (p) => p.textContent("#dlc .dlc-hint-text");
   try {
     // ---- a Mac: Apple Silicon first, Intel in the menu
     const p = await page(MAC, "arm");
     await p.goto(BASE + "/index.html");
     await p.waitForFunction(() => document.querySelector("#dlc .dlc-main").href.endsWith("arm64.dmg"));
     assert((await p.$$eval("#dlc .dlc-tab", (t) => t.map((x) => x.textContent))).join() === "Windows,macOS,Linux", "three OS tabs");
-    assert((await hint(p)) === "Apple Silicon. On first open: System Settings, Privacy & Security, Open Anyway.", "mac hint: " + (await hint(p)));
-    assert(!(await p.$("#dlc .dlc-hint a")), "no install steps link");
+    assert((await p.$$(".dlc-hint")).length === 0, "no line under the button");
     await p.click("#dlc .dlc-pick");
     await p.click("#dlc .dlc-item:has-text('.dmg (Intel)')");
     assert((await p.getAttribute("#dlc .dlc-main", "href")) === DL + "SponsorJobs-9.9.9-x64.dmg", "Intel file");
-    assert((await hint(p)).startsWith("Intel, macOS 14 or later."), "Intel hint");
     // ---- Linux tab: a menu of the two files
     await p.click("#dlc .dlc-tab[data-os=linux]");
     await p.click("#dlc .dlc-pick");
     const items = await p.$$eval("#dlc .dlc-menu a", (a) => a.map((x) => [x.textContent, x.href]));
     assert(JSON.stringify(items) === JSON.stringify([[".deb (Ubuntu, Debian)", DL + "SponsorJobs-9.9.9-amd64.deb"],
       [".AppImage (other Linux)", DL + "SponsorJobs-9.9.9-x86_64.AppImage"]]), "linux files: " + JSON.stringify(items));
-    assert((await hint(p)) === "Ubuntu 22.04, Debian 12 or later. Other Linux: the .AppImage needs libfuse2.", "linux hint");
     assert((await p.$$eval("#dlc .dlc-tab[aria-selected=true]", (t) => t.map((x) => x.dataset.os))).join() === "linux", "one tab selected");
     await p.waitForTimeout(350);                                   // the old tab's underline fades out
     await shot(p, "home-linux-menu");

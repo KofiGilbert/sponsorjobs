@@ -241,14 +241,14 @@ const DL_URLS = {
   "linux-appimage": REPO_URL + "/releases/latest",
 };
 const DL_MENU = {
-  win: { split: false, hint: "Windows 10 or later. If SmartScreen warns, click More info, then Run anyway.",
+  win: { split: false,
     items: [{ key: "win-x64", label: ".exe installer (64-bit)" }] },
   mac: { split: true,
     items: [
-      { key: "mac-arm64", label: ".dmg (Apple Silicon)", hint: "Apple Silicon. On first open: System Settings, Privacy & Security, Open Anyway." },
-      { key: "mac-x64", label: ".dmg (Intel)", hint: "Intel, macOS 14 or later. On first open: System Settings, Privacy & Security, Open Anyway." },
+      { key: "mac-arm64", label: ".dmg (Apple Silicon)" },
+      { key: "mac-x64", label: ".dmg (Intel)" },
     ] },
-  linux: { split: false, hint: "Ubuntu 22.04, Debian 12 or later. Other Linux: the .AppImage needs libfuse2.",
+  linux: { split: false,
     items: [{ key: "linux-deb", label: ".deb (Ubuntu, Debian)" }, { key: "linux-appimage", label: ".AppImage (other Linux)" }] },
 };
 // An Intel Mac gets the Intel file first where the browser says so (Chrome and Edge do; Safari
@@ -259,7 +259,8 @@ function macChip() {
   return uad.getHighEntropyValues(["architecture"]).then((v) => (v && v.architecture === "x86" ? "x64" : "arm64"), () => null);
 }
 // (2026-12-21, Kofi) No install steps page: like Cursor, Linear and Slack, the button is the page.
-// Only the one first-open step an unsigned build needs stays, as the line under the button.
+// No line under the button either (Kofi, 2026-12-21): requirements and first-open steps live in
+// Help and with Maud.
 // (2026-12-18, Kofi) The site offers installers only, never the source code: people pay for the
 // app rather than copy it. The code stays public on GitHub (AGPL), linked from the footer.
 const dlRenders = [];   // one render per control on the page (the hero and the download card)
@@ -281,8 +282,7 @@ function wireOneDownloadControl(root, n) {
   const pick = root.querySelector(".dlc-pick");
   const label = root.querySelector(".dlc-pick-label");
   const menu = root.querySelector(".dlc-menu");
-  const hint = root.querySelector(".dlc-hint-text");
-  if (!tabs.length || !pill || !main || !pick || !label || !menu || !hint) return;
+  if (!tabs.length || !pill || !main || !pick || !label || !menu) return;
   menu.id = "dlc-menu-" + n; pick.setAttribute("aria-controls", menu.id);
   const dlState = { os: "mac", picked: { mac: "mac-arm64" } };
   const detected = detectOS();
@@ -312,7 +312,6 @@ function wireOneDownloadControl(root, n) {
       label.textContent = picked.label;
       main.href = DL_URLS[picked.key];
       main.setAttribute("aria-label", "Download " + picked.label);
-      hint.textContent = picked.hint || spec.hint || "";
       spec.items.forEach((item) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "dlc-item"; b.setAttribute("role", "menuitemradio");
@@ -325,7 +324,6 @@ function wireOneDownloadControl(root, n) {
     } else {
       label.textContent = "Download";
       main.removeAttribute("aria-label");
-      hint.textContent = spec.hint || "";
       spec.items.forEach((item) => {
         const a = document.createElement("a");
         a.className = "dlc-item"; a.setAttribute("role", "menuitem"); a.href = DL_URLS[item.key];
