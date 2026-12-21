@@ -10,7 +10,7 @@ Still open:
 1. Autofill site terms: the off switch sits on the hidden apply-agent card. Bring it back somewhere
    visible, or drop "you can turn this off"? [autofill-site-terms]
 2. Forgotten app-lock passcode on a paid account: what should the person do? [lock-the-app]
-3. Payment methods accepted: card only, or more? [plans-and-prices]
+3. RESOLVED 2026-12-21: card, plus Apple Pay and Google Pay where supported (Checkout sets no method list, so Stripe's defaults apply). [plans-and-prices]
 4. Help, terms and plan emails say "Your plan, then Cancel renewal", a button the app no longer has.
    Fix that copy to the real path? [cancel-your-plan]
 5. Help says the board has only sponsor jobs, but Jobs offers All jobs. Update Help? [which-jobs-are-on-the-board]
