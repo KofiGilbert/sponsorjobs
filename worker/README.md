@@ -115,6 +115,14 @@ The tests never touch the network: every call to Anthropic is stubbed.
    are in `docs/signed-agent.md`.
 9. The locked job list: right after the deploy that adds `/v1/feed/*`, block the job files on
    `feed.sponsorjobs.ai` with the one WAF rule in docs/feed.md ("Go-live"). No secret is needed.
+10. Maud on the website (`/site/*`, src/site_chat.ts, migration 0037): apply the migration, then
+    set two secrets. In the Cloudflare dashboard, Turnstile, add a widget for `sponsorjobs.ai` and
+    `www.sponsorjobs.ai` (Managed mode); its site key goes in the website, its secret key here:
+    `npx wrangler secret put TURNSTILE_SECRET`. Then `npx wrangler secret put SITE_CHAT_SALT` and
+    paste any long random string (for example the output of `openssl rand -hex 32`); a visitor's
+    network is counted as SHA-256(salt + IP), so no raw IP is stored. Until TURNSTILE_SECRET is set,
+    `/site/chat` and `/site/handoff` answer 503 `not_configured`. The site-wide daily ceiling on AI
+    questions (default 5000) is on the admin Support page, Website chat card.
 
 Moving existing accounts from Render: the D1 tables use the same names and columns as the Python
 broker's SQLite file (`users`, `usage`, `accounts`, `tokens`), so existing tokens keep working

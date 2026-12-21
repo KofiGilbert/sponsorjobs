@@ -31,7 +31,8 @@ import { type Env } from "./env";
 import { complete } from "./anthropic";
 import { addSpend } from "./ai_credit";
 import { chicagoDayOf, helpModel } from "./metering";
-import { countSend, mailerFrom } from "./mailer";
+import { countSend, mailerFrom, type Mail } from "./mailer";
+import { emailHtml } from "./email_layout";
 
 /** The dashboard's host (src/admin.ts ADMIN_HOST_DEFAULT; repeated here so this file does not import the dashboard). */
 const ADMIN_HOST = "admin.sponsorjobs.ai";
@@ -109,7 +110,7 @@ export async function expireAnswered(db: D1Database, now: number, user?: string)
 }
 
 /** "SJ-4821": four digits while they last, then six. Unique by the table's constraint. */
-function randomRef(digits: number): string {
+export function randomRef(digits: number): string {
   const lo = 10 ** (digits - 1), span = 9 * lo;
   const n = lo + (crypto.getRandomValues(new Uint32Array(1))[0]! % span);
   return `SJ-${n}`;
@@ -123,7 +124,7 @@ export function adminCaseUrl(env: Env, ref: string): string {
 
 /** One short e-mail to support@ (never to the person), through the mailer and its daily count.
  * A failure is logged only: the case is already saved and shows on the dashboard. */
-async function alertTeam(env: Env, now: number, c: Pick<SupportCase, "ref" | "reason">, kind: "new" | "message", text: string): Promise<void> {
+export async function alertTeam(env: Env, now: number, c: Pick<SupportCase, "ref" | "reason">, kind: "new" | "message", text: string): Promise<void> {
   try {
     const mailer = mailerFrom(env);
     if (!mailer) return;
@@ -141,7 +142,7 @@ async function alertTeam(env: Env, now: number, c: Pick<SupportCase, "ref" | "re
 
 /** Claim the right to send a follow-up alert: always after the team had answered, else only when the
  * last alert went out over an hour ago. One statement, so two messages at once alert once. */
-async function claimAlert(db: D1Database, caseId: number, now: number, wasAnswered: boolean): Promise<boolean> {
+export async function claimAlert(db: D1Database, caseId: number, now: number, wasAnswered: boolean): Promise<boolean> {
   const r = await db.prepare("UPDATE support_cases SET alerted_at = ? WHERE id = ? AND (? = 1 OR alerted_at IS NULL OR alerted_at <= ?)")
     .bind(now, caseId, wasAnswered ? 1 : 0, now - ALERT_GAP_SECONDS).run();
   return (r.meta.changes ?? 0) > 0;
@@ -325,8 +326,45 @@ const audit = (db: D1Database, now: number, admin: string, action: string, targe
   db.prepare("INSERT INTO admin_actions(at, admin, action, target, detail, reason) VALUES(?, ?, ?, ?, ?, ?)")
     .bind(now, admin, action, target, detail, reason);
 
-/** A reply from the team: shows in the person's Maud as "SponsorJobs team". The case is answered. */
-export async function teamReply(env: Env, admin: string, ref: string, raw: string, now: number): Promise<void> {
+// ---- website cases (Maud on the website, src/site_chat.ts, 2026-12-21) -------------------------- //
+
+/** A website visitor's case has account_id "site:<session>" and the e-mail the visitor typed. */
+export const SITE_PREFIX = "site:";
+export const isSiteCase = (c: Pick<SupportCase, "account_id">) => c.account_id.startsWith(SITE_PREFIX);
+/** The team's reply to a website visitor comes from the support address, and replies go back there. */
+export const SUPPORT_FROM = "SponsorJobs <support@sponsorjobs.ai>";
+
+/** The team's reply to a website visitor, as an e-mail: a short line, the reply, and how to answer. */
+export function visitorReplyMail(c: Pick<SupportCase, "ref" | "email" | "summary">, text: string): Mail {
+  const heading = "A reply to your question";
+  const lead = "Thanks for asking SponsorJobs. Here is our answer:";
+  const after = "To answer us, just reply to this email.";
+  const why = `You got this because you asked a question on sponsorjobs.ai and left this email. Case ${c.ref}.`;
+  return {
+    to: c.email, from: SUPPORT_FROM, reply_to: SUPPORT_ALERT_TO,
+    subject: `Re: your question to SponsorJobs [${c.ref}]`,
+    text: `${lead}\n\n${text}\n\n${after}\n\nYour question: ${short(c.summary, 300)}\n\n${why}\n`,
+    html: emailHtml({ preheader: short(text, 120), heading, lines: [lead, ...text.split(/\n{2,}/)], after: [after], footnote: why }),
+  };
+}
+
+/** Send the team's reply to a website visitor. False when it could not go (logged; the reply is saved). */
+async function emailVisitor(env: Env, now: number, c: SupportCase, text: string): Promise<boolean> {
+  try {
+    const mailer = mailerFrom(env);
+    if (!mailer || !c.email) return false;
+    await countSend(env, now, await mailer.send(visitorReplyMail(c, text)));
+    return true;
+  } catch (err) {
+    console.error(`visitor reply for ${c.ref} failed:`, err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+/** A reply from the team: shows in the person's Maud as "SponsorJobs team". The case is answered.
+ * On a website case (no app to show it in) it also goes to the visitor by e-mail: `emailed` says
+ * whether that worked; null for an app case. */
+export async function teamReply(env: Env, admin: string, ref: string, raw: string, now: number): Promise<{ emailed: boolean | null }> {
   const c = await caseByRef(env.DB, ref);
   if (!c) throw new SupportError("No case with that number.");
   if (c.status === "closed") throw new SupportError("This case is closed.");
@@ -338,6 +376,7 @@ export async function teamReply(env: Env, admin: string, ref: string, raw: strin
     env.DB.prepare("UPDATE support_cases SET status = 'answered', updated_at = ? WHERE id = ?").bind(now, c.id),
     audit(env.DB, now, admin, "support_reply", c.account_id, c.ref, short(text, 300)),
   ]);
+  return { emailed: isSiteCase(c) ? await emailVisitor(env, now, c, text) : null };
 }
 
 export async function closeCase(env: Env, admin: string, ref: string, reason: string, note: string, now: number): Promise<void> {

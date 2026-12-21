@@ -11,6 +11,7 @@ import { GIFT_LABEL, GIFT_PLANS, MAX_INTERVIEWS } from "./admin_actions";
 import { type CfUsage, type CfVerdict, cfCard } from "./admin_cf";
 import type { Env } from "./env";
 import { type CreditView, usd2 } from "./ai_credit";
+import type { SiteChatStats } from "./site_chat";
 import { BILLING_URL } from "./outage";
 import type { RunOutcomes, StopGroup } from "./stoplog";
 import { minutesCard } from "./admin_testers";
@@ -41,7 +42,8 @@ export const personHtml = (email: string | null | undefined, id: string) =>
 export interface Attention { level: "bad" | "warn" | "ok"; text: string; sub?: string; href?: string; icon?: string }
 
 export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue; feed: Feed; runs: Runs; env: Env;
-                               now: number; suspended: number; cf?: CfVerdict; alerts?: AuditRow[]; credit?: CreditView }): Attention[] {
+                               now: number; suspended: number; cf?: CfVerdict; alerts?: AuditRow[]; credit?: CreditView;
+                               siteChat?: SiteChatStats }): Attention[] {
   const out: Attention[] = [];
   const { stats: s, now } = o;
   if (o.cf?.level === "pay") out.push({ level: "bad", icon: "card", text: "Time to switch to Workers Paid ($5 a month)", sub: o.cf.reasons[0], href: "/health#cloudflare" });
@@ -73,6 +75,11 @@ export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue
     if (r.conclusion === "failure" && (r.workflow === "feed" || r.workflow === "grow-boards" || r.workflow === "tests")) {
       out.push({ level: "bad", icon: "bug", text: `GitHub "${r.workflow}" failed`, sub: ago(r.at, now), href: "/feed" });
     }
+  }
+  // (2026-12-21) Maud on the website (src/site_chat.ts): at the site-wide ceiling, new questions go to the team
+  if (o.siteChat?.atCeiling) {
+    out.push({ level: "bad", icon: "broadcast", text: "Website chat reached its daily ceiling; new questions go to the team",
+               sub: `${o.siteChat.today.questions} of ${o.siteChat.ceiling} questions today`, href: "/support#site-chat" });
   }
   if (o.pool.cap === 0) out.push({ level: "warn", icon: "broadcast", text: "The trial AI is paused", href: "/usage#free-ai" });
   else if (s.free_pool_today.tokens >= o.pool.cap) out.push({ level: "bad", icon: "broadcast", text: "The trial AI limit is used up today", href: "/usage#free-ai" });
