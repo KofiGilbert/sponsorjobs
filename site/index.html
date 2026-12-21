@@ -93,32 +93,13 @@
   <div class="band band-app" id="fx-band">
     <div class="band-bg" aria-hidden="true"></div>
     <h2 class="band-title">Every job, with its sponsor record.</h2>
-    <!-- The hero picture becomes Maud's tour: once the frame is straight and fully in view, the video
-         fades in over the screenshot, muted with captions, from the Jobs part (the same screen).
-         Nothing of the video loads with the page; the first scroll starts it. Tap for sound plays
-         the whole tour from the start with her voice. script.js wireHeroTour. -->
-    <figure class="shot tv" id="tv">
+    <figure class="shot">
       <picture>
         <source type="image/avif" srcset="img/jobs-window-tour-0ddcfe76.avif">
         <source type="image/webp" srcset="img/jobs-window-tour-0ddcfe76.webp">
         <img src="img/jobs-window-tour-0ddcfe76.png" width="2880" height="1800" fetchpriority="high" decoding="async" alt="The SponsorJobs Jobs screen, filtered to sponsors, every role with its company logo. The selected Google role, Senior Staff Software Engineer, AI Edge, shows what you need and that Google has sponsored H-1B, green cards and STEM OPT.">
       </picture>
-      <video id="tvVideo" muted playsinline preload="none" width="2880" height="1800" data-poster="img/tour-maud-hd-poster.webp" aria-label="Maud's tour of the app, with her voice and captions: sponsor jobs, a tailored resume, Autofill on an application, projects and interview practice."><source media="(max-width: 960px)" src="img/tour-maud-sm.mp4" type="video/mp4"><source src="img/tour-maud-hd.mp4" type="video/mp4"><track kind="captions" src="img/tour-maud-en-4.vtt" srclang="en" label="English"></video>
-      <p class="tv-cap" aria-hidden="true"></p>
-      <div class="tv-bar" hidden>
-        <button class="tv-btn tv-pause" type="button" aria-label="Pause the tour"><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
-        <button class="tv-btn tv-sound" type="button" aria-label="Tap for sound"><svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="s" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="s" d="m16 9.5 5 5M21 9.5l-5 5"/></svg><span>Tap for sound</span></button>
-      </div>
-      <button class="tv-play" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Play the tour</span></button>
     </figure>
-    <!-- The tour's parts, each where Maud starts it. The one playing is marked; a click jumps there. -->
-    <div class="tv-chapters" role="group" aria-label="Parts of the tour" hidden>
-      <button class="tv-ch" type="button" aria-controls="tvVideo" data-t="27" data-end="56.81" aria-current="step">Find</button>
-      <button class="tv-ch" type="button" aria-controls="tvVideo" data-t="56.81" data-end="73.79">Tailor</button>
-      <button class="tv-ch" type="button" aria-controls="tvVideo" data-t="73.79" data-end="105.9">Apply</button>
-      <button class="tv-ch" type="button" aria-controls="tvVideo" data-t="124.57" data-end="134.44">Projects</button>
-      <button class="tv-ch" type="button" aria-controls="tvVideo" data-t="134.44" data-end="152.2">Interview</button>
-    </div>
   </div>
 </section>
 
@@ -128,28 +109,23 @@
     <div class="vals">
       <div class="vals-rail" aria-hidden="true"><span class="vals-thumb"></span></div>
       <div class="vals-text">
-        <div class="val is-on">
-          <picture class="val-pic"><source type="image/avif" srcset="img/tour-step-find-1.avif"><source type="image/webp" srcset="img/tour-step-find-1.webp"><img src="img/tour-step-find-1.webp" width="1600" height="1000" alt="The Jobs screen. The Google role is open with its visa record from government data: H-1B approvals, green cards filed, other visas, and approvals year by year." loading="lazy" decoding="async"></picture>
+        <div class="val is-on" data-t="27" data-end="56.81">
           <h3>Only jobs at employers that sponsor.</h3>
           <p>Pick your visa. Open a job to see its sponsor record from government data, year by year.</p>
         </div>
-        <div class="val">
-          <picture class="val-pic"><source type="image/avif" srcset="img/tour-step-tailor-1.avif"><source type="image/webp" srcset="img/tour-step-tailor-1.webp"><img src="img/tour-step-tailor-1.webp" width="1600" height="1000" alt="A resume tailored for the Google role, one page, with the note: Your resume is ready." loading="lazy" decoding="async"></picture>
+        <div class="val" data-t="56.81" data-end="73.79">
           <h3>A resume rebuilt for each posting.</h3>
           <p>Press Tailor and apply. Your resume is rewritten for that job: one page, ready to send.</p>
         </div>
-        <div class="val">
-          <picture class="val-pic"><source type="image/avif" srcset="img/tour-step-apply-1.avif"><source type="image/webp" srcset="img/tour-step-apply-1.webp"><img src="img/tour-step-apply-1.webp" width="1600" height="1000" alt="An application form being filled by Autofill. Name, email, phone, city and LinkedIn are filled in, and the resume is uploading." loading="lazy" decoding="async"></picture>
+        <div class="val" data-t="73.79" data-end="105.9">
           <h3>It fills the application form.</h3>
           <p>Press Autofill. A blue pointer fills each field, and the Tracker marks it Applied.</p>
         </div>
-        <div class="val">
-          <picture class="val-pic"><source type="image/avif" srcset="img/tour-step-projects-1.avif"><source type="image/webp" srcset="img/tour-step-projects-1.webp"><img src="img/tour-step-projects-1.webp" width="1600" height="1000" alt="The Projects screen for the target role Software Engineer. A best match idea, Visa Sponsor Job Tracker, covers 2 of 5 skill gaps, with more ideas below." loading="lazy" decoding="async"></picture>
+        <div class="val" data-t="124.57" data-end="134.44">
           <h3>Projects that prove the skills.</h3>
           <p>Missing a skill? Get project ideas for your target role, build one on GitHub, and show it on your resume.</p>
         </div>
-        <div class="val">
-          <picture class="val-pic"><source type="image/avif" srcset="img/tour-step-interview-1.avif"><source type="image/webp" srcset="img/tour-step-interview-1.webp"><img src="img/tour-step-interview-1.webp" width="1600" height="1000" alt="Interview prep. A full mock interview, then two rounds: a recorded interview and a live interview." loading="lazy" decoding="async"></picture>
+        <div class="val" data-t="134.44" data-end="152.2">
           <h3>Practise the interview you will get.</h3>
           <p>Recorded, then live. Give the role, the job description and your resume, and every question fits that job.</p>
         </div>
@@ -163,14 +139,17 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/><path d="M8 11h8M8 14h5"/></svg>
           <span class="is-on">Find</span><span>Tailor</span><span>Apply</span><span>Projects</span><span>Interview</span>
         </div>
-        <!-- A still from Maud's tour for each step (the tour itself plays in the hero); the picture
-             follows the step in view. On a phone each step shows its own picture instead. -->
-        <figure class="vals-frames">
-          <picture class="vals-pic is-on"><source type="image/avif" srcset="img/tour-step-find-1.avif"><source type="image/webp" srcset="img/tour-step-find-1.webp"><img src="img/tour-step-find-1.webp" width="1600" height="1000" alt="The Jobs screen. The Google role is open with its visa record from government data: H-1B approvals, green cards filed, other visas, and approvals year by year." loading="lazy" decoding="async"></picture>
-          <picture class="vals-pic"><source type="image/avif" srcset="img/tour-step-tailor-1.avif"><source type="image/webp" srcset="img/tour-step-tailor-1.webp"><img src="img/tour-step-tailor-1.webp" width="1600" height="1000" alt="A resume tailored for the Google role, one page, with the note: Your resume is ready." loading="lazy" decoding="async"></picture>
-          <picture class="vals-pic"><source type="image/avif" srcset="img/tour-step-apply-1.avif"><source type="image/webp" srcset="img/tour-step-apply-1.webp"><img src="img/tour-step-apply-1.webp" width="1600" height="1000" alt="An application form being filled by Autofill. Name, email, phone, city and LinkedIn are filled in, and the resume is uploading." loading="lazy" decoding="async"></picture>
-          <picture class="vals-pic"><source type="image/avif" srcset="img/tour-step-projects-1.avif"><source type="image/webp" srcset="img/tour-step-projects-1.webp"><img src="img/tour-step-projects-1.webp" width="1600" height="1000" alt="The Projects screen for the target role Software Engineer. A best match idea, Visa Sponsor Job Tracker, covers 2 of 5 skill gaps, with more ideas below." loading="lazy" decoding="async"></picture>
-          <picture class="vals-pic"><source type="image/avif" srcset="img/tour-step-interview-1.avif"><source type="image/webp" srcset="img/tour-step-interview-1.webp"><img src="img/tour-step-interview-1.webp" width="1600" height="1000" alt="Interview prep. A full mock interview, then two rounds: a recorded interview and a live interview." loading="lazy" decoding="async"></picture>
+        <!-- Maud's whole tour of the app, her voice and captions included. Muted, it plays the part
+             for the step in view; with sound on, it plays straight through and the steps follow it.
+             The controls attribute is for no script; script.js swaps in the buttons below. -->
+        <figure class="vals-frames tv" id="tv">
+          <video id="tvVideo" muted playsinline preload="metadata" controls poster="img/tour-maud-hd-poster.webp" width="1376" height="860" aria-label="Maud's tour of the app, with her voice and captions: sponsor jobs, a tailored resume, Autofill on an application, projects and interview practice."><source src="img/tour-maud-sm.mp4" type="video/mp4"><track kind="captions" src="img/tour-maud-en-4.vtt" srclang="en" label="English" default></video>
+          <p class="tv-cap" aria-hidden="true"></p>
+          <div class="tv-bar" hidden>
+            <button class="tv-btn tv-pause" type="button" aria-label="Pause the tour"><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
+            <button class="tv-btn tv-sound" type="button" aria-label="Tap for sound"><svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="s" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="s" d="m16 9.5 5 5M21 9.5l-5 5"/></svg><span>Tap for sound</span></button>
+          </div>
+          <button class="tv-play" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Play the tour</span></button>
         </figure>
       </div>
     </div>

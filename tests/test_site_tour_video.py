@@ -1,9 +1,8 @@
-"""The homepage's tour video: Maud's whole app tour, voice and captions, in the hero frame.
+"""The homepage's tour video: Maud's whole app tour, voice and captions, pinned beside the five steps.
 
-The hero's screenshot turns into the tour once the frame is straight and in view: muted, from the Jobs
-part, pausing off screen. Tap for sound plays the whole tour with her voice; the row of parts under the
-frame follows it and jumps it. No autoplay under reduced motion. The features below show a still per
-step, and there is only one video on the page. The end to end run is tests/js/test_site_tour_video.js.
+Muted, it autoplays when the section shows and plays the part for the step in view; with sound on it
+plays straight through and the steps follow it. A pause button, no autoplay under reduced motion, and
+one plain video with a Play button on a phone. The end to end run is tests/js/test_site_tour_video.js.
 """
 from __future__ import annotations
 

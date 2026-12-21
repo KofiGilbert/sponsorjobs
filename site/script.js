@@ -12,7 +12,8 @@
 //   3. Download buttons: the visitor's own OS first; version, size and date from the GitHub
 //      releases API, with the releases page as the fallback link.
 //   4. GitHub card: live stars and last commit, with a non-numeric fallback.
-//   5. The hero picture turns into Maud's tour video, and the feature steps show a still each.
+//   5. Feature tabs on the home page. Without this script the first tab shows on its own.
+//   6. The Autofill demo in the Apply step: plays the fill when the step comes into view.
 //
 // The ONE place the feed host lives; site/_headers connect-src must list the same host.
 const FEED_BASE = "https://feed.sponsorjobs.ai";
@@ -437,23 +438,40 @@ async function releaseInfo() {
 }
 
 
-// ---- 5. the hero picture becomes Maud's tour; the features show a still per step -----------------
-// The hero's big app picture is a screenshot on load (fast, nothing else to fetch). The first scroll
-// starts loading the tour video. Once scroll-fx.js has the picture straight and the whole frame is in
-// view, the video fades in over the screenshot, muted with captions, from the Jobs part (the same
-// screen), and plays through, looping back to Jobs. Off screen it pauses; back on screen it resumes.
-// Tap for sound plays Maud's whole tour from her hello with her voice ("listen"); Mute goes back to
-// muted. The row of parts under the frame marks the one playing, and a click jumps there. Nothing
-// ever starts with sound by itself. People who asked for less motion get the screenshot and a Play
-// button, which plays the tour with sound from the start.
+// ---- 5. features: text blocks scroll past Maud's pinned tour video ---------------------------------
+// One video, Maud's whole tour of the app. Each step block names its part of it in seconds (data-t
+// to data-end). Muted, the tour plays the part for the step in view and loops it, so scrolling walks
+// through the steps. Tap for sound plays it straight through from that step: then the video leads, the
+// steps follow its time, and only a click on a step jumps. Nothing ever starts with sound by itself.
+// Phones get one plain video above the steps with a Play button, and nothing follows the scroll.
+// People who asked for less motion get the poster and a Play button.
 const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-function wireHeroTour() {
-  const tv = $("tv"), v = $("tvVideo"), band = $("fx-band");
-  if (!tv || !v || !band) return;
-  const row = band.querySelector(".tv-chapters");
-  const chapters = row ? [...row.querySelectorAll(".tv-ch")] : [];
-  const parts = chapters.map((c) => ({ t: parseFloat(c.dataset.t) || 0, end: parseFloat(c.dataset.end) || 0 }));
-  const FIND = parts.length ? parts[0].t : 0;
+function wireValues() {
+  const root = document.querySelector(".vals");
+  if (!root) return;
+  const blocks = [...root.querySelectorAll(".val")];
+  const names = [...root.querySelectorAll(".vals-tag span")];
+  const icons = [...root.querySelectorAll(".vals-tag svg")];
+  const thumb = root.querySelector(".vals-thumb");
+  const media = root.querySelector(".vals-media");
+  const tv = root.querySelector(".tv");
+  const v = tv && tv.querySelector("video");
+  const narrow = window.matchMedia("(max-width: 960px)");
+  const parts = blocks.map((b) => ({ t: parseFloat(b.dataset.t) || 0, end: parseFloat(b.dataset.end) || 0 }));
+  let current = -1;
+  const show = (i) => {
+    if (i === current) return false;
+    current = i;
+    const section = root.closest("#product");
+    if (section) section.dataset.i = String(i);
+    blocks.forEach((b, k) => b.classList.toggle("is-on", k === i));
+    names.forEach((n, k) => n.classList.toggle("is-on", k === i));
+    icons.forEach((s, k) => { if (k === i) s.removeAttribute("hidden"); else s.setAttribute("hidden", ""); });   // SVG has no .hidden property
+    if (thumb) { thumb.style.height = (100 / blocks.length) + "%"; thumb.style.setProperty("--i", String(i)); }   // moves by transform
+    return true;
+  };
+  if (!v) return;
+
   const bar = tv.querySelector(".tv-bar");
   const pauseBtn = tv.querySelector(".tv-pause");
   const soundBtn = tv.querySelector(".tv-sound");
@@ -461,13 +479,12 @@ function wireHeroTour() {
   const playBtn = tv.querySelector(".tv-play");
   const playLabel = playBtn.querySelector("span");
   const cap = tv.querySelector(".tv-cap");
-  v.controls = false;
-  // "idle": nothing started. "muted": plays without sound, by itself. "listen": sound on, from the hello.
+  v.controls = false;   // the buttons on the picture take over from the browser's own
+  // "idle": nothing started yet. "scroll": muted, the step in view leads. "listen": sound on, the video leads.
   let mode = "idle";
   let userPaused = false;   // the person pressed pause: nothing restarts the tour until they press play
-  let autoPaused = false;   // paused because the frame left the screen: it resumes when it comes back
-  let seen = 0;             // how much of the frame is on screen, 0 to 1 (of the frame, or of the window when taller)
-  let loading = false;
+  let autoPaused = false;   // paused because the tour left the screen: it resumes when it comes back
+  let inView = false;
   // The sound button names the action, not the state (Wistia's "Click for sound"): muted it shows the
   // crossed-out speaker and "Tap for sound"; with sound on, the speaker with waves and "Mute".
   const setMode = (m) => {
@@ -476,132 +493,71 @@ function wireHeroTour() {
     soundLabel.textContent = label; soundBtn.setAttribute("aria-label", label === "Mute" ? "Mute the tour" : label);
   };
   setMode("idle");
-
-  // Maud's words: the WebVTT track drawn on the picture in the site's type.
-  const track = v.querySelector("track");
-  const tt = track && track.track;
-  if (tt) tt.addEventListener("cuechange", () => { const c = tt.activeCues; cap.textContent = c && c.length ? [...c].map((x) => x.text).join("\n") : ""; });
-  const load = () => {   // once: the page itself never fetches the video
-    if (loading) return;
-    loading = true;
-    if (v.dataset.poster) v.poster = v.dataset.poster;
-    if (tt) tt.mode = "hidden";
-    v.preload = "auto"; v.load();
-  };
   let pending = null;   // a seek asked for before the video knew its length
   v.addEventListener("loadedmetadata", () => { if (pending !== null) { v.currentTime = pending; pending = null; } });
   const seek = (t) => { if (v.readyState >= 1) v.currentTime = t; else pending = t; };
   const offerPlay = (label) => { playLabel.textContent = label; playBtn.hidden = false; };
-  const play = () => { const p = v.play(); if (p && p.catch) p.catch(() => { if (v.paused && !userPaused) offerPlay("Play the tour"); }); };
+  const play = () => { const p = v.play(); if (p && p.catch) p.catch(() => { if (v.paused && mode !== "listen") offerPlay("Play the tour"); }); };
+  const stepAt = (t) => { let i = 0; parts.forEach((p, k) => { if (t >= p.t) i = k; }); return i; };
 
-  // The video shows over the screenshot only once a frame of it is on screen, so the swap never
-  // flashes an empty box. The fade is CSS (.tv.is-video), off under reduced motion.
-  const reveal = () => {
-    if (tv.classList.contains("is-video") || v.seeking || pending !== null) return;
-    const on = () => tv.classList.add("is-video");
-    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(on); else on();
+  // Maud's words: the WebVTT track drawn on the picture in the site's type.
+  const track = v.querySelector("track");
+  const tt = track && track.track;
+  if (tt) {
+    tt.mode = "hidden";
+    tt.addEventListener("cuechange", () => { const c = tt.activeCues; cap.textContent = c && c.length ? [...c].map((x) => x.text).join("\n") : ""; });
+  }
+
+  const start = () => {   // muted, the part for the step in view
+    if (mode !== "idle" || narrow.matches || reducedMotion || !inView) return;
+    setMode("scroll"); bar.hidden = false; playBtn.hidden = true;
+    v.preload = "auto"; seek(parts[Math.max(current, 0)].t); play();
   };
-  v.addEventListener("playing", reveal);
-  v.addEventListener("seeked", () => { if (!v.paused) reveal(); });
-
-  const mark = (i) => chapters.forEach((c, k) => { if (k === i) c.setAttribute("aria-current", "step"); else c.removeAttribute("aria-current"); });
-  const partAt = (t) => { let i = -1; parts.forEach((p, k) => { if (t >= p.t - 0.05) i = k; }); return i; };   // before Jobs: none; the Tracker counts as Apply
-
-  const start = (t) => {   // muted, by itself
-    setMode("muted"); bar.hidden = false; playBtn.hidden = true;
-    load(); v.muted = true; seek(t); play();
-  };
-  const listen = (t) => {   // sound on, from t
+  const listen = (t) => {   // sound on: straight through from t
     setMode("listen"); bar.hidden = false; playBtn.hidden = true; soundBtn.classList.remove("is-nudge");
     userPaused = false; autoPaused = false;
-    load(); v.muted = false; seek(t); play();
+    v.preload = "auto"; v.muted = false; seek(t); play();
   };
+  const listenFrom = (i) => (i <= 0 ? 0 : parts[i].t);   // the first step starts at Maud's hello
 
   // The first time the tour plays muted, the sound button pulses for a moment so people see where
   // the sound is. Once only, never under reduced motion (styles.css), and it never unmutes by itself.
   let nudged = false;
   soundBtn.addEventListener("animationend", () => soundBtn.classList.remove("is-nudge"));
   v.addEventListener("playing", () => {
-    if (nudged || mode !== "muted" || !v.muted) return;
+    if (nudged || mode !== "scroll" || !v.muted) return;
     nudged = true; soundBtn.classList.add("is-nudge");
   });
   v.addEventListener("play", () => { delete tv.dataset.paused; pauseBtn.setAttribute("aria-label", "Pause the tour"); playBtn.hidden = true; });
   v.addEventListener("pause", () => { tv.dataset.paused = ""; pauseBtn.setAttribute("aria-label", "Play the tour"); });
-  v.addEventListener("timeupdate", () => { if (mode !== "idle") mark(partAt(v.currentTime)); });
+  v.addEventListener("timeupdate", () => {
+    if (narrow.matches) return;
+    const t = v.currentTime;
+    if (mode === "scroll" && current >= 0) { const p = parts[current]; if (t >= p.end - 0.08 || t < p.t - 0.5) seek(p.t); }
+    else if (mode === "listen") show(stepAt(t));
+  });
   v.addEventListener("ended", () => {
-    if (mode === "muted") { seek(FIND); play(); return; }   // muted, it goes round again from Jobs
+    if (mode === "scroll" && !narrow.matches && current >= 0) { seek(parts[current].t); play(); return; }
     offerPlay("Watch again");
   });
   pauseBtn.addEventListener("click", () => {
-    if (v.paused) { userPaused = false; autoPaused = false; if (v.ended) seek(mode === "muted" ? FIND : 0); play(); }
+    if (v.paused) { userPaused = false; autoPaused = false; if (v.ended) seek(mode === "scroll" ? parts[Math.max(current, 0)].t : 0); play(); }
     else { userPaused = true; v.pause(); }
   });
   soundBtn.addEventListener("click", () => {
-    if (mode !== "listen") { listen(0); return; }
-    v.muted = true; setMode("muted");
+    if (mode !== "listen") { listen(narrow.matches ? v.currentTime : listenFrom(current)); return; }
+    v.muted = true; setMode("scroll");
+    if (!narrow.matches) { const i = current; current = -1; pick(); if (current === i) seek(parts[i].t); }   // back to the step in view
   });
-  playBtn.addEventListener("click", () => listen(0));
-  // A click on a part jumps the tour there, with or without sound as it was.
-  chapters.forEach((c, i) => c.addEventListener("click", () => {
-    mark(i);
-    if (mode === "idle") { start(parts[i].t); return; }
-    userPaused = false; autoPaused = false; seek(parts[i].t); play();
-  }));
+  playBtn.addEventListener("click", () => listen(v.ended ? 0 : narrow.matches ? v.currentTime : listenFrom(Math.max(current, 0))));
 
-  // Muted autoplay waits for the frame to be straight (scroll-fx.js sets .is-flat) and on screen.
-  const check = () => {
-    if (mode === "idle") {
-      if (!reducedMotion && seen >= 0.9 && band.classList.contains("is-flat")) start(FIND);
-      return;
-    }
-    if (seen < 0.35) { if (!v.paused) { autoPaused = true; v.pause(); } }
-    else if (seen >= 0.6 && autoPaused && !userPaused) { autoPaused = false; play(); }
-  };
-  if ("IntersectionObserver" in window) {
-    const steps = []; for (let k = 0; k <= 20; k++) steps.push(k / 20);
-    new IntersectionObserver(([e]) => {
-      const vh = (e.rootBounds && e.rootBounds.height) || window.innerHeight;
-      seen = Math.max(e.intersectionRatio, e.intersectionRect.height / vh);
-      check();
-    }, { threshold: steps }).observe(tv);
-  }
-  band.addEventListener("fx-flat", check);
-  window.addEventListener("scroll", load, { once: true, passive: true });
-  if (row) row.hidden = false;
-  if (reducedMotion) offerPlay("Play the tour");
-}
-
-// The features: text blocks scroll past a pinned window that shows a still from the tour for the
-// step in view (it crossfades; instantly under reduced motion). On a phone each step shows its own
-// picture above its words, and nothing follows the scroll.
-function wireValues() {
-  const root = document.querySelector(".vals");
-  if (!root) return;
-  const blocks = [...root.querySelectorAll(".val")];
-  const names = [...root.querySelectorAll(".vals-tag span")];
-  const icons = [...root.querySelectorAll(".vals-tag svg")];
-  const pics = [...root.querySelectorAll(".vals-pic")];
-  const thumb = root.querySelector(".vals-thumb");
-  const media = root.querySelector(".vals-media");
-  const narrow = window.matchMedia("(max-width: 960px)");
-  let current = -1;
-  const show = (i) => {
-    if (i === current) return;
-    current = i;
-    const section = root.closest("#product");
-    if (section) section.dataset.i = String(i);
-    blocks.forEach((b, k) => b.classList.toggle("is-on", k === i));
-    names.forEach((n, k) => n.classList.toggle("is-on", k === i));
-    pics.forEach((p, k) => { p.classList.toggle("is-on", k === i); if (k === i) p.removeAttribute("aria-hidden"); else p.setAttribute("aria-hidden", "true"); });
-    icons.forEach((s, k) => { if (k === i) s.removeAttribute("hidden"); else s.setAttribute("hidden", ""); });   // SVG has no .hidden property
-    if (thumb) { thumb.style.height = (100 / blocks.length) + "%"; thumb.style.setProperty("--i", String(i)); }   // moves by transform
-  };
   // The live block, by the same rule jetbrains.com uses (read from its page script): a block is
   // live while its top is above the bottom of the pinned window and its bottom is more than 100px
   // below the window's top; the first block also while its bottom is below the window's top. When
-  // several qualify, the last one wins.
+  // several qualify, the last one wins. While the tour is muted the video goes to that block's part;
+  // with sound on, scrolling leaves Maud alone.
   const pick = () => {
-    if (!media || narrow.matches) return;
+    if (!media || narrow.matches || mode === "listen") return;
     const stickyTop = parseFloat(getComputedStyle(media).top) || 170;
     const winH = media.getBoundingClientRect().height || 500;
     let i = 0;
@@ -610,13 +566,50 @@ function wireValues() {
       const on = k === 0 ? r.bottom >= stickyTop : (r.top < winH && r.bottom > stickyTop + 100);
       if (on) i = k;
     });
-    show(i);
+    if (show(i) && mode === "scroll") { seek(parts[i].t); if (!userPaused && inView) play(); }
   };
+  // A click on a step jumps the tour to its part, with or without sound.
+  const jump = (i) => {
+    show(i);
+    if (mode === "idle") { seek(parts[i].t); return; }
+    seek(parts[i].t); userPaused = false; play();
+  };
+  const steps = blocks.map((b, i) => {
+    const h = b.querySelector("h3");
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "vals-step"; btn.setAttribute("aria-controls", "tvVideo");
+    b.addEventListener("click", () => { if (!narrow.matches) jump(i); });
+    return { h, btn };
+  });
+  const wrapSteps = (on) => steps.forEach(({ h, btn }) => {
+    if (on && btn.parentNode !== h) { btn.append(...h.childNodes); h.append(btn); }
+    if (!on && btn.parentNode === h) { h.append(...btn.childNodes); btn.remove(); }
+  });
+
   let ticking = false;
   const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { pick(); ticking = false; }); } };
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll);
-  const layout = () => { root.classList.toggle("is-live", !narrow.matches); current = -1; if (narrow.matches) show(0); else pick(); };
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([e]) => {
+      inView = e.isIntersecting;
+      if (inView) { if (mode === "idle") start(); else if (autoPaused && !userPaused) { autoPaused = false; play(); } }
+      else if (!v.paused) { autoPaused = true; v.pause(); }
+    }, { threshold: 0.35 }).observe(tv);
+  }
+
+  const layout = () => {
+    root.classList.toggle("is-live", !narrow.matches);
+    if (narrow.matches) {
+      wrapSteps(false);
+      if (mode === "scroll") { v.pause(); setMode("idle"); bar.hidden = true; }   // a phone plays only when asked
+      if (mode === "idle") offerPlay("Play the tour");
+    } else {
+      wrapSteps(true);
+      current = -1; pick();
+      if (mode === "idle") { if (reducedMotion) offerPlay("Play the tour"); else { playBtn.hidden = true; start(); } }
+    }
+  };
   narrow.addEventListener("change", layout);
   layout();
 }
@@ -632,7 +625,6 @@ function wireHeaderEdge() {
   update();
 }
 
-wireHeroTour();
 wireValues();
 wireHeaderEdge();
 wireEmployerPanel();
