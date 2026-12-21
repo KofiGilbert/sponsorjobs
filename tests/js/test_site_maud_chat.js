@@ -192,9 +192,10 @@ async function sendText(page, text) {
     await Promise.all([page.waitForURL(/download/), page.locator(".mc-cta").first().click()]);
     await page.waitForTimeout(200);
     assert(fake.log.some((l) => l.path === "/site/event" && l.body.type === "trial_click"), "trial_click event");
-    await page.waitForSelector(".mc-bubble");
+    // the download page is short: its footer Maud may already be on screen, and then the bubble steps aside
+    await page.waitForSelector(".mc-bubble:not(.is-away), .foot-maud.is-chat");
     assert(await page.isHidden("#maud-chat"), "a new page does not open the chat");
-    await page.click(".mc-bubble");
+    await page.click((await page.$(".mc-bubble:not(.is-away)")) ? ".mc-bubble" : ".foot-maud");
     assert(await page.locator(".mc-list .mc-msg.is-user").count() >= 5, "the chat is drawn again on the next page");
     assert(await page.isHidden(".mc-chips"), "chips stay gone");
     await page.keyboard.press("Escape");

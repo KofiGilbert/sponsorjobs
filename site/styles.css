@@ -169,7 +169,7 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .nav-links > a:not(.btn)[aria-current="page"] { color: var(--text); }
 .nav-links .btn { margin-left: 8px; }
 /* ---------- hero ---------- */
-.hero { text-align: center; padding: 88px 0 56px; }
+.hero { position: relative; z-index: 2; text-align: center; padding: 88px 0 56px; }  /* the file menu opens over the band below */
 .hero h1 { margin: 0 auto; text-wrap: balance; }
 .hero .lede { max-width: 64ch; margin: 20px auto 0; }
 .hero .cta { margin-top: 32px; display: flex; justify-content: center; }
@@ -229,9 +229,6 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .dlc-item svg { width: 18px; height: 18px; flex: none; opacity: 0; }
 .dlc-item[aria-checked="true"] svg { opacity: 1; }
 .dlc-note { margin: 0; font-size: 13px; line-height: 20px; color: var(--text-3); }
-.dlc-hint { margin: 16px 0 0; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--text-3); }
-.dlc-hint svg { width: 16px; height: 16px; flex: none; opacity: .7; }
-.dlc-hint a { color: var(--text-2); }
 
 /* ---------- a calm band with a screenshot ---------- */
 .band { border-radius: var(--r-l); background: var(--band); color: var(--text); border: 1px solid var(--band-line); padding: 40px 48px 48px; overflow: hidden; }
@@ -497,14 +494,11 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 /* The same download control as the hero, sitting on the card's right, lined up to its right edge. */
 .get-card .dlc { margin-top: 0; align-items: flex-end; }
 .get-card .dlc-row { display: flex; width: auto; margin-top: 20px; }
-.get-card .dlc-hint { margin: 14px 0 0; justify-content: flex-end; }
-.get-card .dlc-hint a { color: inherit; }
 @media (max-width: 640px) {
   /* The card is narrower than the page on a phone: tighter pill, left-aligned, label on one line. */
   .get-card .dlc { align-items: flex-start; width: 100%; }
   .get-card .dlc-main, .get-card .dlc-pick { padding: 0 16px; }
   .get-card .dlc-pick { padding-right: 12px; white-space: nowrap; }
-  .get-card .dlc-hint { justify-content: flex-start; }
 }
 @media (max-width: 360px) {
   .get-card { padding: 28px 16px; }
@@ -532,6 +526,9 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); padding: 32px; }
 /* The recommended plan: a 2px logo-blue ring (border plus 1px shadow, so the card does not shift). */
 .plan.rec { border-color: #1E5BFF; box-shadow: 0 0 0 1px #1E5BFF; }
+.plan-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.plan-tag { flex: none; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; line-height: 20px;
+  color: #1E5BFF; background: color-mix(in srgb, #1E5BFF 8%, #FFFFFF); }
 .plan .name { font-size: 20px; }
 .plan .price { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 20px; }
 .plan .amt { font-size: 40px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
@@ -678,7 +675,6 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   .hero { padding: 56px 0 40px; }
   .dlc { margin-top: 28px; }
   .dlc-row { margin-top: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-  .dlc-hint { text-align: left; }
   .band { padding: 24px 16px 24px; border-radius: 16px; }
   .band-title { font-size: 17px; margin-bottom: 16px; }
   .shot { border-radius: 8px; }
@@ -785,7 +781,6 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .get-card > div:first-child, .get-card .actions { position: relative; z-index: 1; max-width: 520px; }
 .get-card .actions { margin-top: 8px; }
 .get-card .dlc { align-items: flex-start; }
-.get-card .dlc-hint { justify-content: flex-start; }
 .get-peek { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
 .get-peek img { position: absolute; right: -40px; top: 56px; width: 640px; height: auto; border-radius: 12px;
   box-shadow: 0 20px 60px rgba(30, 60, 140, .25); transform: perspective(1600px) rotateY(-14deg) rotateX(6deg); }
