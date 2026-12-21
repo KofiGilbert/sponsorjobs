@@ -6,6 +6,8 @@ wheel
 
 # Intel Macs (the macos-15-intel release runner). onnxruntime (photo OCR) and cryptography (App
 # Lock) stopped publishing macOS x86_64 wheels after these versions, and the release installs
-# wheels only. Every other platform keeps the newer versions: uv --universal locks both.
+# wheels only. opencv-python 5.1's Intel wheel needs macOS 15; 5.0's runs on macOS 14, the same
+# floor as numpy's. Every other platform keeps the newer versions: uv --universal locks both.
 onnxruntime<1.24 ; sys_platform == 'darwin' and platform_machine == 'x86_64'
 cryptography<49 ; sys_platform == 'darwin' and platform_machine == 'x86_64'
+opencv-python<5.1 ; sys_platform == 'darwin' and platform_machine == 'x86_64'

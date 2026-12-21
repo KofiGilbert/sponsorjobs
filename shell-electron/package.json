@@ -2,6 +2,11 @@
   "name": "sponsorjobs-shell",
   "version": "0.1.0",
   "description": "SponsorJobs desktop shell: app window + in-app browser pane with agent takeover (CDP)",
+  "homepage": "https://sponsorjobs.ai",
+  "author": {
+    "name": "BlackOrigin",
+    "email": "support@sponsorjobs.ai"
+  },
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -89,13 +94,15 @@
       "icon": "../ui/static/icon.png",
       "executableName": "sponsorjobs",
       "synopsis": "Tailored resumes and job applications",
+      "description": "Tailored resumes and job applications, with visa sponsor records.",
       "maintainer": "BlackOrigin <support@sponsorjobs.ai>",
       "vendor": "BlackOrigin",
       "desktop": {
         "entry": {
           "Name": "SponsorJobs"
         }
-      }
+      },
+      "syncDesktopName": true
     },
     "appImage": {
       "artifactName": "SponsorJobs-${version}-${arch}.${ext}"

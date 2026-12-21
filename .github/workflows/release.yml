@@ -167,6 +167,17 @@ jobs:
           kill $pid; wait $pid 2>/dev/null || true
           rm -rf "$d"
 
+      # The oldest macOS the engine runs on is the newest "minos" among its native libraries
+      # (each wheel is built for some macOS or later). Printed, not enforced, so the download
+      # page and Maud can say which Macs are supported.
+      - name: Report the oldest macOS the engine runs on
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          find dist/SponsorJobs -type f \( -name '*.so' -o -name '*.dylib' -o -perm -u+x \) -print0 \
+            | xargs -0 -n 50 otool -l 2>/dev/null \
+            | awk '/^dist\//{f=$0} /minos/{print $2, f}' | sort -V | tail -8
+
       # The installer carries its own LaTeX, so nobody installs MacTeX or MiKTeX: a pinned
       # TinyTeX (TeX Live's own pdflatex, only the packages the templates use; see
       # packaging/README.md). It goes in dist/SponsorJobs/tinytex, next to the engine
@@ -221,8 +232,9 @@ jobs:
           "$exe" --prerender-previews --check
 
       # The installer file names carry package.json's version (SponsorJobs-Setup-<v>.exe,
-      # SponsorJobs-<v>-arm64.dmg, SponsorJobs-<v>-x64.dmg, SponsorJobs-<v>-x64.AppImage,
-      # SponsorJobs-<v>-x64.deb). Make that the tag's version so the asset matches the release.
+      # SponsorJobs-<v>-arm64.dmg, SponsorJobs-<v>-x64.dmg, SponsorJobs-<v>-x86_64.AppImage,
+      # SponsorJobs-<v>-amd64.deb: electron-builder writes Linux arches the Linux way). Make that
+      # the tag's version so the asset matches the release.
       # A dry run of a branch has no tag: package.json's own version, marked as a dry run.
       - name: Set the shell version from the tag
         shell: bash
