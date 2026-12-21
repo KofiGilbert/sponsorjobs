@@ -829,12 +829,14 @@ function getApp(path) {
     .then((r) => (r.ok ? r.json() : null)).catch(() => null);
 }
 
-function fetchAutofillPayload(recordId) {
+function fetchAutofillPayload(recordId, sample) {
   // Same trust position as the extension's background worker: local shell code
   // talking to the local engine, so it sends the guarded-route header. The payload
   // carries the fill-recipe table too (also served at /api/autofill/recipes), and with a
   // record the work history of that application's resume (for Workday's My Experience).
-  const q = recordId !== undefined && recordId !== null && recordId !== "" ? "?record_id=" + encodeURIComponent(recordId) : "";
+  // (2026-12-20) the tour's practice form: the tour's sample person, John Doe, never the person's own
+  const q = sample ? "?sample=tour"
+    : recordId !== undefined && recordId !== null && recordId !== "" ? "?record_id=" + encodeURIComponent(recordId) : "";
   return net.fetch(SERVER + "/api/profile/autofill" + q,
                    { headers: { "X-Tailor-Extension": "1", ...SESSION_HEADER } })
     .then((r) => (r.ok ? r.json() : null))
@@ -2348,7 +2350,7 @@ async function runAutoApplyOnPane(recordId, opts) {
     // agent's cap says WHERE it stood ("fill timed out while the AI planned 112 fields").
     const lap = (k, next) => { ms[k] = (ms[k] || 0) + (Date.now() - (lap.at || t0)); lap.at = Date.now(); _fillPhase = next || ""; };
     _fillPhase = "reading your saved answers";
-    const payload = await fetchAutofillPayload(recordId);
+    const payload = await fetchAutofillPayload(recordId, _tourRun && isTourForm(url));
     lap("payload", "filling the page");
     // (2026-12-03) the application bench's capture, off unless SJ_BENCH_CAPTURE=1: this page's
     // structure, every value and the person's own words taken out (shell-electron/bench_capture.js)

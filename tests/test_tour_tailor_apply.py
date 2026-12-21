@@ -232,8 +232,39 @@ def test_the_practice_forms_plan_asks_no_model(eng, monkeypatch):
                                             "record_id": None, "fields": fields}).get_json()
     assert d["ok"] is True and d["cost"] == 0
     by = {o["ref"]: o for o in d["ops"]}
-    assert by["f1"]["text"] == "Priya" and by["f2"]["text"] == "priya@example.com"
+    # (2026-12-20, the owner) always the tour's sample person, never the person's own data
+    assert by["f1"]["text"] == "John" and by["f2"]["text"] == "john.doe@example.com"
+    assert "Priya" not in str(d) and "priya@" not in str(d)
     assert "f3" not in by and any(x["ref"] == "f3" for x in d["left"])   # left for the person
+
+
+def test_the_practice_form_fills_as_john_doe_for_a_new_person_with_nothing_saved(eng):
+    # (2026-12-20, the owner: "i did not see any text getting entered in the boxes") a new person
+    # who skipped the onboarding: every box but the "why" is filled, as John Doe
+    A, c = eng
+    fields = [{"ref": "f1", "label": "First name", "type": "text", "required": True},
+              {"ref": "f2", "label": "Last name", "type": "text", "required": True},
+              {"ref": "f3", "label": "Email", "type": "email", "required": True},
+              {"ref": "f4", "label": "Phone", "type": "tel", "required": True},
+              {"ref": "f5", "label": "Location (city)", "type": "text", "required": True},
+              {"ref": "f6", "label": "LinkedIn profile", "type": "url"},
+              {"ref": "f7", "label": "Are you legally authorized to work in the United States?", "type": "radio",
+               "options": ["Yes", "No"], "required": True},
+              {"ref": "f8", "label": "Will you now or in the future require sponsorship for employment visa status (for example, H-1B)?",
+               "type": "radio", "options": ["Yes", "No"], "required": True},
+              {"ref": "f9", "label": "Are you at least 18 years of age?", "type": "select",
+               "options": ["Select...", "Yes", "No"], "required": True},
+              {"ref": "f10", "label": "How did you hear about this job?", "type": "select",
+               "options": ["Select...", "LinkedIn", "Company website", "Job board", "Referral", "Other"], "required": True},
+              {"ref": "f11", "label": "Why do you want to work here?", "type": "textarea", "required": True}]
+    d = c.post("/api/autoapply/plan", json={"url": "http://127.0.0.1:57010/static/tour/apply-form.html",
+                                            "record_id": None, "fields": fields}).get_json()
+    by = {o["ref"]: o["text"] for o in d["ops"]}
+    assert by.get("f1") == "John" and by.get("f2") == "Doe" and by.get("f3") == "john.doe@example.com"
+    assert by.get("f4") and by.get("f6") and "Anytown" in (by.get("f5") or "")
+    # "How did you hear": the app's own rule with nothing saved (2026-12-12), "Other"
+    assert by.get("f7") == "Yes" and by.get("f8") == "Yes" and by.get("f9") == "Yes" and by.get("f10") == "Other"
+    assert "f11" not in by
 
 
 def test_the_practice_forms_upload_without_a_resume_is_the_sample_under_a_resume_name(eng, monkeypatch):

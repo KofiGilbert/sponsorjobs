@@ -140,3 +140,22 @@ def test_autofill_surfaces_saved_screening(tmp_path, monkeypatch):
     assert body["screening"] == {"work_authorized": "Yes", "work_auth_us": "Yes",
                                  "needs_sponsorship": "Yes"}
     assert body["eeo"] == {"decline": True}
+
+
+def test_tour_sample_answers_are_john_doe_whatever_is_saved(monkeypatch):
+    """(2026-12-20, the owner) the tour's practice form showed empty boxes for a new person who
+    skipped the onboarding: the tour asks for its sample person, John Doe, every time."""
+    monkeypatch.setattr(app, "_full_session", lambda: True)
+    monkeypatch.setattr(app, "_saved_identity", lambda: {"name": "Real Person", "email": "real@example.org"})
+    monkeypatch.setattr(app, "_load_prefs", lambda: {})
+    body = app.app.test_client().get("/api/profile/autofill?sample=tour", headers=EXT).get_json()
+    f = body["fields"]
+    assert body["loaded"] is True and body.get("sample") is True
+    assert (f["first_name"], f["last_name"], f["email"]) == ("John", "Doe", "john.doe@example.com")
+    assert f["city"] == "Anytown" and f["linkedin"]
+    assert body["screening"]["work_authorized"] == "Yes" and body["screening"]["needs_sponsorship"] == "Yes"
+    assert body["screening"]["over_18"] == "Yes" and body["answers"] == {}
+    assert "Real Person" not in str(body) and "real@example.org" not in str(body)
+    # without the tour's ask, the person's own answers as always
+    own = app.app.test_client().get("/api/profile/autofill", headers=EXT).get_json()
+    assert own["fields"]["email"] != "john.doe@example.com"

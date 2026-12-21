@@ -8414,6 +8414,30 @@ _EXTENSION_AUTOFILL_KEYS = ("ok", "loaded", "fields", "screening", "eeo", "resum
                             "recipes")
 
 
+def _tour_sample_autofill() -> dict:
+    """(2026-12-20, the owner: the tour's practice form showed empty boxes for a new person who
+    skipped the onboarding) The tour's practice form is always filled with the same sample person
+    as the tour's resume, John Doe, so every person sees Autofill fill it top to bottom, whatever
+    they have saved. Only the tour asks for it (the shell, on the tour's own form); a real
+    application always uses the person's own answers. The free-text "why" stays the person's."""
+    ident = _placeholder_profile()["identity"]
+    return {
+        "ok": True, "loaded": True, "sample": True,
+        "fields": {"name": "John Doe", "first_name": "John", "last_name": "Doe", "email": ident["email"],
+                   "phone": "5550100000", "address": "123 Main Street, Anytown, ST 00000",
+                   "street": "123 Main Street", "city": "Anytown", "state": "ST", "zip": "00000",
+                   "country": "United States", "linkedin": ident["linkedin"], "github": ident["github"],
+                   "website": ident["blog"]},
+        "other_emails": [], "history": [], "education": [], "skills": [], "languages": [],
+        "language_default": None,
+        "screening": {"work_authorized": "Yes", "work_auth_us": "Yes", "needs_sponsorship": "Yes",
+                      "over_18": "Yes", "willing_to_relocate": "Yes"},
+        "answers": {},
+        "eeo": {"decline": True}, "resumes": [], "app_url": "http://127.0.0.1:57000/",
+        "recipes": _recipes(),
+    }
+
+
 @app.get("/api/profile/autofill")
 @_guard
 @_extension_only
@@ -8426,6 +8450,8 @@ def profile_autofill():
     themselves (CLAUDE.md §7, no unattended auto-submission). CORS-open so the
     extension, running on an ATS site, can reach this local server."""
     with_session = _full_session()
+    if with_session and request.args.get("sample") == "tour":
+        return _nostore(jsonify(_tour_sample_autofill()))
     ident = _saved_identity()
     name = str(ident.get("name") or "").strip()
     first, last = _split_name(name)
@@ -16931,24 +16957,43 @@ def _tour_resume_file() -> str:
         return str(out)
 
 
-def _tour_plan(fields):
-    """The practice form's plan: the person's saved answers and profile only (the same
-    deterministic pass every fill runs first). No model call, no credit, nothing saved: a field
-    those do not settle is left for the person, as on any form."""
-    from autoapply import KnownContext, plan_known, resolve_plan
-    prof = _saved_full_profile() or {}
-    applicant = _applicant_for(prof)
-    resume = _tour_resume_file()
-    lib = _answer_lib()
+def _tour_sample_resume() -> str:
+    """The practice form's upload: the tour's John Doe resume (the Classic template's full sample
+    page, the page the tour's resume step shows), named as a person's own resume would be. ""
+    when it cannot be had."""
     try:
-        cs = _common_sense("", None)
-        ctx = KnownContext(work_auth=_work_auth(), library=lib, drafted=[], cover_letter="", cover_letter_path="",
-                           applicant=applicant, resume_path=resume, job_country="US", company="",
-                           eeo_decline=_eeo_decline(), accept_notices=_accept_notices(),
-                           adult=bool(cs.get("adult")), education=str(cs.get("education") or ""))
-        res = plan_known(fields, ctx)
-    finally:
-        lib.close()
+        out = _template_preview_pdf(_TOUR_TEMPLATE)
+    except Exception:          # noqa: BLE001
+        out = None
+    if not out:
+        return ""
+    try:
+        return str(upload_copy(out, WORKDIR / "tour" / "upload", export_filename("John Doe", "resume")))
+    except Exception:          # noqa: BLE001
+        return str(out)
+
+
+def _tour_plan(fields):
+    """The practice form's plan. (2026-12-20, the owner: a new person who skipped the onboarding saw
+    the practice form's boxes stay empty) It is always filled as the tour's sample person, John Doe,
+    the same person as the tour's resume, whatever the person has saved: their own answers never
+    reach it. No model call, no credit, nothing saved; the free-text "why" is left for the person,
+    as on any form."""
+    from autoapply import KnownContext, plan_known, resolve_plan
+    from autoapply import workauth as _wa
+    sample = _tour_sample_autofill()["fields"]
+    prof = {"identity": {"name": sample["name"], "email": sample["email"], "phone": sample["phone"],
+                         "address": sample["address"], "street": sample["street"], "city": sample["city"],
+                         "state": sample["state"], "postal_code": sample["zip"], "country": sample["country"],
+                         "linkedin": sample["linkedin"], "github": sample["github"], "blog": sample["website"]}}
+    from autoapply import applicant_from_record
+    applicant = applicant_from_record({"profile": prof}, {})
+    resume = _tour_sample_resume()
+    wa = _wa.from_legacy({"work_auth_us": "Yes", "needs_sponsorship": "Yes", "willing_to_relocate": "Yes"})
+    ctx = KnownContext(work_auth=wa, library=None, drafted=[], cover_letter="", cover_letter_path="",
+                       applicant=applicant, resume_path=resume, job_country="US", company="",
+                       eeo_decline=True, accept_notices=True, adult=True, education="")
+    res = plan_known(fields, ctx)
     ops = resolve_plan(res.actions, applicant, resume_path=resume, letter_path="")
     left = [{"ref": f.ref, "label": f.label} for f in res.left + [f for f in res.rest if f.ref not in {o.ref for o in ops}]]
     if not ops:
