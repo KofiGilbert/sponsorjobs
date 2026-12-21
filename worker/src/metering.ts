@@ -687,13 +687,16 @@ export function dayOf(nowMs: number): string {
 /** The help model. TAILOR_HELP_MODEL overrides it (to compare with claude-sonnet-5-5 for a while). */
 export const HELP_MODEL = "claude-haiku-5-5";
 export const HELP_DAILY_LIMIT = 20;
+/** (2026-12-21) a paying account (an active plan or pay-as-you-go credit) gets more help answers a day. */
+export const HELP_DAILY_LIMIT_PAID = 50;
 export const HELP_MAX_OUTPUT_TOKENS = 2_000;   // 2026-12-17: 800 cut off answers in other languages (thinking counts)
 /** The most input one help call may carry (~1 token / 4 chars): the articles are about 12k tokens,
  * so this leaves room for a few turns of the conversation and keeps the free route from being a
  * free model for anything else. */
 export const HELP_MAX_INPUT_CHARS = 160_000;
 export const HELP_PURPOSE = "help";
-export const HELP_LIMIT_MESSAGE = `You have asked ${HELP_DAILY_LIMIT} help questions today. I can answer more tomorrow.`;
+/** (2026-12-21) never names a count or a limit: past the day's answers the app brings in the team. */
+export const HELP_LIMIT_MESSAGE = "Let me bring in someone from our team so you get the right answer.";
 
 export function helpModel(env: { TAILOR_HELP_MODEL?: string }): string {
   return (env.TAILOR_HELP_MODEL || "").trim() || HELP_MODEL;

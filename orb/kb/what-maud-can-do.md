@@ -23,4 +23,4 @@ The mini chat shows the last few messages of the same chat you are on, so nothin
 
 Rate an answer with the thumbs up (Helpful) or down (Not helpful).
 
-Questions about how the app works are free for everyone, up to 20 a day. Other chat with Maud is in the free trial and comes with a plan.
+Questions about how the app works are free for everyone. Other chat with Maud is in the free trial and comes with a plan.
