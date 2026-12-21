@@ -391,6 +391,110 @@ class AnthropicLLM:
                 AnthropicLLM._JD_SKILLS.pop(old, None)
         return out
 
+    _OWN_SKILLS: dict = {}
+    OWN_SKILL_GROUPS = ("tools", "data", "methods", "business", "delivery", "people")
+
+    def own_skills(self, text: str) -> dict:
+        """(2026-12-20) The hard skills the person's OWN work shows (their bullets and project
+        tools), each in one of the Skills packer's six groups (tailoring/linefit.py themes), as
+        {group: [term, ...]}: what a resume writer would list under Skills from that material.
+        The caller keeps only terms their material names (ui/session.py ``_skill_pool``)."""
+        import json as _json
+
+        from tailoring.keywords import clean_term, split_jd_item
+        text = str(text or "")[:12000]
+        if not text.strip():
+            return {}
+        key = self._jd_key(text)
+        if key in AnthropicLLM._OWN_SKILLS:
+            return {g: list(v) for g, v in AnthropicLLM._OWN_SKILLS[key].items()}
+        system = (
+            "Read this person's own resume material (their bullets and the tools listed for "
+            "their projects) and list the concrete hard skills it shows they used, in the "
+            "material's own wording, each in ONE of these groups:\n"
+            "tools: programming languages, software, platforms, frameworks, cloud services\n"
+            "data: analytics, BI, reporting, dashboards, databases, data pipelines\n"
+            "methods: statistics, modeling, forecasting, machine learning, AI techniques\n"
+            "business: domain and business skills (finance, risk, CRM, KPIs, strategy)\n"
+            "delivery: project and process work (process improvement, requirements, agile)\n"
+            "people: stakeholder management, leadership, training others\n"
+            "List only what a recruiter would print on a Skills line: a named tool, language, "
+            "platform or technique (XGBoost, Power BI, forecasting, A/B testing, stakeholder "
+            "management). Never a topic, outcome or piece of work (risk trends, spend "
+            "allocation, roadmap decisions, AI-assisted pipeline, knowledge base), and never "
+            "the same skill twice (LLMs and LLM, forecasting and forecasting models).\n"
+            "Do NOT list: employer, school, product or project names, job titles, degrees, "
+            "hobbies, duties or verbs, numbers, or anything the material does not name.\n"
+            "At most 30 items in all, each 1 to 3 words. Return ONLY a JSON object whose keys "
+            "are the group names and whose values are arrays of strings, nothing else."
+        )
+        try:
+            out = self._complete(system, text, max_tokens=700)
+            start, end = out.find("{"), out.rfind("}")
+            items = _json.loads(out[start:end + 1]) if start != -1 and end > start else {}
+        except Exception:                                 # noqa: BLE001 - model or parse trouble
+            items = {}
+        got: dict = {}
+        seen: set = set()
+        for g, terms in (items.items() if isinstance(items, dict) else []):
+            g = str(g).strip().lower()
+            if g not in self.OWN_SKILL_GROUPS or not isinstance(terms, list):
+                continue
+            for it in terms:
+                for t in split_jd_item(str(it)):
+                    t = clean_term(t)
+                    if 1 <= len(t.split()) <= 4 and len(t) <= 40 and t.lower() not in seen:
+                        seen.add(t.lower())
+                        got.setdefault(g, []).append(t)
+        if not got:
+            return {}                     # nothing cached: the next build asks again
+        AnthropicLLM._OWN_SKILLS[key] = {g: list(v) for g, v in got.items()}
+        for old in list(AnthropicLLM._OWN_SKILLS)[:-64]:
+            AnthropicLLM._OWN_SKILLS.pop(old, None)
+        return got
+
+    def repeated_claims(self, entries: list) -> list:
+        """(2026-12-20) Which bullets on a page restate an EARLIER bullet's claim in other words.
+        ``entries`` is [[bullet, ...], ...] in page order. Returns [((entry, bullet), (entry,
+        bullet)), ...]: each later copy with the earlier bullet it repeats. Word overlap cannot
+        tell a rewording from an honest second fact (measured on 99 built resumes: both score
+        0.65 to 0.9), so the model reads them."""
+        import json as _json
+        rows, at = [], []
+        for i, bl in enumerate(entries or []):
+            for j, b in enumerate(bl or []):
+                if isinstance(b, str) and b.strip():
+                    rows.append(f"{len(at)}. [entry {i}] {b.strip()}")
+                    at.append((i, j))
+        if len(at) < 2:
+            return []
+        system = (
+            "Below are the numbered bullets of one resume, in page order, each tagged with the "
+            "entry (job or project) it sits under. Within each entry, find every bullet that "
+            "makes the SAME claim as an earlier bullet OF THE SAME ENTRY: the same piece of work, result or responsibility said again "
+            "in other words, even with different verbs, synonyms or details reshuffled, so a "
+            "reader would say \"this already said that\". Sharing a tool, a topic or a figure "
+            "is not enough: bullets that describe different work or a different output (building "
+            "a pipeline vs producing reports from it, building a tool vs its measured result) "
+            "are NOT the same claim. Return ONLY a JSON array of objects {\"bullet\": n, \"repeats\": m} where "
+            "n is the later bullet's number and m the earlier one's; [] when none repeat."
+        )
+        try:
+            out = self._complete(system, "\n".join(rows), max_tokens=2000)
+            start, end = out.find("["), out.rfind("]")
+            items = _json.loads(out[start:end + 1]) if start != -1 and end > start else []
+        except Exception:                                 # noqa: BLE001 - model or parse trouble
+            return []
+        got = []
+        for it in items if isinstance(items, list) else []:
+            try:
+                n, m = int(it.get("bullet")), int(it.get("repeats"))
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if 0 <= m < n < len(at) and all(at[n] != g[0] for g in got):
+                got.append((at[n], at[m]))
+        return got
+
     def _extract_jd_skills(self, jd_text: str) -> list[str]:
         """Model-read skill list for the coverage report; falls back to the curated vocabulary
         when the model is unavailable or answers badly, so the report never goes blank."""

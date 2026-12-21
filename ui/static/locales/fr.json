@@ -2203,6 +2203,7 @@
   "ws.fixN": "Corrigez {n} lignes pour postuler",
   "ws.free1": "Une page, 1 ligne libre",
   "ws.freeN": "Une page, {n} lignes libres",
+  "ws.notFull": "Page pas encore pleine : {n} lignes libres",
   "ws.fromProfile": "Tout vient de votre profil",
   "ws.gaps": "Manques à considérer",
   "ws.gapsWhy": "Le poste demande ceci et votre profil ne le montre pas. Ajoutez-le seulement si c'est vrai.",

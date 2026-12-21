@@ -129,6 +129,12 @@
     if (overCount > 0) return { tone: "warn", text: T("ws.showingLast", "Showing your last one-page version while you fix this line.") };
     const free = Number(fill && fill.free_lines) || 0;
     if (free <= 0) return { tone: "ok", text: T("ws.pageFull", "One page, full") };
+    // (2026-12-20, Kofi: "we will never create an incomplete page and call it a complete resume")
+    // a page under the engine's fill goal (95 percent) is not finished: no tick, the plain fact
+    const used = Number(fill && fill.used_pt) || 0, total = Number(fill && fill.total_pt) || 0;
+    if (total > 0 && used / total < 0.95) {
+      return { tone: "warn", text: fmt(T("ws.notFull", "Page not full yet: {n} lines free"), { n: free }) };
+    }
     return { tone: "ok", text: free === 1 ? T("ws.free1", "One page, 1 line free") : fmt(T("ws.freeN", "One page, {n} lines free"), { n: free }) };
   }
 

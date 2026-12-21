@@ -1168,6 +1168,23 @@ def _one_voice(fn):
     return run
 
 
+def _drop_said_terms(terms: list[str]) -> list[str]:
+    """(2026-12-20) A skills pool says each skill once: a term every word of which another term
+    in the pool already carries goes ("CRM" beside "CRM requirements", "LLM" beside "LLMs",
+    "Forecasting" beside "forecasting models"). Plural and case do not count as a difference."""
+    def words(t: str) -> list[str]:
+        return [w[:-1] if len(w) > 3 and w.endswith("s") else w
+                for w in re.findall(r"[a-z0-9+#]+", str(t).lower())]
+    keyed = [(t, words(t)) for t in terms]
+    out = []
+    for i, (t, ws) in enumerate(keyed):
+        if ws and any(j != i and len(ow) >= len(ws) and set(ws) <= set(ow) and (len(ow) > len(ws) or j < i)
+                      for j, (_o, ow) in enumerate(keyed)):
+            continue
+        out.append(t)
+    return out
+
+
 class WebIntake:
     # The body sections the page renders: the template's own (its manifest), plus Interests
     # whenever the person gave them and the template has no Interests section of its own. Kofi
@@ -4695,6 +4712,17 @@ class WebIntake:
                     if t.strip() and term_present(t.strip(), src)]
             if kept:
                 cleaned[label] = ", ".join(dict.fromkeys(kept))
+        # A skill from the person's OWN saved block that their material does not name leaves the
+        # page but stays theirs, in their stated skills (as when the packer leaves one off); a
+        # term only a draft put on the block is simply dropped.
+        from tailoring.linefit import split_terms
+        saved = (self.saved_profile or {}).get("skills")
+        own = {t.lower() for v in (saved.values() if isinstance(saved, dict) else [])
+               for t in split_terms(str(v))}
+        if own:
+            self._keep_dropped_skills(
+                {lab: ", ".join(t for t in split_terms(str(v)) if t.lower() in own)
+                 for lab, v in skills.items()}, cleaned)
         self.profile["skills"] = cleaned
 
     @_one_voice
@@ -7656,6 +7684,39 @@ class WebIntake:
         parts += self._brain_skills()
         return "\n".join(parts)
 
+    def _own_work_skills(self) -> list[str]:
+        """The skills the person's own work shows: each project's tools line, then what the
+        model reads out of their real bullets and those tools (``own_skills``; the keyword list
+        when the model cannot be asked). Bullets and tools only: an employer, a school or a
+        podcast is never read as a skill (CSIR, STEM and DOAC were, 2026-12-20)."""
+        from tailoring.keywords import skill_terms
+        from tailoring.linefit import split_terms
+        tools: list[str] = []
+        bullets: list[str] = []
+        for prof in (self.saved_profile or {}, self.profile or {}):
+            for pr in prof.get("projects") or []:
+                if isinstance(pr, dict):
+                    for k in ("tools", "tech", "stack"):
+                        tools += split_terms(str(pr.get(k) or ""))
+                    bullets += [str(b) for b in pr.get("bullets") or []]
+            for e in prof.get("experience") or []:
+                for r in (e.get("roles") or [e]) if isinstance(e, dict) else []:
+                    bullets += [str(b) for b in (r.get("bullets") or []) if not r.get("drafted_bullets")]
+        text = "\n".join(dict.fromkeys(bullets + ["Tools: " + ", ".join(dict.fromkeys(tools))]))
+        read = getattr(self.llm, "own_skills", None)
+        groups: dict = {}
+        if callable(read):
+            try:
+                groups = read(text) or {}
+            except Exception:      # noqa: BLE001 - the keyword list below still runs
+                groups = {}
+        from tailoring.linefit import set_theme_hints
+        set_theme_hints(groups if isinstance(groups, dict) else {})
+        got = [str(t) for v in (groups.values() if isinstance(groups, dict) else []) for t in v or []]
+        # the keyword list only when the model gave nothing: it reads bare "AI", "CRM", "LLM"
+        # out of longer phrases and printed them beside "AI agents" and "CRM requirements"
+        return list(dict.fromkeys(tools + (got or list(skill_terms("\n".join(bullets))))))
+
     def _skill_pool(self) -> list[str]:
         """More of the person's OWN skills the Skills packer may place: JD terms their
         genuine material shows first, then their stated skills, brain skill facts and saved
@@ -7672,6 +7733,12 @@ class WebIntake:
                 cands += split_terms(v)
         elif isinstance(sk, list):
             cands += [str(x) for x in sk]
+        # (2026-12-20, Kofi: "we have standing rules about how skills should be about 4 or 5 ...
+        # you put just one") a profile saved with ONE skills category gave the packer nothing to
+        # build lines 2 to 5 from. The tools and methods the person's own work shows are their
+        # skills too: each project's tools line, then the skill terms their real bullets name
+        # (stakeholder management, forecasting, dashboards...). Still vetted below.
+        cands += self._own_work_skills()
         from tailoring.keywords import is_requirement
         declined = {str(x).lower() for x in (self.essentials.get("skills_declined") or [])}
         avoid = self._avoid_token_sets()          # an active "do not mention X" wins
@@ -7689,7 +7756,7 @@ class WebIntake:
             if term_present(t, genuine):
                 seen.add(t.lower())
                 out.append(t)
-        return out
+        return _drop_said_terms(out)
 
     def _fit_material(self) -> list:
         """The fact gate's material for a fit build: the brain material plus the person's

@@ -443,9 +443,31 @@ _NEIGHBORS = {"methods": {"business", "data"}, "business": {"methods", "delivery
               "delivery": {"people", "business"}}
 
 
+# (2026-12-20, Kofi: one Skills line where the rule is 4 to 5) the model's grouping of the
+# person's own skills (ui/session.py ``_own_work_skills``, llm ``own_skills``): a term it put in a
+# group takes that group, so XGBoost, Prophet and LLMs share a methods line and Electron a tools
+# line, where the word lists sent every unknown term to "business". Set per build.
+_THEME_HINTS: dict[str, str] = {}
+_THEMES = ("people", "delivery", "business", "methods", "data", "tools")
+
+
+def set_theme_hints(groups) -> None:
+    """Replace the hints with {group: [terms]} (only the six themes count)."""
+    _THEME_HINTS.clear()
+    for g, terms in (groups or {}).items() if isinstance(groups, dict) else ():
+        if g in _THEMES:
+            for t in terms or ():
+                k = _tkey(str(t))
+                if k:
+                    _THEME_HINTS[k] = g
+
+
 def skill_theme(term: str) -> str:
     """The theme a skill term belongs to: people, delivery, business, methods, data or tools."""
     from .keywords import classify_skill
+    hint = _THEME_HINTS.get(_tkey(str(term)))
+    if hint:
+        return hint
     low = " " + re.sub(r"[^a-z0-9/&+#. ]", " ", str(term).lower()) + " "
     parts = low.split()
     if len(parts) >= 2 and parts[-1] in _ANALYSIS_HEAD:
@@ -662,6 +684,10 @@ def cap_skill_block(skills: dict, max_lines: int = SKILL_LINES_MAX, *, jd_text: 
                        tidy=False, merge_margin=CAP_ESTIMATE_MARGIN).skills
 
 
+REPACK_SHED = 2     # pack_skills 4b: vague phrases a repack may leave off
+REPACK_SHORT = 0.75  # ...and only a line under this share of the width is emptied into the others
+
+
 def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], float] = estimate_width,
                 avail: float | None = None, jd_text: str = "", target: float = SKILL_LINE_TARGET,
                 min_lines: int = SKILL_LINES_MIN, max_lines: int = SKILL_LINES_MAX,
@@ -796,6 +822,11 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
                     continue
                 trial = _Line(label, [], {th})
                 fill([trial])
+                # (2026-12-20) a theme a little short of a full line takes the terms of the themes
+                # next to it, as a short existing line does (3b): XGBoost, Prophet and LLMs fill
+                # a methods line with forecasting next to them instead of no line at all
+                if trial.terms and w(trial) < goal:
+                    fill([trial], neighbors=True)
                 if trial.terms and w(trial) >= goal:
                     lines.append(trial)
                     used_labels.add(label)
@@ -827,6 +858,84 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
         la.label, la.terms, la.themes = lab, la.terms + lb.terms, la.themes | lb.themes
         lines.remove(lb)
         fill([la])
+
+    # 4b. (2026-12-20, Kofi: every Skills line runs to the right edge) ragged lines that together
+    # hold fewer lines' worth of terms are packed into fewer, fuller lines: the shortest line's
+    # terms move to the room left on the other lines (the closest theme first, then the
+    # emptiest line), when every one finds a place and at least ``min_lines`` lines stay. Five
+    # lines at 62, 74, 87 and 71 percent were about four lines of real skills printed as five
+    # ragged ones; a later build had two at about 60 percent beside three full ones.
+    # Each short line is tried as the one that goes; the plan that leaves off the fewest terms,
+    # then keeps them nearest their own theme, wins (Methods terms stay on a methods-like line).
+    def repack(src, cats):
+        others = [ln for ln in cats if ln is not src]
+        plan = {id(ln): list(ln.terms) for ln in others}
+        took = {id(ln): 0 for ln in others}
+
+        def near(t, ln):
+            """0: the line's own theme; 1: a neighbouring theme, or the line already took this
+            line's terms (they stay together); 2: any other line."""
+            th = skill_theme(t)
+            if th in ln.themes:
+                return 0
+            if took[id(ln)] or any(th in _NEIGHBORS.get(x, ()) for x in ln.themes):
+                return 1
+            return 2
+        # Up to REPACK_SHED of the line's vague phrases (never a named tool or method, a job
+        # term or one the person added) may be left off when there is no room for them: four full lines beat five
+        # ragged ones. The rest go first by how strongly they hold their place, widest first.
+        shed: list = []
+        cost = 0
+        for t in sorted(src.terms, key=lambda x: (prio(x), -width_fn("", [x]))):
+            fits = [(near(t, ln), width_fn(ln.label, plan[id(ln)] + [t]), ln) for ln in others]
+            fits = [f for f in fits if f[1] <= avail]
+            if not fits:
+                if prio(t) >= 3 and len(shed) < REPACK_SHED:
+                    shed.append(t)
+                    continue
+                return None
+            n, _ww, ln = min(fits, key=lambda x: (x[0], x[1]))
+            cost += n
+            plan[id(ln)].append(t)
+            took[id(ln)] += 1
+        return (len(shed), cost, w(src)), src, others, plan, took, shed
+
+    while tidy:
+        cats = cat_lines()
+        short = [ln for ln in cats if w(ln) < REPACK_SHORT * avail]
+        if not short or len(cats) - 1 < min_lines:
+            break
+        # First choice, as a person would do it: two short lines become one, leaving off at most
+        # REPACK_SHED vague phrases ("Project Delivery" and "Methods" at 60 percent each make
+        # one full "Methods & Project Delivery" line).
+        joins = []
+        for a in short:
+            for b in short:
+                if a is b or id(a) > id(b):
+                    continue
+                lab, terms, lost = _merge_two(a, b, width_fn, avail, prio)
+                if len(lost) <= REPACK_SHED and all(prio(t) >= 3 for t in lost):
+                    joins.append(((len(lost), _theme_gap(a.themes, b.themes)), a, b, lab, terms, lost))
+        if joins:
+            _score, a, b, lab, terms, lost = min(joins, key=lambda r: r[0])
+            a.label, a.terms, a.themes = lab, terms, a.themes | b.themes
+            lines.remove(b)
+            spare.extend((t, skill_theme(t)) for t in lost)
+            continue
+        tries = [r for r in (repack(ln, cats) for ln in short) if r is not None]
+        if not tries:
+            break
+        _score, src, others, plan, took, shed = min(tries, key=lambda r: r[0])
+        most = max(others, key=lambda ln: took[id(ln)])
+        for ln in others:
+            if took[id(ln)]:
+                ln.terms = plan[id(ln)]
+                ln.themes = ln.themes | src.themes
+        most.label = _merged_label(most.label, src.label)
+        lines.remove(src)
+        spare.extend((t, skill_theme(t)) for t in shed)
+    if tidy:
+        fill(cat_lines(), neighbors=True)    # a term left off above may still fit a short line
 
     # 5. Still too many lines (a merge above can only lower the count): cap again. Then every
     # job term and ADDed term that was on the block goes back on a line.
