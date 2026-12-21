@@ -78,15 +78,17 @@ function createFake() {
     if (method === "GET" && u.pathname === "/site/case") {
       const s = sessions.get(u.searchParams.get("session") || "");
       if (!s || !s.ref) return [404, { reason: "no_case" }];
-      return [200, { ref: s.ref, status: "open", messages: s.msgs }];
+      return [200, { ref: s.ref, status: s.status || "open", messages: s.msgs }];
     }
     return [404, { reason: "not_found" }];
   }
 
   // the team writes back (the test calls this; the standalone server does it 20 s after the email)
   function teamSays(session, text) { S(session).msgs.push({ sender: "team", text, at: at() }); }
+  // the team closes the case: the closed chat stops asking
+  function teamCloses(session) { S(session).status = "closed"; }
 
-  return { handle, teamSays, sessions, log };
+  return { handle, teamSays, teamCloses, sessions, log };
 }
 
 // ---- a static server for site/ with the site's real headers (CSP included) ----------------------------
