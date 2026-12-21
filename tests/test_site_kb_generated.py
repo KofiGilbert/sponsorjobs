@@ -48,8 +48,9 @@ def test_sales_playbook_becomes_the_sales_section(tmp_path, monkeypatch):
     b = _build()
     assert b.sales_section().startswith("SALES")
     assert b.sales_section() in b.site_prompt()
-    assert "Recommend the free trial" in b.sales_section()
-    assert "placeholder" not in b.sales_section()          # only the text between the ===== lines
+    assert "The objection method" in b.sales_section()
+    assert "Hard NEVER list" in b.sales_section()
+    assert "Researched 2026-12-21" not in b.sales_section()  # only the text between the ===== lines
     plain = tmp_path / "plain.md"
     plain.write_text("Be honest.\n", encoding="utf-8")
     monkeypatch.setattr(b, "SALES_FILE", plain)
