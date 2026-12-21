@@ -92,7 +92,7 @@ function createFake() {
 // ---- a static server for site/ with the site's real headers (CSP included) ----------------------------
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml",
   ".webp": "image/webp", ".png": "image/png", ".avif": "image/avif", ".woff2": "font/woff2", ".mp4": "video/mp4",
-  ".webm": "video/webm", ".json": "application/json", ".txt": "text/plain" };
+  ".webm": "video/webm", ".mov": "video/quicktime", ".json": "application/json", ".txt": "text/plain" };
 function siteHeaders(siteDir, { csp = true } = {}) {
   const txt = fs.readFileSync(path.join(siteDir, "_headers"), "utf8");
   const block = txt.split(/\n(?=\S)/)[0].split("\n").slice(1);
