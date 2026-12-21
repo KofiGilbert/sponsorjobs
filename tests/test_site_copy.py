@@ -283,15 +283,15 @@ def test_hero_frame_is_the_tour_video():
     band = html[html.index('<div class="band band-app" id="fx-band">'):html.index('<section class="section" id="product"')]
     fig = band[band.index('<figure class="shot tv" id="tv">'):band.index("</figure>")]
     assert fig.index("<picture>") < fig.index("<video"), "the screenshot first, the video over it"
-    assert 'fetchpriority="high"' in fig and 'img/jobs-window-light-b36e22b4.avif' in fig, "the screenshot stays the fast first paint"
+    assert 'fetchpriority="high"' in fig and 'img/jobs-window-tour-0ddcfe76.avif' in fig, "the screenshot stays the fast first paint"
     video = re.search(r"<video [^>]*>.*?</video>", fig, re.S).group(0)
     for attr in ('id="tvVideo"', " muted ", " playsinline ", 'preload="none"', 'width="2880" height="1800"',
                  'data-poster="img/tour-maud-hd-poster.webp"'):
         assert attr in video, attr
     assert " autoplay" not in video and " poster=" not in video and " controls" not in video, "script.js loads and starts it; nothing with the page"
     assert video.index('<source media="(max-width: 960px)" src="img/tour-maud-sm.mp4" type="video/mp4">') < video.index('<source src="img/tour-maud-hd.mp4" type="video/mp4">')
-    assert '<track kind="captions" src="img/tour-maud-en-3.vtt" srclang="en" label="English">' in video
-    for f, cap in (("tour-maud-hd.mp4", 10_500_000), ("tour-maud-sm.mp4", 6_000_000), ("tour-maud-hd-poster.webp", 200_000), ("tour-maud-en-3.vtt", 10_000)):
+    assert '<track kind="captions" src="img/tour-maud-en-4.vtt" srclang="en" label="English">' in video
+    for f, cap in (("tour-maud-hd.mp4", 10_500_000), ("tour-maud-sm.mp4", 6_000_000), ("tour-maud-hd-poster.webp", 200_000), ("tour-maud-en-4.vtt", 10_000)):
         assert (SITE / "img" / f).is_file() and (SITE / "img" / f).stat().st_size < cap, f
     for f in ("tour-maud-hd.mp4", "tour-maud-sm.mp4"):
         head = (SITE / "img" / f).read_bytes()[:400_000]
@@ -303,7 +303,7 @@ def test_hero_frame_is_the_tour_video():
     assert chapters[0][2] and not any(c[2] for c in chapters[1:]), "Find is marked to start with: the screenshot is the Jobs screen"
     parts = [(float(t), float(e)) for t, e, _, _ in chapters]
     assert parts[0][0] == 27.0, "the muted tour starts on the Jobs screen, like the screenshot"
-    assert all(t < e for t, e in parts) and parts == sorted(parts) and all(e <= 152.62 for _, e in parts), parts
+    assert all(t < e for t, e in parts) and parts == sorted(parts) and all(e <= 152.2 for _, e in parts), parts
     assert parts[2][0] <= 74.82 and parts[2][1] >= 103.43, "the Apply part covers Autofill through Submit"
     assert 'class="tv-chapters" role="group" aria-label="Parts of the tour" hidden' in band, "the row shows only with the script"
 
@@ -311,11 +311,11 @@ def test_hero_frame_is_the_tour_video():
 def test_tour_captions_are_maud_s_own_words():
     """The captions are the app tour's voice lines word for word, timed in order, each cue one line of 42 characters at most.
 
-    /img/* is cached a year as immutable, so a re-cut track gets a new file name (tour-maud-en-3.vtt,
+    /img/* is cached a year as immutable, so a re-cut track gets a new file name (tour-maud-en-4.vtt,
     timed to the 2880x1800 recording)."""
-    for gone in ("tour-maud-en.vtt", "tour-maud-en-2.vtt"):
+    for gone in ("tour-maud-en.vtt", "tour-maud-en-2.vtt", "tour-maud-en-3.vtt"):
         assert not (SITE / "img" / gone).exists(), gone
-    vtt = (SITE / "img" / "tour-maud-en-3.vtt").read_text(encoding="utf-8")
+    vtt = (SITE / "img" / "tour-maud-en-4.vtt").read_text(encoding="utf-8")
     assert vtt.startswith("WEBVTT\n")
     cues = re.findall(r"(\d\d):(\d\d):(\d\d\.\d{3}) --> (\d\d):(\d\d):(\d\d\.\d{3})\n((?:.+\n?)+)", vtt)
     assert len(cues) == 62
@@ -323,7 +323,7 @@ def test_tour_captions_are_maud_s_own_words():
     last = 0.0
     for c in cues:
         a, b, text = sec(*c[0:3]), sec(*c[3:6]), c[6].strip()
-        assert last < a < b <= 152.62, ("cues never overlap and end inside the video", a, b, text)
+        assert last < a < b <= 152.2, ("cues never overlap and end inside the video", a, b, text)
         last = b
         assert "\n" not in text and len(text) <= 42, ("one line, 42 characters at most (Netflix English)", text)
     words = " ".join(c[6].replace("\n", " ").strip() for c in cues)
@@ -331,7 +331,7 @@ def test_tour_captions_are_maud_s_own_words():
                  "When one feels right, press Tailor and apply.", "The last click is always yours. You press Submit.",
                  "You're ready. Let's find your next job."):
         assert line in words, line
-    assert sec(*cues[0][0:3]) == 1.75, "the hello starts where Maud does in the new recording"
+    assert sec(*cues[0][0:3]) == 1.62, "the hello starts where Maud does in the Google recording"
     assert "—" not in vtt and "–" not in vtt
 
 
