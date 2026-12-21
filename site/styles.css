@@ -530,6 +530,8 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1180px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); padding: 32px; }
+/* The recommended plan: a 2px logo-blue ring (border plus 1px shadow, so the card does not shift). */
+.plan.rec { border-color: #1E5BFF; box-shadow: 0 0 0 1px #1E5BFF; }
 .plan .name { font-size: 20px; }
 .plan .price { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 20px; }
 .plan .amt { font-size: 40px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
@@ -553,7 +555,7 @@ table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-s
 .compare thead .pp { display: block; font-size: 15px; font-weight: 500; color: var(--text); margin-top: 4px; white-space: nowrap; }
 .compare thead .pr { display: block; font-size: 13px; font-weight: 400; color: var(--text-3); margin-top: 2px; }
 /* The Standard column is lightly shaded top to bottom. */
-.compare .rec { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.compare .rec { background: color-mix(in srgb, #1E5BFF 7%, #FFFFFF); }  /* light blue: the column to focus on */
 .compare tbody th { font-weight: 400; }
 .compare tr.grp th { font-weight: 600; font-size: 15px; padding-top: 28px; color: var(--text); }
 .compare tr.grp td { padding-top: 28px; }
