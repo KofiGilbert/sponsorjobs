@@ -4,7 +4,10 @@
   "name": "sponsorjobs-site",
   "compatibility_date": "2026-10-01",
   "account_id": "61cbc2bf5c4514a08662576605bad356",
-  "assets": { "directory": "../site", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page" },
+  // src/index.js runs only for the videos, to answer byte ranges; everything else is plain assets.
+  "main": "src/index.js",
+  "assets": { "directory": "../site", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page",
+              "run_worker_first": ["/img/*.mp4"] },
   "routes": [
     { "pattern": "sponsorjobs.ai", "custom_domain": true },
     { "pattern": "www.sponsorjobs.ai", "custom_domain": true }
