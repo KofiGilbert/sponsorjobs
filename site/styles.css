@@ -226,8 +226,7 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
    --wrap, whose right edge is where the features window ends. Nothing overhangs. */
 .band-title { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 24px; color: var(--text); }
 .shot { margin: 0; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); background: var(--shot-bg); }
-.shot img, .shot video { width: 100%; height: auto; display: block; }
-.shot video { aspect-ratio: 16 / 10; object-fit: cover; }
+.shot img { width: 100%; height: auto; display: block; }
 
 /* ---------- proof strip ---------- */
 .proof { padding: 72px 0 8px; text-align: center; }
@@ -261,7 +260,11 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .val p { font-size: 20px; line-height: 28px; margin: 24px 0 0; color: var(--text); }
 .vals-media { position: sticky; top: 170px; width: min(731px, 60.9%); flex: none; height: fit-content; }   /* 731px: JetBrains' 750 less our band's own corners; it ends on the column's right edge */
 .vals-frames { position: relative; width: 100%; aspect-ratio: 16 / 10; margin: 0; overflow: hidden; background: var(--shot-bg); box-shadow: var(--shadow); }
-.vals-frames video { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* a still from the tour per step, stacked; the one for the step in view fades in */
+.vals-pic { position: absolute; inset: 0; opacity: 0; transition: opacity .35s var(--ease); }
+.vals-pic.is-on { opacity: 1; }
+.vals-pic img, .val-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.val-pic { display: none; }
 .vals-tag {
   position: absolute; left: 24px; bottom: 100%; z-index: 2; display: flex; align-items: center; gap: 12px;
   padding: 5px 11px; border: 1px solid var(--text); border-bottom: 0; border-radius: 6px 6px 0 0;
@@ -271,17 +274,20 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .vals-tag svg[hidden] { display: none; }   /* the UA's [hidden] rule covers HTML elements only, not SVG */
 .vals-tag span { display: none; }
 .vals-tag span.is-on { display: inline; }
-/* ---------- the tour video (the pinned window's one picture) ----------
-   Maud's tour of the app, 16:10 like the recording. Its controls sit on the picture in black and
-   white: a pause button (WCAG 2.2.2) and Tap for sound, the one control in the logo blue while the tour
-   is muted. Maud's words show as captions from the WebVTT track, drawn here so they match the site's
-   type. A centre Play button shows when nothing plays by itself: on a phone, for people who asked
-   for less motion, and after the end. Sizes follow the window's width. */
+/* ---------- the tour video: the hero picture turns into it ----------
+   Maud's tour of the app, 16:10 like the screenshot under it, in exactly the screenshot's box. It
+   fades in over the screenshot once a frame of it is ready (script.js adds .is-video). Its controls
+   sit on the picture in black and white: a pause button (WCAG 2.2.2) and Tap for sound, the one control
+   in the logo blue while the tour is muted. Maud's words show as captions from the WebVTT track, drawn
+   here so they match the site's type. A centre Play button shows when nothing plays by itself: for
+   people who asked for less motion, and after the end. Sizes follow the frame's width. */
 .tv { container-type: inline-size; }
+.tv video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s var(--ease); }
+.tv.is-video video { opacity: 1; }
 .tv-cap { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
   margin: 0; padding: .3em .7em; border-radius: 6px; background: rgba(0, 0, 0, .78); color: #FFFFFF; text-align: center;
-  font: 500 clamp(12px, 2.25cqw, 16px)/1.45 var(--sans); white-space: pre-line; pointer-events: none; }
-.tv-cap:empty, .tv[data-mode="idle"] .tv-cap { display: none; }
+  font: 500 clamp(12px, 1.55cqw, 19px)/1.45 var(--sans); white-space: pre-line; pointer-events: none; }
+.tv-cap:empty, .tv[data-mode="idle"] .tv-cap, .tv:not(.is-video) .tv-cap { display: none; }   /* words only over the video, never over the screenshot */
 /* every cue is one line of 42 characters or fewer; on the smallest phones the type steps down so it stays one line */
 @container (max-width: 280px) { .tv-cap { font-size: 10.5px; max-width: calc(100% - 8px); padding-inline: .5em; } }
 /* bottom left, over the app's Account corner, the one spot the tour never points at; the captions sit above it */
@@ -297,7 +303,7 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 /* muted: the crossed-out speaker and "Tap for sound"; with sound on: the speaker with waves and "Mute" */
 .tv-sound .i-on, .tv[data-mode="listen"] .tv-sound .i-off { display: none; }
 .tv[data-mode="listen"] .tv-sound .i-on { display: block; }
-.tv[data-mode="scroll"] .tv-sound { background: var(--accent); }
+.tv[data-mode="muted"] .tv-sound { background: var(--accent); }
 /* once, when the tour first plays muted: three soft rings out of the blue button, about 2.7 s */
 .tv-sound.is-nudge { animation: tv-nudge .9s ease-out 3; }
 @keyframes tv-nudge {
@@ -311,9 +317,16 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .tv-play[hidden] { display: none; }
 .tv-play svg { width: 22px; height: 22px; fill: currentColor; }
 .tv button:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; box-shadow: 0 0 0 4px #111114; }
-.vals-step { all: unset; cursor: pointer; }
-.vals.is-live .val { cursor: pointer; }
-.vals-step:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; border-radius: 4px; }
+/* the tour's parts, under the frame: quiet tabs like the hero's Windows / macOS / Linux, the one playing underlined */
+.tv-chapters { display: flex; justify-content: center; gap: 28px; margin-top: 28px; will-change: transform; }
+.tv-chapters[hidden] { display: none; }
+.tv-ch { appearance: none; background: none; border: 0; margin: 0; padding: 8px 0; position: relative;
+  font: 500 16px/24px var(--sans); color: var(--text-2); cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: color var(--dur) var(--ease); }
+.tv-ch::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px; background: var(--text); opacity: 0; transition: opacity var(--dur) var(--ease); }
+.tv-ch:hover, .tv-ch[aria-current] { color: var(--text); }
+.tv-ch[aria-current]::after { opacity: 1; }
+.tv-ch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 4px; }
 
 /* ---------- colour: the calm band under the window, one blue accent ----------
    The app window sits on the same neutral band as the hero's screenshot. One accent, the app's
@@ -331,22 +344,26 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
   #check::before { margin-bottom: 48px; }
   .vals-h { font-size: 32px; line-height: 38px; }
   .vals-big { font-size: 56px; line-height: 52px; vertical-align: -4px; }
-  /* One plain video above the steps: no pinning, nothing follows the scroll, a Play button starts it. */
+  /* No pinned window: each step shows its own still above its words, and nothing follows the scroll. */
   .vals { display: flex; flex-direction: column; margin-top: 48px; }
-  .vals-rail, .vals-tag { display: none; }
-  .vals-media { order: -1; position: static; width: 100%; padding: 14px; border-radius: 18px; }
-  .vals-frames { border-radius: 10px; }
+  .vals-rail, .vals-tag, .vals-media { display: none; }
+  .val-pic { display: block; margin: 0 0 20px; padding: 14px; border-radius: 18px; background: var(--band); box-shadow: inset 0 0 0 1px var(--band-line); }
+  .val-pic img { height: auto; aspect-ratio: 16 / 10; border-radius: 10px; background: var(--shot-bg); box-shadow: var(--shadow); }
   .vals-text { width: 100%; padding: 0; }
   .val { padding: 0; margin-top: 48px; opacity: 1; position: relative; }
   .val h3 { font-size: 26px; line-height: 32px; }
   .val p { font-size: 17px; line-height: 25px; margin-top: 14px; }
-  /* a phone's video is a third as wide: smaller buttons, each still a 44px target */
+}
+/* a phone's frame is a third as wide: smaller buttons, each still a 44px target */
+@media (max-width: 640px) {
   .tv-bar { left: 8px; bottom: 8px; gap: 6px; }
   .tv-btn { height: 34px; min-width: 34px; padding: 0 12px 0 10px; gap: 6px; font-size: 13px; }
   .tv-btn::after { content: ""; position: absolute; inset: -5px; }
   .tv-btn svg { width: 16px; height: 16px; }
   .tv-cap { bottom: 50px; max-width: calc(100% - 16px); }
   .tv-play { height: 44px; font-size: 15px; padding: 0 18px 0 14px; }
+  .tv-chapters { gap: 16px; margin-top: 16px; }
+  .tv-ch { font-size: 14px; line-height: 20px; }
 }
 
 /* ---------- check an employer ---------- */
@@ -678,7 +695,7 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 /* ---------- the app band: soft sky gradient with white rings, opened out by scroll-fx.js ----------
    The backdrop is its own full-width layer, clipped to the rounded card at rest. As the page scrolls,
    the board tilts up flat and the clip opens to the window edges. */
-.band-app { position: relative; isolation: isolate; border: 0; background: none; overflow: visible; padding: 56px 80px 80px; }
+.band-app { position: relative; isolation: isolate; border: 0; background: none; overflow: visible; padding: 56px 80px 112px; }
 .band-app > * { position: relative; z-index: 1; }
 .band-app .shot { box-shadow: 0 30px 70px rgba(10,40,140,.28), 0 2px 6px rgba(10,40,140,.12); transform-origin: 50% 0; will-change: transform; backface-visibility: hidden; }
 .band-bg { position: absolute !important; top: 0; bottom: 0; left: 50%; width: 100vw; margin-left: -50vw; z-index: 0 !important;
@@ -688,7 +705,17 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .band-bg::before { content: ""; position: absolute; inset: 0;
   background: repeating-radial-gradient(circle at 92% 55%, rgba(255,255,255,0) 0 14px, rgba(255,255,255,.55) 14px 15.5px);
   -webkit-mask-image: radial-gradient(70% 110% at 92% 55%, #000 30%, transparent 75%); mask-image: radial-gradient(70% 110% at 92% 55%, #000 30%, transparent 75%); }
-@media (max-width: 900px) { .band-app { padding: 28px 20px 32px; } }
+/* A calm ripple through the rings: they breathe outward a little, and a soft light ring travels out
+   from their centre every 10 s. Transform and opacity only (composited); none under reduced motion. */
+.band-bg::before { transform-origin: 92% 55%; animation: band-breathe 10s ease-in-out infinite alternate; }
+.band-bg::after { content: ""; position: absolute; left: calc(92% - 560px); top: calc(55% - 560px); width: 1120px; height: 1120px;
+  border-radius: 50%; pointer-events: none; opacity: 0; transform: scale(.15);
+  background: radial-gradient(circle, rgba(255,255,255,0) 58%, rgba(255,255,255,.42) 66%, rgba(255,255,255,0) 72%);
+  animation: band-ripple 10s cubic-bezier(.2, .6, .35, 1) infinite; }
+@keyframes band-breathe { from { transform: scale(1); opacity: .8; } to { transform: scale(1.045); opacity: 1; } }
+@keyframes band-ripple { 0% { transform: scale(.15); opacity: 0; } 15% { opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .band-bg::before, .band-bg::after { animation: none; } .band-bg::after { display: none; } }
+@media (max-width: 900px) { .band-app { padding: 28px 20px 48px; } .band-bg::after { left: calc(92% - 300px); top: calc(55% - 300px); width: 600px; height: 600px; } }
 
 /* ---------- footer end: who makes it, and Maud ----------
    SponsorJobs is the product; BlackOrigin the company. The maker line reads as a small signature

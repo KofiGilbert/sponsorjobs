@@ -254,52 +254,76 @@ def test_no_kicker_labels_or_display_italics():
 
 
 def test_home_features_section_is_whole():
-    """Five blocks of text scroll past one pinned video: Maud's whole tour of the app with her voice.
-    Each block names its part of the tour in seconds, in step order, inside the video's length."""
+    """Five blocks of text scroll past a pinned window that shows a still from Maud's tour per step.
+    The tour itself plays once, in the hero frame (never twice on the page)."""
     html = (SITE / "index.html").read_text(encoding="utf-8")
-    blocks = re.findall(r'<div class="val( is-on)?" data-t="([\d.]+)" data-end="([\d.]+)">\s*<h3>([^<]+)</h3>\s*<p>([^<]+)</p>', html)
-    assert len(blocks) == 5, "five feature blocks, each with its part of the tour"
+    blocks = re.findall(r'<div class="val( is-on)?">\s*<picture class="val-pic">.*?alt="([^"]+)".*?</picture>\s*<h3>([^<]+)</h3>\s*<p>([^<]+)</p>', html, re.S)
+    assert len(blocks) == 5, "five feature blocks, each with its own still for phones"
     assert blocks[0][0] == " is-on" and all(b[0] == "" for b in blocks[1:]), "only the first block is live without JS"
-    for _, _, _, h3, p in blocks:
+    for _, alt, h3, p in blocks:
         assert len(h3.split()) <= 8, f"heading too long: {h3}"
         assert len(p.split()) <= 20, f"line too long: {p}"
-    parts = [(float(t), float(e)) for _, t, e, _, _ in blocks]
-    assert all(t < e for t, e in parts) and parts == sorted(parts), parts
-    assert all(e <= 153 for _, e in parts), "every part ends inside the 153 s tour"
-    assert parts[2][0] <= 74.5 and parts[2][1] >= 103, "the Apply step covers Autofill through Submit"
+        assert len(alt.split()) >= 8, f"the still says what it shows: {alt}"
     assert html.count("<video") == 1 and html.count('class="vals-tag"') == 1 and 'class="fd"' not in html
-    video = re.search(r"<video [^>]*>.*?</video>", html, re.S).group(0)
-    for attr in ('id="tvVideo"', " muted ", " playsinline ", 'preload="metadata"', " controls ",
-                 'poster="img/tour-maud-poster.webp"', 'width="1376" height="860"'):
-        assert attr in video, attr
-    assert " autoplay" not in video, "script.js starts it muted when the section shows, never on load"
-    assert '<source src="img/tour-maud.mp4" type="video/mp4">' in video
-    assert '<track kind="captions" src="img/tour-maud-en-2.vtt" srclang="en" label="English" default>' in video
-    for f in ("tour-maud.mp4", "tour-maud-poster.webp", "tour-maud-en-2.vtt"):
-        assert (SITE / "img" / f).is_file(), f
-    assert (SITE / "img" / "tour-maud.mp4").stat().st_size < 8_000_000, "the tour stays under 8 MB"
-    head = (SITE / "img" / "tour-maud.mp4").read_bytes()[:400_000]
-    assert 0 <= head.find(b"moov") < head.find(b"mdat"), "faststart: the index comes before the media"
-    for gone in ("find-tour", "tailor-tour", "projects-tour", "practise-tour"):
+    frames = html[html.index('<figure class="vals-frames">'):html.index("</figure>", html.index('<figure class="vals-frames">'))]
+    assert "<video" not in frames and frames.count('class="vals-pic') == 5 and frames.count('class="vals-pic is-on"') == 1
+    for name in ("find", "tailor", "apply", "projects", "interview"):
+        for ext in ("avif", "webp"):
+            f = SITE / "img" / f"tour-step-{name}-1.{ext}"
+            assert f.is_file() and f.stat().st_size < 150_000, f
+        assert html.count(f'img/tour-step-{name}-1.webp" width="1600" height="1000"') == 2
+    for gone in ("find-tour", "tailor-tour", "projects-tour", "practise-tour", "tour-maud.mp4", "tour-maud-poster", "tour-maud-en-2"):
         assert gone not in html and not list((SITE / "img").glob(gone + "*")), gone
+
+
+def test_hero_frame_is_the_tour_video():
+    """The hero's screenshot turns into Maud's tour: one video in the same box, nothing loaded with the
+    page, a phone file and an HD file, captions, the sound and pause buttons, and the row of parts."""
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    band = html[html.index('<div class="band band-app" id="fx-band">'):html.index('<section class="section" id="product"')]
+    fig = band[band.index('<figure class="shot tv" id="tv">'):band.index("</figure>")]
+    assert fig.index("<picture>") < fig.index("<video"), "the screenshot first, the video over it"
+    assert 'fetchpriority="high"' in fig and 'img/jobs-window-light-b36e22b4.avif' in fig, "the screenshot stays the fast first paint"
+    video = re.search(r"<video [^>]*>.*?</video>", fig, re.S).group(0)
+    for attr in ('id="tvVideo"', " muted ", " playsinline ", 'preload="none"', 'width="2880" height="1800"',
+                 'data-poster="img/tour-maud-hd-poster.webp"'):
+        assert attr in video, attr
+    assert " autoplay" not in video and " poster=" not in video and " controls" not in video, "script.js loads and starts it; nothing with the page"
+    assert video.index('<source media="(max-width: 960px)" src="img/tour-maud-sm.mp4" type="video/mp4">') < video.index('<source src="img/tour-maud-hd.mp4" type="video/mp4">')
+    assert '<track kind="captions" src="img/tour-maud-en-3.vtt" srclang="en" label="English">' in video
+    for f, cap in (("tour-maud-hd.mp4", 10_500_000), ("tour-maud-sm.mp4", 6_000_000), ("tour-maud-hd-poster.webp", 200_000), ("tour-maud-en-3.vtt", 10_000)):
+        assert (SITE / "img" / f).is_file() and (SITE / "img" / f).stat().st_size < cap, f
+    for f in ("tour-maud-hd.mp4", "tour-maud-sm.mp4"):
+        head = (SITE / "img" / f).read_bytes()[:400_000]
+        assert 0 <= head.find(b"moov") < head.find(b"mdat"), f"{f}: faststart, the index comes before the media"
     for words in ('class="tv-btn tv-pause"', 'aria-label="Pause the tour"', 'aria-label="Tap for sound"', "<span>Tap for sound</span>", "<span>Play the tour</span>"):
-        assert words in html, words
+        assert words in fig, words
+    chapters = re.findall(r'<button class="tv-ch" type="button" aria-controls="tvVideo" data-t="([\d.]+)" data-end="([\d.]+)"( aria-current="step")?>(\w+)</button>', band)
+    assert [c[3] for c in chapters] == ["Find", "Tailor", "Apply", "Projects", "Interview"]
+    assert chapters[0][2] and not any(c[2] for c in chapters[1:]), "Find is marked to start with: the screenshot is the Jobs screen"
+    parts = [(float(t), float(e)) for t, e, _, _ in chapters]
+    assert parts[0][0] == 27.0, "the muted tour starts on the Jobs screen, like the screenshot"
+    assert all(t < e for t, e in parts) and parts == sorted(parts) and all(e <= 152.62 for _, e in parts), parts
+    assert parts[2][0] <= 74.82 and parts[2][1] >= 103.43, "the Apply part covers Autofill through Submit"
+    assert 'class="tv-chapters" role="group" aria-label="Parts of the tour" hidden' in band, "the row shows only with the script"
 
 
 def test_tour_captions_are_maud_s_own_words():
     """The captions are the app tour's voice lines word for word, timed in order, each cue one line of 42 characters at most.
 
-    /img/* is cached a year as immutable, so a re-cut track gets a new file name (tour-maud-en-2.vtt)."""
-    assert not (SITE / "img" / "tour-maud-en.vtt").exists(), "the old two-line track is gone"
-    vtt = (SITE / "img" / "tour-maud-en-2.vtt").read_text(encoding="utf-8")
+    /img/* is cached a year as immutable, so a re-cut track gets a new file name (tour-maud-en-3.vtt,
+    timed to the 2880x1800 recording)."""
+    for gone in ("tour-maud-en.vtt", "tour-maud-en-2.vtt"):
+        assert not (SITE / "img" / gone).exists(), gone
+    vtt = (SITE / "img" / "tour-maud-en-3.vtt").read_text(encoding="utf-8")
     assert vtt.startswith("WEBVTT\n")
     cues = re.findall(r"(\d\d):(\d\d):(\d\d\.\d{3}) --> (\d\d):(\d\d):(\d\d\.\d{3})\n((?:.+\n?)+)", vtt)
-    assert len(cues) > 30
+    assert len(cues) == 62
     sec = lambda h, m, s: int(h) * 3600 + int(m) * 60 + float(s)
     last = 0.0
     for c in cues:
         a, b, text = sec(*c[0:3]), sec(*c[3:6]), c[6].strip()
-        assert last < a < b <= 153, ("cues never overlap", a, b, text)
+        assert last < a < b <= 152.62, ("cues never overlap and end inside the video", a, b, text)
         last = b
         assert "\n" not in text and len(text) <= 42, ("one line, 42 characters at most (Netflix English)", text)
     words = " ".join(c[6].replace("\n", " ").strip() for c in cues)
@@ -307,16 +331,28 @@ def test_tour_captions_are_maud_s_own_words():
                  "When one feels right, press Tailor and apply.", "The last click is always yours. You press Submit.",
                  "You're ready. Let's find your next job."):
         assert line in words, line
-    assert "\u2014" not in vtt and "\u2013" not in vtt
+    assert sec(*cues[0][0:3]) == 1.75, "the hello starts where Maud does in the new recording"
+    assert "—" not in vtt and "–" not in vtt
 
 
 def test_tour_video_script_follows_the_steps():
-    """Muted, the step in view picks the part; with sound on, the video leads and scrolling leaves it alone."""
+    """The hero tour starts muted only when straight and in view; with sound on it plays from the hello.
+    The features follow the scroll with stills, with no video code left there."""
     js = (SITE / "script.js").read_text(encoding="utf-8")
-    body = js[js.index("function wireValues"):js.index("// ---- 7.")]
-    for needle in ('mode === "listen") return', 'setMode("scroll")', "v.muted = false", "reducedMotion",
-                   '"(max-width: 960px)"', "IntersectionObserver", 'tt.mode = "hidden"', "userPaused"):
-        assert needle in body, needle
+    hero = js[js.index("function wireHeroTour"):js.index("function wireValues")]
+    for needle in ('setMode("muted")', "v.muted = false", "listen(0)", "reducedMotion", "IntersectionObserver",
+                   'tt.mode = "hidden"', "userPaused", '"is-flat"', '"fx-flat"', 'v.preload = "auto"', "requestVideoFrameCallback",
+                   '{ once: true, passive: true }'):
+        assert needle in hero, needle
+    vals = js[js.index("function wireValues"):js.index("// ---- 7.")]
+    for gone in ("video", "tvVideo", "seek(", "play("):
+        assert gone not in vals, gone
+    fx = (SITE / "scroll-fx.js").read_text(encoding="utf-8")
+    assert '"is-flat"' in fx and '"fx-flat"' in fx and ".tv-chapters" in fx
+    css = (SITE / "styles.css").read_text(encoding="utf-8")
+    assert "@keyframes band-ripple" in css and "@keyframes band-breathe" in css
+    rm = css[css.index("@keyframes band-ripple"):]
+    assert "@media (prefers-reduced-motion: reduce) { .band-bg::before, .band-bg::after { animation: none; }" in rm
     assert "wireFillDemo" not in js and "Filling: First name" not in js
     for gone in ("Telegram", "Approve", "application(s)"):
         assert gone not in (SITE / "index.html").read_text(encoding="utf-8"), gone
