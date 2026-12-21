@@ -236,15 +236,30 @@ function detectOS() {
 const DL_URLS = {
   "win-x64": REPO_URL + "/releases/latest",
   "mac-arm64": REPO_URL + "/releases/latest",
+  "mac-x64": REPO_URL + "/releases/latest",
+  "linux-deb": REPO_URL + "/releases/latest",
+  "linux-appimage": REPO_URL + "/releases/latest",
 };
 const DL_MENU = {
-  win: { split: false, hint: 'Windows 10 or later, 64-bit. <a href="download.html">Install steps</a>',
+  win: { split: false, hint: "Windows 10 or later. If SmartScreen warns, click More info, then Run anyway.",
     items: [{ key: "win-x64", label: ".exe installer (64-bit)" }] },
   mac: { split: true,
     items: [
-      { key: "mac-arm64", label: ".dmg (Apple Silicon)", hint: 'Apple Silicon installer. <a href="download.html">Install steps</a>' },
+      { key: "mac-arm64", label: ".dmg (Apple Silicon)", hint: "Apple Silicon. On first open: System Settings, Privacy & Security, Open Anyway." },
+      { key: "mac-x64", label: ".dmg (Intel)", hint: "Intel, macOS 14 or later. On first open: System Settings, Privacy & Security, Open Anyway." },
     ] },
+  linux: { split: false, hint: "Ubuntu 22.04, Debian 12 or later. Other Linux: the .AppImage needs libfuse2.",
+    items: [{ key: "linux-deb", label: ".deb (Ubuntu, Debian)" }, { key: "linux-appimage", label: ".AppImage (other Linux)" }] },
 };
+// An Intel Mac gets the Intel file first where the browser says so (Chrome and Edge do; Safari
+// and Firefox report no chip, so they keep Apple Silicon, the most common Mac).
+function macChip() {
+  const uad = navigator.userAgentData;
+  if (!uad || !uad.getHighEntropyValues || !/mac/i.test(uad.platform || "")) return Promise.resolve(null);
+  return uad.getHighEntropyValues(["architecture"]).then((v) => (v && v.architecture === "x86" ? "x64" : "arm64"), () => null);
+}
+// (2026-12-21, Kofi) No install steps page: like Cursor, Linear and Slack, the button is the page.
+// Only the one first-open step an unsigned build needs stays, as the line under the button.
 // (2026-12-18, Kofi) The site offers installers only, never the source code: people pay for the
 // app rather than copy it. The code stays public on GitHub (AGPL), linked from the footer.
 const dlRenders = [];   // one render per control on the page (the hero and the download card)
@@ -272,6 +287,7 @@ function wireOneDownloadControl(root, n) {
   const dlState = { os: "mac", picked: { mac: "mac-arm64" } };
   const detected = detectOS();
   if (detected && DL_MENU[detected]) dlState.os = detected;
+  macChip().then((chip) => { if (chip === "x64") { dlState.picked.mac = "mac-x64"; render(); } });
 
   const check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   const closeMenu = () => { menu.hidden = true; pick.setAttribute("aria-expanded", "false"); };
@@ -296,7 +312,7 @@ function wireOneDownloadControl(root, n) {
       label.textContent = picked.label;
       main.href = DL_URLS[picked.key];
       main.setAttribute("aria-label", "Download " + picked.label);
-      hint.innerHTML = picked.hint || spec.hint || "";
+      hint.textContent = picked.hint || spec.hint || "";
       spec.items.forEach((item) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "dlc-item"; b.setAttribute("role", "menuitemradio");
@@ -309,7 +325,7 @@ function wireOneDownloadControl(root, n) {
     } else {
       label.textContent = "Download";
       main.removeAttribute("aria-label");
-      hint.innerHTML = spec.hint || "";
+      hint.textContent = spec.hint || "";
       spec.items.forEach((item) => {
         const a = document.createElement("a");
         a.className = "dlc-item"; a.setAttribute("role", "menuitem"); a.href = DL_URLS[item.key];
@@ -349,6 +365,15 @@ function wireOneDownloadControl(root, n) {
 // with macOS as the main button. A Windows visitor gets Windows first.
 function markPrimaryForThisOS() {
   const os = detectOS();
+  if (os === "linux") {
+    const p = $("dl-primary");
+    if (p) { p.textContent = "Download for Linux (.deb)"; p.dataset.os = "linux-deb"; }
+    const req = $("dl-req");
+    if (req) req.textContent = "Ubuntu 22.04, Debian 12 or later, 64-bit.";
+    const other = $("dl-other");
+    if (other) { other.dataset.os = "mac"; other.textContent = "Download for macOS (Apple Silicon)"; }
+    return;
+  }
   if (os !== "win") return;
   ["dl-main", "dl-get", "dl-primary"].forEach((id) => {
     const el = $(id);
@@ -379,7 +404,7 @@ function mb(bytes) {
 async function releaseInfo() {
   const links = document.querySelectorAll("a[data-os]");
   const meta = $("dl-meta");
-  if (!links.length && !$("dlc")) return;
+  if (!links.length && !document.querySelector(".dlc")) return;
   const rel = await getJSON("https://api.github.com/repos/" + REPO + "/releases/latest", 8000);
   if (!rel || !Array.isArray(rel.assets)) return;   // the links already point at releases/latest
   const version = String(rel.tag_name || "").replace(/^v/, "");
@@ -387,7 +412,10 @@ async function releaseInfo() {
   const pick = (test) => rel.assets.find((a) => test(String(a.name || "")));
   const assets = {
     mac: pick((n) => /arm64\.dmg$/i.test(n)) || pick((n) => /\.dmg$/i.test(n)),
+    "mac-x64": pick((n) => /x64\.dmg$/i.test(n)),
     win: pick((n) => /Setup.*\.exe$/i.test(n)) || pick((n) => /\.exe$/i.test(n)),
+    "linux-deb": pick((n) => /\.deb$/i.test(n)),
+    "linux-appimage": pick((n) => /\.AppImage$/i.test(n)),
   };
   links.forEach((a) => {
     const asset = assets[a.dataset.os];
@@ -396,6 +424,9 @@ async function releaseInfo() {
   const urls = {};
   if (assets.mac && assets.mac.browser_download_url) urls["mac-arm64"] = assets.mac.browser_download_url;
   if (assets.win && assets.win.browser_download_url) urls["win-x64"] = assets.win.browser_download_url;
+  ["mac-x64", "linux-deb", "linux-appimage"].forEach((k) => {
+    if (assets[k] && assets[k].browser_download_url) urls[k] = assets[k].browser_download_url;
+  });
   setDownloadUrls(urls);
   if (!meta) return;
   const primary = $("dl-primary");

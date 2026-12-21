@@ -579,9 +579,6 @@ table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-s
 .dl-main .btn { min-height: 52px; padding: 0 28px; font-size: 17px; }
 .dl-main .meta { margin-top: 14px; }
 .dl-main .other { margin-top: 6px; }
-.steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.steps .card ol { margin: 12px 0 0; padding-left: 20px; color: var(--text-2); }
-.steps .card li { margin: 6px 0; }
 .chip { font-family: var(--sans); font-size: .92em; background: var(--bg); border: 1px solid var(--card-line); border-radius: 6px; padding: 1px 6px; color: var(--text); }
 
 .prose { max-width: 720px; }
@@ -668,7 +665,6 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   .footer .brand { grid-column: 1 / -1; }
   .legal-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .toc { position: static; }
-  .steps { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   :root { --gut: 16px; }
@@ -721,7 +717,6 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .center-note { text-align: center; margin: 24px auto 0; max-width: 64ch; }
 .head-cta { margin-top: 28px; display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
 .gh-line { margin-top: 14px; }
-.steps .card h3 { font-size: 19px; }
 .section-head.h-m { margin-bottom: 24px; }
 .nowrap { white-space: nowrap; }
 

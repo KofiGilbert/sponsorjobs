@@ -46,33 +46,28 @@
 
 <section aria-label="Installer">
   <div class="wrap dl-main">
-    <a class="btn" id="dl-primary" data-os="mac" href="https://github.com/KofiGilbert/sponsorjobs/releases/latest">Download for macOS</a>
-    <p class="meta small" id="dl-meta">Latest release on GitHub.</p>
-    <p class="small" id="dl-req">macOS on Apple Silicon.</p>
-    <p class="other"><a class="link" id="dl-other" data-os="win" href="https://github.com/KofiGilbert/sponsorjobs/releases/latest">Download for Windows</a></p>
-  </div>
-</section>
-
-<section class="section" aria-labelledby="steps-h">
-  <div class="wrap">
-    <h2 id="steps-h" class="h-m section-head">Two steps</h2>
-    <div class="steps">
-      <div class="card">
-        <h3>macOS</h3>
-        <ol>
-          <li>Open the .dmg and drag SponsorJobs to Applications.</li>
-          <li>On first open, go to System Settings, Privacy &amp; Security, Open Anyway.</li>
-        </ol>
+    <div class="dlc" id="dlc-page">
+      <div class="dlc-tabs" role="tablist" aria-label="Operating system">
+        <button class="dlc-tab" type="button" role="tab" data-os="win" aria-selected="false" tabindex="-1">Windows</button>
+        <button class="dlc-tab" type="button" role="tab" data-os="mac" aria-selected="true">macOS</button>
+        <button class="dlc-tab" type="button" role="tab" data-os="linux" aria-selected="false" tabindex="-1">Linux</button>
       </div>
-      <div class="card">
-        <h3>Windows 10 or later</h3>
-        <ol>
-          <li>Run SponsorJobs-Setup.exe.</li>
-          <li>If SmartScreen warns, click More info, then Run anyway.</li>
-        </ol>
+      <div class="dlc-row">
+        <div class="dlc-pill">
+          <a class="dlc-main" href="download.html">Download</a>
+          <button class="dlc-pick" type="button" aria-haspopup="menu" aria-expanded="false">
+            <span class="dlc-pick-label"></span>
+            <svg class="dlc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="dlc-menu" role="menu" hidden></div>
+        </div>
       </div>
+      <p class="dlc-hint">
+        <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 1.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zm0 4a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2zM8.75 9h2v5.5h-2z"/></svg>
+        <span class="dlc-hint-text"></span>
+      </p>
     </div>
-    <p class="small center-note">The installers are not code-signed yet, which is why your system asks.</p>
+    <p class="meta small" id="dl-meta">Latest release on GitHub.</p>
   </div>
 </section>
 </main>
