@@ -120,7 +120,9 @@ async function caseView(env: Env, ref: string, since: number, now: number) {
       app: isSiteCase(c) ? "Website chat, replies go by email" : [c.app_version, c.os].filter(Boolean).join(", ") || "unknown", reason: REASON_LABEL[c.reason] ?? c.reason,
     });
   }
-  return { case: out, messages: msgs.map((m) => ({ id: m.id, sender: m.sender, text: m.text, at: m.created_at, context: m.context ? 1 : 0 })) };
+  // `by`: a team message's chat name (src/team_profiles.ts), else the panel says "SponsorJobs team"
+  return { case: out, messages: msgs.map((m) => ({ id: m.id, sender: m.sender, text: m.text, at: m.created_at, context: m.context ? 1 : 0,
+                                                   ...(m.sender === "team" ? { by: m.author_name || null } : {}) })) };
 }
 
 async function teamView(env: Env, me: string, now: number) {
@@ -432,10 +434,10 @@ function render(d){
   aside.textContent='';aside.appendChild(status(c.status));
   var t=document.getElementById('maudThread'),ms=d.messages||[];
   var ctx=ms.filter(function(m){return m.context;}),live=ms.filter(function(m){return !m.context;});
-  ctx.forEach(function(m){t.appendChild(msg(m.sender==='team'?'SponsorJobs team':m.sender==='maud'?'Maud':'Person',m.sender+' ctx',m.text,m.at,d.now));});
+  ctx.forEach(function(m){t.appendChild(msg(m.sender==='team'?(m.by||'SponsorJobs team'):m.sender==='maud'?'Maud':'Person',m.sender+' ctx',m.text,m.at,d.now));});
   if(!st.since){if(ctx.length)t.appendChild(el('div','tsep','Sent to the team '+agoL(c.created_at,d.now)));
    t.appendChild(msg("Request",'maud',c.summary,0,d.now));}
-  live.forEach(function(m){t.appendChild(msg(m.sender==='team'?'SponsorJobs team':m.sender==='maud'?'Maud':'Person',m.sender,m.text,m.at,d.now));});
+  live.forEach(function(m){t.appendChild(msg(m.sender==='team'?(m.by||'SponsorJobs team'):m.sender==='maud'?'Maud':'Person',m.sender,m.text,m.at,d.now));});
   if(ms.length){st.since=ms[ms.length-1].id;body.scrollTop=body.scrollHeight;}
   caseBox.hidden=c.status==='closed';foot.hidden=c.status==='closed';return;}
  if(st.view==='dm'){if(d.error){body.textContent='';body.appendChild(el('div','maud-empty',d.error));return;}

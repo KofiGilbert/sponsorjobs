@@ -10,7 +10,9 @@
                          503 {reply?, actions?}
      POST /site/handoff  {session, email, message}  200 {ok:true, ref}  400 bad email  429 too many
      POST /site/event    {session, type:"open"|"trial_click"}  fire and forget
-     GET  /site/case?session=  {ref, status, messages:[{sender:"user"|"maud"|"team", text, at}]}  404 none
+     GET  /site/case?session=  {ref, status, messages:[{sender:"user"|"maud"|"team", text, at, by?}]}  404 none
+                         a team message's by: {id, name, photo} (photo: a /site/team-photo/ URL or null),
+                         or null when the teammate has no chat name (shown as "SponsorJobs team")
    With mode:"human" the chat goes on with our team: each message is passed to them, and their
    replies come back through /site/case, polled every 30 s while the tab is in front, the panel open
    or closed (the server takes one poll per 15 s). A reply that comes while the panel is closed shows
@@ -21,6 +23,14 @@
    the only ways to our team are a handoff action the server sends under an answer, and its
    human mode. Copy rule (Kofi, 12-21): the widget shows only the server's reply words; it never shows
    a count, a limit, a reason code or how the hand-off works.
+
+   Who you are talking to (Kofi, 12-21, after HubSpot's "HubBot / Powered by AI" and Intercom's
+   "<Name> joined the chat"): the header says "Maud / AI assistant"; once the chat is with our team,
+   "Waiting for a teammate" until someone replies; then the teammate's photo (or the person
+   placeholder, never initials), name and "SponsorJobs team". The first reply from each teammate
+   comes after a "<Name> joined the chat" line, and from then on Maud's messages carry a small
+   "Maud, AI assistant" by-line. The opening line fits the page (Nielsen Norman Group): plans on
+   the pricing page, sponsor jobs everywhere else.
 
    Server words are never parsed as HTML: every node is built here and filled with textContent. */
 (function () {
@@ -36,10 +46,14 @@
   var MAX_LEN = 1000;
   var TRIAL_HREF = "/download.html";
 
-  var GREETING = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
-  var CHIPS = ["How much does it cost?", "How does the free trial work?", "Which jobs will I see?", "Is my data private?"];
-  var SUB_AI = "Answers about SponsorJobs";
-  var SUB_HUMAN = "You're talking to our team";
+  var GREET_PRICING = "Hi there! Questions about plans or the free trial? Ask me or pick an option below.";
+  var GREET_SITE = "Hi there! Want help finding US jobs that sponsor visas? Ask me or pick an option below.";
+  var PAGE_GREETING = /^\/pricing(\.html)?\/?$/.test(location.pathname) ? GREET_PRICING : GREET_SITE;
+  var CHIPS = ["Start my free trial", "Find sponsor jobs", "Tailor my resume", "STEM OPT help"];
+  var SUB_AI = "AI assistant";
+  var SUB_WAIT = "Waiting for a teammate";
+  var SUB_TEAM = "SponsorJobs team";
+  var MAUD_BY = "Maud, AI assistant";
   var PH_AI = "Ask a question";
   var PH_HUMAN = "Write to our team";
   var ERR_LINE = "I couldn't answer just now. Try again in a moment.";
@@ -109,6 +123,41 @@
   function maudImg() {
     var i = el("img"); i.src = "/img/maud-look-c.webp"; i.alt = ""; i.width = 778; i.height = 740; i.decoding = "async";
     return i;
+  }
+  // a teammate with no photo: the app's grey person placeholder (never letter initials)
+  function personIcon() {
+    var s = document.createElementNS(SVGNS, "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.setAttribute("focusable", "false");
+    var c = document.createElementNS(SVGNS, "circle");
+    c.setAttribute("cx", "12"); c.setAttribute("cy", "8.5"); c.setAttribute("r", "4"); c.setAttribute("fill", "currentColor");
+    var p = document.createElementNS(SVGNS, "path");
+    p.setAttribute("d", "M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5z"); p.setAttribute("fill", "currentColor");
+    s.appendChild(c); s.appendChild(p);
+    return s;
+  }
+  // a teammate's face in `box`: their photo, or the placeholder (also when the photo fails to load)
+  function faceInto(box, by) {
+    while (box.firstChild) box.removeChild(box.firstChild);
+    box.classList.remove("is-photo");
+    box.classList.add("is-person");
+    if (by && by.photo) {
+      var i = el("img"); i.alt = ""; i.decoding = "async";
+      i.addEventListener("error", function () { faceInto(box, null); });
+      i.src = by.photo;
+      box.classList.add("is-photo");
+      box.appendChild(i);
+    } else {
+      box.appendChild(personIcon());
+    }
+    return box;
+  }
+  // `by` from the server, kept only when it is plain: a short name, and a photo on our API host
+  function cleanBy(b) {
+    if (!b || typeof b !== "object") return null;
+    var name = String(b.name == null ? "" : b.name).replace(/\s+/g, " ").trim().slice(0, 40);
+    if (!name) return null;
+    var photo = typeof b.photo === "string" && b.photo.indexOf(API + "/site/team-photo/") === 0 && /^[A-Za-z0-9:/._?=&%-]+$/.test(b.photo) ? b.photo : null;
+    return { id: typeof b.id === "string" ? b.id.slice(0, 64) : "", name: name, photo: photo };
   }
 
   // ---- answers as safe blocks: paragraphs, "- " bullets, "1. " steps, and site links ----------------
@@ -307,10 +356,36 @@
   // the team can write here once the chat is with them, or once a person was asked for
   function withTeam() { return st.mode === "human" || !!st.email; }
 
+  // the header: Maud, or (with our team) "Waiting for a teammate", then the teammate who replied last
+  function drawHead() {
+    var human = st.mode === "human";
+    var agent = human && st.agent && st.agent.name ? st.agent : null;
+    if (agent || (human && st.teamReplied)) {
+      faceInto(av, agent);
+      nameEl.textContent = agent ? agent.name : TEAM;
+      subEl.textContent = agent ? SUB_TEAM : "";
+      subEl.hidden = !agent;
+    } else {
+      while (av.firstChild) av.removeChild(av.firstChild);
+      av.classList.remove("is-person", "is-photo");
+      av.appendChild(maudImg());
+      nameEl.textContent = "Maud";
+      subEl.textContent = human ? SUB_WAIT : SUB_AI;
+      subEl.hidden = false;
+    }
+  }
+  function anyJoined() { return !!(st.joined && Object.keys(st.joined).length); }
+  // once a teammate has joined, Maud's earlier messages keep a label too
+  function labelMaud() {
+    Array.prototype.forEach.call(list.querySelectorAll(".mc-msg.is-maud:not(.is-typing)"), function (li) {
+      if (!li.querySelector(".mc-by")) li.insertBefore(el("p", "mc-by", MAUD_BY), li.firstChild);
+    });
+  }
+
   function setMode(mode) {
     st.mode = mode === "human" ? "human" : "ai";
     var human = st.mode === "human";
-    subEl.textContent = human ? SUB_HUMAN : SUB_AI;
+    drawHead();
     input.placeholder = human ? PH_HUMAN : PH_AI;
     panel.classList.toggle("is-human", human);
     if (withTeam()) startPoll(); else stopPoll();
@@ -325,12 +400,23 @@
     } else if (e.k === "note") {
       li.classList.add("is-note");
       li.appendChild(el("p", "mc-note", e.t));
+    } else if (e.k === "joined") {
+      li.classList.add("is-note", "is-joined");
+      li.appendChild(el("p", "mc-note", e.t + " joined the chat"));
     } else if (e.k === "team") {
       li.classList.add("is-team");
-      li.appendChild(el("p", "mc-by", TEAM));
+      var by = el("p", "mc-by");
+      if (e.by && e.by.name) {
+        by.appendChild(faceInto(el("span", "mc-by-av"), e.by));
+        by.appendChild(el("span", "mc-by-name", e.by.name));
+      } else {
+        by.textContent = TEAM;
+      }
+      li.appendChild(by);
       li.appendChild(richText(e.t));
     } else {
       li.classList.add("is-maud");
+      if (anyJoined()) li.appendChild(el("p", "mc-by", MAUD_BY));
       li.appendChild(richText(e.t));
       if (e.ref) li.appendChild(el("p", "mc-ref", "Reference " + e.ref));
       drawActions(li, e.actions);
@@ -358,7 +444,7 @@
   function push(e) {
     hist.push(e); save();
     var li = drawEntry(e);
-    var before = typing.parentNode === list ? typing : (formLi && formLi.parentNode === list && e.k === "team" ? formLi : null);
+    var before = typing.parentNode === list ? typing : (formLi && formLi.parentNode === list && (e.k === "team" || e.k === "joined") ? formLi : null);
     list.insertBefore(li, before);
     scrollEnd();
     return li;
@@ -366,7 +452,8 @@
 
   function drawAll() {
     while (list.firstChild) list.removeChild(list.firstChild);
-    list.appendChild(drawEntry({ k: "maud", t: GREETING }));
+    // the opening line of the page the chat started on (it stays the same on the next pages)
+    list.appendChild(drawEntry({ k: "maud", t: st.greet || PAGE_GREETING }));
     hist.forEach(function (e) { list.appendChild(drawEntry(e)); });
     drawChips();
     setMode(st.mode);
@@ -475,6 +562,7 @@
     st.caseClosed = false;
     var wasHuman = st.mode === "human";
     st.chipsGone = true;
+    if (!st.greet) st.greet = PAGE_GREETING;
     chipsBox.hidden = true;
     input.value = ""; autosize(); sendBtn.disabled = true;
     push({ k: "user", t: text });
@@ -522,17 +610,30 @@
         if (!d || !Array.isArray(d.messages)) return;
         var closedNow = d.status === "closed";
         if (closedNow !== !!st.caseClosed) { st.caseClosed = closedNow; save(); }
-        var seen = {}, fresh = null;
+        var seen = {}, fresh = null, joined = false, any = false;
         hist.forEach(function (e) { if (e.k === "team") seen[seenKey(e)] = 1; });
         d.messages.forEach(function (m) {
           if (!m || m.sender !== "team" || typeof m.text !== "string" || !m.text.trim()) return;
+          var by = cleanBy(m.by);
           var e = { k: "team", t: m.text.slice(0, 4000), at: String(m.at || "") };
+          if (by) e.by = by;
           if (seen[seenKey(e)]) return;
           seen[seenKey(e)] = 1;
+          any = true;
+          st.teamReplied = true;
+          if (by) {
+            // the first reply from each teammate: "<Name> joined the chat" just before it
+            var key = by.id || by.name;
+            if (!st.joined || typeof st.joined !== "object") st.joined = {};
+            if (!st.joined[key]) { st.joined[key] = 1; joined = true; push({ k: "joined", t: by.name }); }
+            st.agent = by;
+          }
           push(e);
           if (!isOpen) { st.unread = (st.unread || 0) + 1; fresh = e; }
         });
-        if (fresh) { save(); showUnread(); showToast(fresh); }
+        if (joined) labelMaud();
+        if (any) { save(); drawHead(); scrollEnd(); }
+        if (fresh) { showUnread(); showToast(fresh); }
         if (st.caseClosed && !isOpen) stopPoll();
       })
       .catch(function () { /* quiet: try again next time */ })
@@ -562,8 +663,10 @@
   }
   function showToast(e) {
     if (isOpen) return;
+    var who = e.by && e.by.name ? e.by.name : TEAM;
+    toastBy.textContent = who;
     toastText.textContent = firstLine(e.t);
-    live.textContent = TEAM + ": " + toastText.textContent;
+    live.textContent = who + ": " + toastText.textContent;
     toast.hidden = false;
     if (!reduced) { toast.classList.remove("is-in"); void toast.offsetWidth; toast.classList.add("is-in"); }
   }

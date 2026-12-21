@@ -10,7 +10,9 @@
 //                       actions: [{type: "trial"}] and/or [{type: "handoff"}] (ask for an e-mail)
 //   POST /site/handoff  {session, email, message, turnstile?} -> {ok, ref}: makes the session's
 //                       support case (or adds to it while it is open)
-//   GET  /site/case?session=...  -> {ref, status, messages: [{sender, text, at}]}, at most every 15 s
+//   GET  /site/case?session=...  -> {ref, status, messages: [{sender, text, at, by?}]}, at most every 15 s;
+//                       a team message has by: {id, name, photo} or null (src/team_profiles.ts)
+//   GET  /site/team-photo/<id>  a team member's chat photo (cached a year; the URL has ?v=)
 //   POST /site/event    {session, type: "open" | "trial_click"} -> {ok}
 //
 // Maud always tries first (owner, 2026-12-21): the website has no "talk to a person" link; the only
@@ -41,6 +43,7 @@ import { SITE_KB_IDS, SITE_SYSTEM_PROMPT } from "./site_kb.generated";
 import {
   alertTeam, claimAlert, cleanText, MAX_CONTEXT_CHARS, MAX_CONTEXT_LINES, randomRef, REASONS, SITE_PREFIX, type SupportCase,
 } from "./support";
+import { type AuthorCols, byOf, PHOTO_PATH, teamPhoto } from "./team_profiles";
 
 export const SITE_ORIGINS = ["https://sponsorjobs.ai", "https://www.sponsorjobs.ai"];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
@@ -463,11 +466,18 @@ async function siteCase(req: Request, env: Env, nowMs: number): Promise<Response
   if (!s.case_id) return json(none);
   const c = await db.prepare("SELECT * FROM support_cases WHERE id = ?").bind(s.case_id).first<SupportCase>();
   if (!c) return json(none);
-  const msgs = (await db.prepare("SELECT sender, text, created_at FROM support_messages WHERE case_id = ? AND context = 0 ORDER BY id LIMIT 200")
-    .bind(c.id).all<{ sender: string; text: string; created_at: number }>()).results;
+  // A team message says who wrote it: `by` {id, name, photo} (src/team_profiles.ts), or null when the
+  // writer has no chat name yet or the reply is older than names. Never the admin's e-mail.
+  const msgs = (await db.prepare("SELECT m.sender, m.text, m.created_at, p.id AS author_id, p.display_name AS author_name, " +
+    "p.updated_at AS author_v, (p.photo IS NOT NULL) AS author_photo FROM support_messages m LEFT JOIN team_profiles p ON p.id = m.author " +
+    "WHERE m.case_id = ? AND m.context = 0 ORDER BY m.id LIMIT 200")
+    .bind(c.id).all<{ sender: string; text: string; created_at: number } & AuthorCols>()).results;
+  const origin = new URL(req.url).origin;
   return json({ ref: c.ref, status: c.status,
                 messages: [{ sender: "user", text: c.summary, at: c.created_at },
-                           ...msgs.map((m) => ({ sender: m.sender === "team" ? "team" : "user", text: m.text, at: m.created_at }))] });
+                           ...msgs.map((m) => m.sender === "team"
+                             ? { sender: "team", text: m.text, at: m.created_at, by: byOf(origin, m) }
+                             : { sender: "user", text: m.text, at: m.created_at })] });
 }
 
 // ---- POST /site/event --------------------------------------------------------------------------- //
@@ -504,6 +514,11 @@ export async function handleSite(req: Request, env: Env, nowMs: number): Promise
     return withCors(new Response(null, { status: 204, headers: {
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "content-type",
       "Access-Control-Max-Age": "86400" } }), allowed);
+  }
+  const photo = PHOTO_PATH.exec(path);
+  if (photo) {
+    if (req.method !== "GET" && req.method !== "HEAD") return withCors(json({ reason: "method" }, 405), allowed);
+    return withCors(await teamPhoto(env.DB, photo[1]!), allowed);
   }
   const routes: Record<string, [string, (r: Request, e: Env, n: number) => Promise<Response>]> = {
     "/site/chat": ["POST", siteChat], "/site/handoff": ["POST", siteHandoff], "/site/case": ["GET", siteCase], "/site/event": ["POST", siteEvent],

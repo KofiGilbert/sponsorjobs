@@ -33,6 +33,7 @@ import { addSpend } from "./ai_credit";
 import { chicagoDayOf, helpModel } from "./metering";
 import { countSend, mailerFrom, type Mail } from "./mailer";
 import { emailHtml } from "./email_layout";
+import { type AuthorCols, byOf, ensureProfile } from "./team_profiles";
 
 /** The dashboard's host (src/admin.ts ADMIN_HOST_DEFAULT; repeated here so this file does not import the dashboard). */
 const ADMIN_HOST = "admin.sponsorjobs.ai";
@@ -62,7 +63,10 @@ export interface SupportCase {
   app_version: string; os: string; created_at: number; updated_at: number; closed_at: number | null;
   close_reason: string | null; rating: number | null; rating_note: string | null; alerted_at: number | null;
 }
-export interface SupportMessage { id: number; case_id: number; sender: "user" | "maud" | "team"; text: string; created_at: number; context: number }
+export interface SupportMessage extends AuthorCols {
+  id: number; case_id: number; sender: "user" | "maud" | "team"; text: string; created_at: number; context: number;
+  author?: string | null;                     // team_profiles.id of a team message's writer (migration 0038)
+}
 
 const json = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -96,7 +100,10 @@ export async function openCaseOf(db: D1Database, user: string): Promise<SupportC
 }
 
 export async function messagesOf(db: D1Database, caseId: number, o: { since?: number; context?: boolean } = {}): Promise<SupportMessage[]> {
-  const rows = await db.prepare(`SELECT * FROM support_messages WHERE case_id = ? AND id > ?${o.context ? "" : " AND context = 0"} ORDER BY id LIMIT ?`)
+  // With each team message, its writer's chat name and photo (src/team_profiles.ts), when set.
+  const rows = await db.prepare("SELECT m.*, p.id AS author_id, p.display_name AS author_name, p.updated_at AS author_v, " +
+    "(p.photo IS NOT NULL) AS author_photo FROM support_messages m LEFT JOIN team_profiles p ON p.id = m.author " +
+    `WHERE m.case_id = ? AND m.id > ?${o.context ? "" : " AND m.context = 0"} ORDER BY m.id LIMIT ?`)
     .bind(caseId, o.since ?? 0, MAX_MESSAGES_RETURNED).all<SupportMessage>();
   return rows.results;
 }
@@ -170,7 +177,10 @@ const publicCase = (c: SupportCase) => ({
   ref: c.ref, status: c.status, reason: c.reason, created_at: c.created_at, updated_at: c.updated_at,
   closed_at: c.closed_at, close_reason: c.close_reason, rating: c.rating,
 });
-const publicMessage = (m: SupportMessage) => ({ id: m.id, sender: m.sender, text: m.text, at: m.created_at });
+/** A message for the app. A team message also says who wrote it (`by`, null when no chat name is set);
+ * additive, so older apps that read only sender/text/at are unchanged. */
+const publicMessage = (m: SupportMessage, origin?: string) => ({ id: m.id, sender: m.sender, text: m.text, at: m.created_at,
+  ...(m.sender === "team" && origin ? { by: byOf(origin, m) } : {}) });
 
 /** How many cases this account opened today on the Chicago clock. */
 async function newCasesToday(db: D1Database, user: string, nowMs: number): Promise<number> {
@@ -272,7 +282,8 @@ export async function supportGet(req: Request, env: Env, nowMs: number): Promise
     "SELECT * FROM support_cases WHERE account_id = ? AND status = 'closed' AND closed_at >= ? ORDER BY id DESC LIMIT 1")
     .bind(user, now - RECENT_CLOSED_SECONDS).first<SupportCase>()) ?? null;
   if (!c) return json({ case: null, messages: [] });
-  return json({ case: publicCase(c), messages: (await messagesOf(env.DB, c.id, { since })).map(publicMessage) });
+  const origin = new URL(req.url).origin;
+  return json({ case: publicCase(c), messages: (await messagesOf(env.DB, c.id, { since })).map((m) => publicMessage(m, origin)) });
 }
 
 export async function supportRate(req: Request, env: Env): Promise<Response> {
@@ -361,7 +372,8 @@ async function emailVisitor(env: Env, now: number, c: SupportCase, text: string)
   }
 }
 
-/** A reply from the team: shows in the person's Maud as "SponsorJobs team". The case is answered.
+/** A reply from the team: shows in the person's Maud as "SponsorJobs team" (on the website, as the
+ * admin's chat name and photo when set: the row keeps its author, src/team_profiles.ts). The case is answered.
  * On a website case (no app to show it in) it also goes to the visitor by e-mail: `emailed` says
  * whether that worked; null for an app case. */
 export async function teamReply(env: Env, admin: string, ref: string, raw: string, now: number): Promise<{ emailed: boolean | null }> {
@@ -372,7 +384,9 @@ export async function teamReply(env: Env, admin: string, ref: string, raw: strin
   if (!text) throw new SupportError("Type a reply first.");
   if (String(raw).trim().length > MAX_TEAM_MESSAGE) throw new SupportError(`A reply is at most ${MAX_TEAM_MESSAGE} characters.`);
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'team', ?, ?)").bind(c.id, text, now),
+    ensureProfile(env.DB, admin, now),
+    env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at, author) " +
+                   "VALUES(?, 'team', ?, ?, (SELECT id FROM team_profiles WHERE email = ?))").bind(c.id, text, now, admin),
     env.DB.prepare("UPDATE support_cases SET status = 'answered', updated_at = ? WHERE id = ?").bind(now, c.id),
     audit(env.DB, now, admin, "support_reply", c.account_id, c.ref, short(text, 300)),
   ]);

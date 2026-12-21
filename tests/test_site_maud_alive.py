@@ -80,7 +80,8 @@ def test_every_footer_has_the_living_maud():
 def test_media_stays_same_origin():
     headers = (SITE / "_headers").read_text(encoding="utf-8")
     csp = next(line for line in headers.splitlines() if "Content-Security-Policy" in line)
-    assert "media-src 'self';" in csp and "img-src 'self' data:;" in csp
+    # images: the site, data: URLs, and the website chat's team photos on the API host (2026-12-21)
+    assert "media-src 'self';" in csp and "img-src 'self' data: https://api.sponsorjobs.ai;" in csp
     assert re.search(r'DIR = "/img/maud/"', JS)
 
 

@@ -463,7 +463,8 @@ describe("the kit's controls", () => {
     expect(r.text).toContain("This year");
     expect(r.headers.get("content-security-policy")).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/);
     expect(r.text.match(/<script>/g)).toHaveLength(2);                // the ⌘K shortcut and Maud's bubble
-    expect(r.headers.get("content-security-policy")).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+';/);
+    // three hashes: those two, and the Support page's chat photo resizer (src/team_profiles.ts)
+    expect(r.headers.get("content-security-policy")).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+';/);
   });
 });
 

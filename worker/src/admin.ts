@@ -44,6 +44,7 @@ import { BRAND, BRAND_LINKS, DEFAULT_FAVS, esc, KEY_SCRIPT, type PageId, type Pr
 import { ICON_16_SVG, ICON_PNG_B64, ICON_SVG } from "./admin_brand";
 import { blendedPerToken, INPUT_SHARE, RATES, round2, TAVUS_PER_MINUTE } from "./admin_data";
 import { handleSupport, SUPPORT_PATH } from "./admin_support";
+import { PROFILE_SCRIPT } from "./team_profiles";
 import { waitingCount } from "./support";
 import { setSiteCeiling, SiteChatError, siteChatStats } from "./site_chat";
 import { handleMaud, MAUD_PATH, MAUD_SCRIPT, maudBubble, touchSeen } from "./admin_maud";
@@ -284,13 +285,14 @@ const security = {
   "x-robots-tag": "noindex, nofollow",
 };
 
-// Inter comes from Google Fonts (the kit's typeface); the two scripts are the kit's ⌘K shortcut and
-// Maud's bubble (src/admin_maud.ts), each allowed by its hash. The bubble's polls and forms go to this
+// Inter comes from Google Fonts (the kit's typeface); the three scripts are the kit's ⌘K shortcut,
+// Maud's bubble (src/admin_maud.ts) and the Support page's chat photo resizer (src/team_profiles.ts),
+// each allowed by its hash. The bubble's polls and forms go to this
 // host only (connect-src 'self'). Nothing else loads from anywhere.
 let scriptHashes = "";
 const sha256 = async (s: string) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))));
 async function pageCsp(): Promise<string> {
-  if (!scriptHashes) scriptHashes = `'sha256-${await sha256(KEY_SCRIPT)}' 'sha256-${await sha256(MAUD_SCRIPT)}'`;
+  if (!scriptHashes) scriptHashes = `'sha256-${await sha256(KEY_SCRIPT)}' 'sha256-${await sha256(MAUD_SCRIPT)}' 'sha256-${await sha256(PROFILE_SCRIPT)}'`;
   return "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
     `script-src ${scriptHashes}; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
@@ -430,7 +432,8 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   // The Support page (src/admin_support.ts): its forms answer here too, after the same origin check.
   if (SUPPORT_PATH.test(path) && (req.method === "GET" || req.method === "HEAD" || (req.method === "POST" && sameOrigin(req)))) {
     const r = await handleSupport(req, env, url, path, admin, now);
-    if (r && "redirect" in r) return back(r.flash ? withFlash(r.redirect, r.flash.kind === "bad" ? "err" : "ok", r.flash.text) : r.redirect);
+    if (r && "response" in r) return r.response;
+    if (r && "redirect" in r) return back((r.flash ? withFlash(r.redirect, r.flash.kind === "bad" ? "err" : "ok", r.flash.text) : r.redirect) + (r.hash ?? ""));
     if (r) return page("support", r.title, r.body, { crumbs: r.crumbs, sub: r.sub, status: r.status, ...(r.flash ? { flash: r.flash } : {}) });
   }
 
