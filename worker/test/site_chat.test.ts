@@ -11,7 +11,7 @@ import { RESEND_API } from "../src/mailer";
 import { chicagoDayOf, HELP_MAX_OUTPUT_TOKENS, HELP_MODEL } from "../src/metering";
 import { resetOutageCache } from "../src/outage";
 import {
-  ASK_EMAIL_TEXT, FALLBACK_TEXT, HANDOFF_TEXT, HUMAN_PER_IP, IP_DAILY_QUESTIONS, ipKeyOf, NOTED_TEXT, parseSiteAnswer,
+  ASK_EMAIL_TEXT, FALLBACK_TEXT, TRY_FIRST_TEXT, HANDOFF_TEXT, HUMAN_PER_IP, IP_DAILY_QUESTIONS, ipKeyOf, NOTED_TEXT, parseSiteAnswer,
   pruneSiteChat, SITE_CEILING_DEFAULT, SITE_CEILING_KEY, SITEVERIFY_URL, SLOW_TEXT, VERIFY_SECONDS,
 } from "../src/site_chat";
 import { SITE_SYSTEM_PROMPT } from "../src/site_kb.generated";
@@ -276,6 +276,28 @@ describe("answers", () => {
     expect(mails[0].to).toEqual([SUPPORT_ALERT_TO]);
     expect(mails[0].subject).toBe(`New support case ${h.data.ref}`);
     expect((await dayRow()).handoffs).toBe(1);
+  });
+
+  it("tries first: a request for a person on the first message gets no hand-off, asking again does", async () => {
+    const s = newSession(), ip = newIp();
+    const wantsPerson = answer({ message: "Let me bring in someone from our team so you get the right answer.", escalate: true, escalate_reason: "human_requested" });
+    replies = [{ text: wantsPerson }, { text: wantsPerson }];
+    const first = await ask(s, "I want to talk to a person", { ip });
+    expect(first.data).toEqual({ reply: TRY_FIRST_TEXT, actions: [], mode: "ai" });
+    const again = await ask(s, "No, a real person please", { ip });
+    expect(again.data.actions).toEqual([{ type: "handoff" }]);
+    expect(again.data.reply).toBe("Let me bring in someone from our team so you get the right answer.");
+    // the model saw the first exchange
+    expect(anthropic[1].messages.map((m: any) => m.content).slice(0, 2)).toEqual(["I want to talk to a person", TRY_FIRST_TEXT]);
+  });
+
+  it("drops a first-turn no-answer hand-off but keeps a first-turn billing one", async () => {
+    replies = [{ text: answer({ message: "I don't have that answer.", escalate: true, escalate_reason: "no_answer" }) }];
+    const r = await ask(newSession(), "Do you support Linux ARM?", { ip: newIp() });
+    expect(r.data).toEqual({ reply: "I don't have that answer.", actions: [], mode: "ai" });
+    replies = [{ text: answer({ message: "Refunds are within 14 days. Let me bring in someone from our team.", escalate: true, escalate_reason: "billing" }) }];
+    const b = await ask(newSession(), "Refund me", { ip: newIp() });
+    expect(b.data.actions).toEqual([{ type: "handoff" }]);
   });
 
   it("goes to a person, with nothing counted, when the model fails", async () => {

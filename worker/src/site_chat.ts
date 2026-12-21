@@ -13,6 +13,10 @@
 //   GET  /site/case?session=...  -> {ref, status, messages: [{sender, text, at}]}, at most every 15 s
 //   POST /site/event    {session, type: "open" | "trial_click"} -> {ok}
 //
+// Maud always tries first (owner, 2026-12-21): the website has no "talk to a person" link; the only
+// way to a person is the `handoff` action. On a session's first answer the server drops a hand-off
+// the model asked for unless it is billing, account or frustrated (FIRST_TURN_HANDOFF).
+//
 // Copy rule (owner, 2026-12-21): a visitor is never told about counts, limits, the site-wide
 // ceiling, how busy the chat is, or how escalation works. Every switch to a person uses the same
 // plain support words, and `reason` codes sent to the browser are neutral ("bot_check", "wait",
@@ -66,6 +70,10 @@ export const ASK_EMAIL_TEXT = "Got it. Leave your email below and our team will 
 export const SLOW_TEXT = "Thanks, our team has your messages and will reply soon.";
 export const FALLBACK_TEXT = "I couldn't answer that just now. Try asking again in a moment.";
 export const OFF_TOPIC_TEXT = "I'm here to help with SponsorJobs. What would you like to know?";
+export const TRY_FIRST_TEXT = "I can help with that. What do you need help with?";
+/** On a session's first answer, only these hand-offs go through: money, the account, an upset visitor.
+ * Anything else (a bare "talk to a person") gets Maud's answer first (owner, 2026-12-21). */
+export const FIRST_TURN_HANDOFF = ["billing", "account", "frustrated"];
 
 /** Why messages went to a person, as the case's reason (the admin's Support page labels these). */
 export const HUMAN_REASONS = { ip: "site_limit", ceiling: "site_busy", outage: "site_ai_down" } as const;
@@ -332,7 +340,8 @@ async function siteChat(req: Request, env: Env, nowMs: number): Promise<Response
     return toPerson(env, s, null, text, ipKey, day, now, HUMAN_REASONS.ceiling);
   }
   const model = helpModel(env);
-  const messages = [...(await history(db, sid)), { role: "user", content: `PERSON CONTEXT: ${personContext(b.page, b.lang)}\n\nQUESTION: ${text}` }];
+  const past = await history(db, sid);
+  const messages = [...past, { role: "user", content: `PERSON CONTEXT: ${personContext(b.page, b.lang)}\n\nQUESTION: ${text}` }];
   let out;
   try {
     out = await complete(env.ANTHROPIC_API_KEY, {
@@ -358,6 +367,12 @@ async function siteChat(req: Request, env: Env, nowMs: number): Promise<Response
       console.log(`[site chat] unreadable answer, stop_reason=${out.stop_reason}: ${out.text.slice(0, 500)}`);
       if (out.stop_reason === "max_tokens") a.message = FALLBACK_TEXT;
     }
+  }
+  // Maud always tries first: no hand-off on the first answer unless it is money, the account or an upset visitor.
+  if (a.escalate && !past.some((m) => m.role === "assistant") && !FIRST_TURN_HANDOFF.includes(a.reason ?? "")) {
+    if (a.reason === "human_requested") a.message = TRY_FIRST_TEXT;
+    a.escalate = false;
+    a.reason = null;
   }
   await db.batch([
     db.prepare("INSERT INTO site_chat_messages(session, role, text, at) VALUES(?, 'user', ?, ?)").bind(sid, text, now),
