@@ -1,6 +1,7 @@
 // The Anthropic call, ported from backend/provider_anthropic.py, over plain fetch (the SDK is
 // not needed for one endpoint and would only grow the bundle).
 
+import { costMicro } from "./ai_credit";
 import type { TextBlock, ToolDef } from "./tools";
 
 const API_URL = "https://api.anthropic.com/v1/messages";
@@ -39,6 +40,8 @@ export interface Completion {
   /** Every input token billed: uncached, cache writes and cache reads (metered alike). */
   input_tokens: number;
   output_tokens: number;
+  /** What the call cost at list price, micro-dollars (src/ai_credit.ts, the credit countdown). */
+  cost_micro: number;
   /** The model's content blocks (text, tool_use) and why it stopped, for tool-use callers. */
   content: unknown[];
   stop_reason: string | null;
@@ -199,6 +202,7 @@ export async function complete(apiKey: string, a: CompleteArgs): Promise<Complet
     input_tokens: (Number(u.input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) +
                   (Number(u.cache_read_input_tokens) || 0),
     output_tokens: Number(u.output_tokens) || 0,
+    cost_micro: costMicro(String(msg.model || a.model), u),
     content,
     stop_reason: typeof msg.stop_reason === "string" ? msg.stop_reason : null,
   };

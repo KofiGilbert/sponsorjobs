@@ -502,3 +502,26 @@ describe("Cloudflare free plan (src/admin_cf.ts)", () => {
     await clear();
   });
 });
+
+describe("AI credit warning", () => {
+  const clear = async () => { await env.DB.prepare("DELETE FROM ai_credit").run(); };
+
+  it("asks for the balance, saves it, and warns on Home and Alerts once it runs low", async () => {
+    await clear();
+    expect((await get("/")).text).toContain("Type the AI credit balance");
+    const alerts = await get("/alerts");
+    expect(alerts.text).toContain('id="ai-credit"');
+    expect(alerts.text).toContain('action="/settings/ai-credit"');
+    expect(flashOf((await post("/settings/ai-credit", { balance: "abc", warn: "10" })).location).err).toContain("Type the balance");
+    const r = await post("/settings/ai-credit", { balance: "50", warn: "10" });
+    expect(flashOf(r.location)).toMatchObject({ ok: "Saved. You'll be warned when about $10.00 is left.", path: "/alerts" });
+    expect((await get("/")).text).not.toContain("AI credit is low");
+    await env.DB.prepare("UPDATE ai_credit SET spent_micro = 45000000").run();
+    expect((await get("/")).text).toContain("AI credit is low: about $5.00 left");
+    expect((await get("/alerts")).text).toContain("Low");
+    const log = (await env.DB.prepare("SELECT action, detail FROM admin_actions WHERE action = 'set_ai_credit' ORDER BY id DESC").first<{ detail: string }>());
+    expect(log?.detail).toBe("Balance $50.00, warn under $10.00");
+    expect(flashOf((await post("/settings/ai-credit", { balance: "50" }, { origin: "https://evil.example" })).location).path).not.toBe("/alerts");
+    await clear();
+  });
+});

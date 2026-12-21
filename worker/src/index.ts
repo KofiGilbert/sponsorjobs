@@ -18,6 +18,7 @@ import { checkDocuments } from "./documents";
 import { DeleteBlocked, deleteAccount, wasDeleted } from "./account_delete";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
+import { addSpend } from "./ai_credit";
 import { BadRequest, type ToolArgs, toolArgs } from "./tools";
 import { aiStatus, describeAi, recordOk, recordOutage } from "./outage";
 import {
@@ -311,6 +312,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     return upstreamFailure(env, err, model, now);
   }
   await recordOk(env, now);
+  await addSpend(env, out.cost_micro, now);
   const spent = out.input_tokens + out.output_tokens;
   // The trial's tokens count over the whole trial; credit's come off the credit tokens.
   const used = await settleLlm(env.DB, user, funding, period, poolDay, hold, spent);
@@ -401,6 +403,7 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
     return upstreamFailure(env, err, model, now);
   }
   await recordOk(env, now);
+  await addSpend(env, out.cost_micro, now);
   await addHelpTokens(env.DB, user, day, out.input_tokens, out.output_tokens);
   return json({ text: out.text, model, stop_reason: out.stop_reason,
                 usage: { input_tokens: out.input_tokens, output_tokens: out.output_tokens },
