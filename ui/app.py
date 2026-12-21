@@ -4091,7 +4091,9 @@ def start():
     job = _start_job_for(session, posting, body)
     _attach_session_job(session, job=job)   # a pasted description gets its own tracker job
     _SESSION["s"] = session
-    return jsonify(session.start())
+    # (2026-12-21) the new session's id goes with its first state: without it the page kept the
+    # earlier resume's id and Maud's chat header named that resume ("Globex · BI Analyst")
+    return jsonify({**session.start(), "session_id": str(session.jobname)})
 
 
 def _start_job_for(session, posting: dict | None, body: dict) -> dict | None:
@@ -16554,7 +16556,9 @@ def start_from_job():
     session.entry = "tailor"           # Tailor & apply from the Jobs board or a Home card
     _attach_session_job(session, job={**job, "source_id": sid})
     _SESSION["s"] = session
-    return jsonify(session.start())
+    # (2026-12-21) the new session's id goes with its first state: without it the page kept the
+    # earlier resume's id and Maud's chat header named that resume ("Globex · BI Analyst")
+    return jsonify({**session.start(), "session_id": str(session.jobname)})
 
 
 # ---- Autofill any job opened in the Browser (2026-11-26) -----------------------------------

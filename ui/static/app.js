@@ -4574,6 +4574,13 @@
     else showBuild({ fresh: true, chat: true });
     $("#jdGate").hidden = true;
     const wk = working(OT("orb.bg.loading", "Reading the job..."));
+    // (2026-12-20, the owner: "why has Maud's animation stopped tailoring when the resume is not
+    // ready") Maud writes from the press, as she does for a job pasted on Home (withWorking): the
+    // read is part of the tailoring. The writing hands straight on to sendTurn's own (bgAfterStart),
+    // and stops for a question or an error.
+    let writing = typeof orbWriting === "function";
+    if (writing) orbWriting(+1);
+    const unwrite = () => { if (writing) { writing = false; orbWriting(-1); } };
     try {
       let st;
       try { st = await api("/api/session/start_job", { source_id: sid }); }
@@ -4589,6 +4596,7 @@
       $("#composerInput").focus();
     } catch (e) {
       wk.remove();
+      unwrite();
       // No description saved and none readable from its link: ask for the text (never tailor
       // a role from its title alone).
       if (gen === START_GEN && e.data && e.data.need_text) { bgEnd(); askForJdText(e.message, e.data); return; }
@@ -4598,7 +4606,7 @@
       if (e.data && e.data.closed) markJobClosed(sid);
       if (gen === START_GEN && BG_BUILD) { bgEnd(); if (!e.reason || !OUTAGE[e.reason]) toast(msg, null, 8000); return; }
       if (!e.reason || !OUTAGE[e.reason]) bubble("agent", `<span style="color:var(--flag)">${esc(msg)}</span>`);
-    }
+    } finally { unwrite(); }
   }
 
   // Go to a page by its nav name. A destination that moved still lands in the right place: the
@@ -5553,7 +5561,10 @@
   let LAST_WORK = null;
   var UPLOAD_QUIET = false;   // applyState from a file's review Save: no page or pane opens
   let WS_LAST = null;     // the last state with a page, for the resume workspace (SJWsBridge)
+  let CHAT_SID = "";       // the session the resume chat shows now (miniTitle)
   function applyState(st) {
+    if (st && st.session_id && !AGENT.on) CHAT_SID = String(st.session_id);
+    if (st && BG_BUILD && "wants_resume" in st) BG_BUILD.wantsResume = !!st.wants_resume;
     if (st && st.session_id && !AGENT.on && (st.role || st.company)) {
       LAST_WORK = { id: st.session_id, role: String(st.role || ""), company: String(st.company || ""), at: Date.now() };
     }
@@ -6989,6 +7000,11 @@
         // the resume was rebuilt on their Save: shown quietly, never opened over the page they are on
         UPLOAD_QUIET = true;
         try { applyState(r.state); } finally { UPLOAD_QUIET = false; }
+        // (2026-12-21, Kofi) a resume that still has a question is not ready: Maud's own line
+        // already says what she added and asks what is missing, so no "ready" and no Open (it led
+        // to an empty resume page)
+        const st = r.state;
+        if (!(st.pdf && (st.phase === "review" || st.phase === "done"))) return;
         const msg = bubble("agent", chatText(said + "\n\n" + OT("upl.ready", "Your resume is ready.")));
         const row = el("div", "agent-acts");
         const open = el("button", "btn btn-sm btn-ghost");
@@ -7126,7 +7142,18 @@
   const CHAT_HOME = CHAT_PANEL ? CHAT_PANEL.parentNode : null;
   let CHAT_DOCKED = false;                       // the chat sits in the resume page's panel
   // the building page's one line follows the chat (a step of the build, a question, an error)
-  new MutationObserver(() => { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); bgPaint(); })
+  // (2026-12-20, the owner: "it has been tailoring forever, it is stuck") a question asked before
+  // the build wrote anything left Maud's bubble on "Reading the job..." for good: the chat changed
+  // while the turn still counted as busy (sendTurn clears composerBusy a moment after its working
+  // message goes) and nothing changed in the chat after that. The line is read again once the
+  // turn has settled.
+  let BG_LATE = 0;
+  new MutationObserver(() => {
+    if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick();
+    bgPaint();
+    clearTimeout(BG_LATE);
+    BG_LATE = setTimeout(() => { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); bgPaint(); }, 0);
+  })
     .observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
   window.SJWsBridge = {
     api, toast, showView, showBuild,
@@ -20776,7 +20803,10 @@
            point: () => [[$("#cvsTplStrip > :not([hidden])"), "orb.ptr.template", "Start from a template"]] },
     resume: { text: ["orb.intro.resume", "This is your resume for this job. Click any line to change it, then press Apply."],
               ask: ["orb.intro.resumeQ", "How do I edit my resume?"],
-              point: () => [[$("#rwApply"), "orb.ptr.apply", "Apply"]] },
+              point: () => [[$("#rwApply"), "orb.ptr.apply", "Apply"]],
+              // (2026-12-21, Kofi: "this does not look right") never while the page is still empty
+              // and Maud is asking: the line describes a resume, so it waits for one with Apply
+              wait: () => { const a = $("#rwApply"); return !(a && !a.hidden && a.getClientRects().length > 0); } },
     tracker: { text: ["orb.intro.tracker", "Every job you tailor a resume for lands here. Drag a card along as things move."],
                ask: ["orb.intro.trackerQ", "How does the Tracker work?"],
                point: () => { const card = $("#trkBoard .trk-card");
@@ -22864,7 +22894,9 @@ async function tourPrep(d) {
       b.addEventListener("click", btn.run);
       box.appendChild(b);
     }
-    if (ask) bgAskBox(box, decline);
+    // (2026-12-21, Kofi) Maud asked a new person for their resume: one Upload button, nothing else
+    if (ask && BG_BUILD.wantsResume) bgUploadBtn(box);
+    else if (ask) bgAskBox(box, decline);
     if (BG_BUILD.ready) {
       const later = el("button", "btn btn-sm btn-ghost");
       later.type = "button"; later.textContent = OT("orb.notNow", "Not now");
@@ -22881,8 +22913,7 @@ async function tourPrep(d) {
     orbPush();
   }
   // The answer box under the question: Enter or Send says it in the chat (the same turn as typing
-  // it there); "Leave it off" is the chat's own decline; a new user with nothing saved gets Upload,
-  // which opens Maud's chat where the upload button is.
+  // it there); "Leave it off" is the chat's own decline. (A new person's opening gets bgUploadBtn.)
   function bgAskBox(box, decline) {
     const inp = el("input", "bb-ask-in");
     inp.type = "text"; inp.placeholder = OT("orb.bg.typeAnswer", "Type your answer"); inp.maxLength = 600;
@@ -22906,12 +22937,15 @@ async function tourPrep(d) {
       off.addEventListener("click", () => document.querySelector("#declineRequiredAction button")?.click());
       box.appendChild(off);
     }
-    if (BG_BUILD && BG_BUILD.returning === false) {
-      const up = el("button", "btn btn-sm btn-ghost");
-      up.type = "button"; up.textContent = OT("orb.bg.upload", "Upload a resume");
-      up.addEventListener("click", () => miniAnswer());
-      box.appendChild(up);
-    }
+  }
+  // The resume Maud asked for: the button opens her chat at this line and, in Maud's own window,
+  // the file picker in the same click (orb.js, data-pick), so the file lands in the chat's upload
+  function bgUploadBtn(box) {
+    const up = el("button", "btn btn-sm btn-primary");
+    up.type = "button"; up.textContent = OT("orb.bg.upload", "Upload your resume");
+    up.setAttribute("data-pick", "file");
+    up.addEventListener("click", () => miniAnswer());
+    box.appendChild(up);
   }
   // The job's own Tailor & apply button says the same thing where the person clicked it.
   function bgJobBtns() {
@@ -23227,8 +23261,14 @@ async function tourPrep(d) {
   }
   function miniTitle(convo) {
     if (convo !== "resume") return "";
-    if (LAST_WORK && (LAST_WORK.company || LAST_WORK.role)) return [orbShortCompany(LAST_WORK.company), LAST_WORK.role].filter(Boolean).join(" · ");
-    return (($("#builderRole") || {}).textContent || "").trim();
+    // (2026-12-20) only while the chat shows that resume: a new person's Initech build kept the
+    // header on "Globex · BI Analyst", the resume opened before it, because the new session's first
+    // state named no role yet
+    if (LAST_WORK && LAST_WORK.id === CHAT_SID && (LAST_WORK.company || LAST_WORK.role)) {
+      return [orbShortCompany(LAST_WORK.company), LAST_WORK.role].filter(Boolean).join(" · ");
+    }
+    const t = (($("#builderRole") || {}).textContent || "").trim();
+    return t === I18N.t("agent.newResume", "New Resume") ? "" : t;
   }
   function miniBusy() { return !!(composerBusy || AGENT.busy || chat.querySelector(".msg.is-working")); }
   // what is happening now, for the quick replies

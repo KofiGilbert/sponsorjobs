@@ -142,6 +142,20 @@ def test_a_resume_asks_what_to_do_with_the_fitting_buttons(tmp_path):
         ["profile", "job", "ask"]
 
 
+def test_a_resume_maud_asked_for_goes_straight_to_this_jobs_review(tmp_path):
+    """(2026-12-20, Kofi) Maud's opening asked a new person for their resume; the resume they send
+    is the answer: straight to this job's review (nothing saved yet), no "What would you like me
+    to do with it?". A returning person, or one whose background is on file, is still asked."""
+    from types import SimpleNamespace as NS
+    waiting = NS(returning=False, essentials={"identity": {}})
+    out = _send(tmp_path, _pdf(tmp_path / "r.pdf", RESUME), Ctx(llm=Naive(), session=waiting))
+    assert out["choices"] == [] and out["then"]["review"]["target"] == "job"
+    for s in (NS(returning=True, essentials={}),
+              NS(returning=False, essentials={"experience": [{"org": "Acme"}]})):
+        out = _send(tmp_path, _pdf(tmp_path / "r2.pdf", RESUME), Ctx(llm=Naive(), session=s))
+        assert out["choices"] == ["profile", "job", "ask"] and "then" not in out
+
+
 def test_words_sent_with_the_file_are_followed(tmp_path):
     ctx = Ctx(llm=Naive())
     out = _send(tmp_path, _pdf(tmp_path / "r.pdf", RESUME), ctx, note="please update my profile from this")

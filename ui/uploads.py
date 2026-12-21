@@ -133,6 +133,12 @@ def receive(root: Path, stream, filename: str, note: str, lang: str, ctx) -> dic
                     "truncated": info["truncated"]},
            "choices": [] if empty else _choices(kind, ctx)}
     choice = D.intent_of(note, kind) if not empty else ""
+    # (2026-12-20, Kofi: "you asked me for a resume, i uploaded it now you are asking stupid
+    # question underneath") Maud's opening asked a new person for their resume: the resume that
+    # comes next IS the answer, so it goes straight to this job's review (still nothing saved
+    # until they press Save), never "What would you like me to do with it?".
+    if not choice and not empty and kind == "resume" and _asked_for_resume(ctx.session()):
+        choice = "job"
     if choice and choice in out["choices"]:
         out["then"] = act(root, meta["id"], choice, ctx, question=note if choice == "ask" else "", lang=lang)
         out["choices"] = []
@@ -140,6 +146,15 @@ def receive(root: Path, stream, filename: str, note: str, lang: str, ctx) -> dic
 
 
 _URL = re.compile(r"(https?://|www\.)\S+|\b\S+\.(com|org|net|io|ai|co)\b\S*", re.I)
+
+
+def _asked_for_resume(s) -> bool:
+    """The open resume chat is a new person's, still waiting for their background: Maud's opening
+    asked them to upload a resume and no job or school is on file yet."""
+    if s is None or getattr(s, "returning", False) or not isinstance(getattr(s, "essentials", None), dict):
+        return False
+    e = s.essentials
+    return not (e.get("experience") or e.get("education"))
 
 
 def _identify(text: str, uid: str, note: str, lang: str, ctx) -> tuple[str, str, str]:

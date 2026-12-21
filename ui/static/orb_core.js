@@ -10,7 +10,7 @@
 (function (root) {
   "use strict";
   const TAGS = new Set(["span", "div", "button", "ol", "ul", "li", "input", "strong", "em", "b", "i", "p", "small"]);
-  const ATTRS = ["title", "aria-label", "aria-pressed", "aria-expanded", "placeholder"];
+  const ATTRS = ["title", "aria-label", "aria-pressed", "aria-expanded", "placeholder", "data-pick"];
   const MAX_NODES = 400;
   const MAX_TEXT = 600;
 
