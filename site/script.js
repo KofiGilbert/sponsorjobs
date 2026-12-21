@@ -441,7 +441,7 @@ async function releaseInfo() {
 // ---- 5. features: text blocks scroll past Maud's pinned tour video ---------------------------------
 // One video, Maud's whole tour of the app. Each step block names its part of it in seconds (data-t
 // to data-end). Muted, the tour plays the part for the step in view and loops it, so scrolling walks
-// through the steps. Sound on plays it straight through from that step: then the video leads, the
+// through the steps. Tap for sound plays it straight through from that step: then the video leads, the
 // steps follow its time, and only a click on a step jumps. Nothing ever starts with sound by itself.
 // Phones get one plain video above the steps with a Play button, and nothing follows the scroll.
 // People who asked for less motion get the poster and a Play button.
@@ -485,7 +485,13 @@ function wireValues() {
   let userPaused = false;   // the person pressed pause: nothing restarts the tour until they press play
   let autoPaused = false;   // paused because the tour left the screen: it resumes when it comes back
   let inView = false;
-  const setMode = (m) => { mode = m; tv.dataset.mode = m; soundLabel.textContent = m === "listen" ? "Sound off" : "Sound on"; };
+  // The sound button names the action, not the state (Wistia's "Click for sound"): muted it shows the
+  // crossed-out speaker and "Tap for sound"; with sound on, the speaker with waves and "Mute".
+  const setMode = (m) => {
+    mode = m; tv.dataset.mode = m;
+    const label = m === "listen" ? "Mute" : "Tap for sound";
+    soundLabel.textContent = label; soundBtn.setAttribute("aria-label", label === "Mute" ? "Mute the tour" : label);
+  };
   setMode("idle");
   let pending = null;   // a seek asked for before the video knew its length
   v.addEventListener("loadedmetadata", () => { if (pending !== null) { v.currentTime = pending; pending = null; } });
@@ -508,12 +514,20 @@ function wireValues() {
     v.preload = "auto"; seek(parts[Math.max(current, 0)].t); play();
   };
   const listen = (t) => {   // sound on: straight through from t
-    setMode("listen"); bar.hidden = false; playBtn.hidden = true;
+    setMode("listen"); bar.hidden = false; playBtn.hidden = true; soundBtn.classList.remove("is-nudge");
     userPaused = false; autoPaused = false;
     v.preload = "auto"; v.muted = false; seek(t); play();
   };
   const listenFrom = (i) => (i <= 0 ? 0 : parts[i].t);   // the first step starts at Maud's hello
 
+  // The first time the tour plays muted, the sound button pulses for a moment so people see where
+  // the sound is. Once only, never under reduced motion (styles.css), and it never unmutes by itself.
+  let nudged = false;
+  soundBtn.addEventListener("animationend", () => soundBtn.classList.remove("is-nudge"));
+  v.addEventListener("playing", () => {
+    if (nudged || mode !== "scroll" || !v.muted) return;
+    nudged = true; soundBtn.classList.add("is-nudge");
+  });
   v.addEventListener("play", () => { delete tv.dataset.paused; pauseBtn.setAttribute("aria-label", "Pause the tour"); playBtn.hidden = true; });
   v.addEventListener("pause", () => { tv.dataset.paused = ""; pauseBtn.setAttribute("aria-label", "Play the tour"); });
   v.addEventListener("timeupdate", () => {

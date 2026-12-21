@@ -29,6 +29,9 @@ const tv = (page) => page.evaluate(() => {
   return { t: v.currentTime, rs: v.readyState, seeking: v.seeking, paused: v.paused, muted: v.muted, mode: f.dataset.mode, on, controls: v.controls,
            cap: document.querySelector(".tv-cap").textContent, play: !document.querySelector(".tv-play").hidden,
            bar: !document.querySelector(".tv-bar").hidden, sound: document.querySelector(".tv-sound span").textContent,
+           soundLabel: document.querySelector(".tv-sound").getAttribute("aria-label"),
+           soundIcon: [...document.querySelectorAll(".tv-sound svg")].filter((x) => getComputedStyle(x).display !== "none").map((x) => x.getAttribute("class")).join(),
+           nudge: document.querySelector(".tv-sound").classList.contains("is-nudge"),
            pauseLabel: document.querySelector(".tv-pause").getAttribute("aria-label"),
            mediaTop: document.querySelector(".vals-media").getBoundingClientRect().top };
 });
@@ -48,6 +51,14 @@ async function wire(ctx) {
   await ctx.addInitScript(() => {
     window.__csp = [];
     document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));
+    window.__nudges = 0;   // how many times the sound button started its pulse
+    document.addEventListener("DOMContentLoaded", () => {
+      const b = document.querySelector(".tv-sound");
+      if (!b) return;
+      let on = false;
+      new MutationObserver(() => { const now = b.classList.contains("is-nudge"); if (now && !on) window.__nudges++; on = now; })
+        .observe(b, { attributes: true, attributeFilter: ["class"] });
+    });
   });
 }
 
@@ -71,7 +82,13 @@ async function wire(ctx) {
     await toStep(page, 0);
     await until(page, () => { const v = document.getElementById("tvVideo"); return !v.paused && v.currentTime > 26.2; });
     s = await tv(page);
-    assert(s.mode === "scroll" && s.muted && s.bar && !s.play && s.sound === "Sound on", "muted autoplay on the Find step: " + JSON.stringify(s));
+    assert(s.mode === "scroll" && s.muted && s.bar && !s.play && s.sound === "Tap for sound", "muted autoplay on the Find step: " + JSON.stringify(s));
+    // muted, the button names the action and shows the crossed-out speaker; it pulses once to be seen
+    assert(s.soundLabel === "Tap for sound" && s.soundIcon === "i-off", "muted: Tap for sound, crossed-out speaker: " + JSON.stringify(s));
+    await until(page, () => window.__nudges === 1, null, 3000);
+    await shot(page, "desktop-1440-sound-nudge");
+    await until(page, () => !document.querySelector(".tv-sound").classList.contains("is-nudge"), null, 5000);
+    assert((await tv(page)).muted, "the pulse never turns the sound on");
     assert(s.t >= P[0][0] && s.t < P[0][1], "it plays the Find part: " + s.t);
     const nCues = await page.evaluate(() => document.getElementById("tvVideo").textTracks[0].cues.length);
     assert(nCues > 30, "the captions track loaded: " + nCues);
@@ -110,7 +127,8 @@ async function wire(ctx) {
     // sound on: from the step's start, then scrolling never moves the video
     await page.click(".tv-sound");
     s = await tv(page);
-    assert(s.mode === "listen" && !s.muted && s.sound === "Sound off", "sound on: " + JSON.stringify(s));
+    assert(s.mode === "listen" && !s.muted && s.sound === "Mute" && s.soundLabel === "Mute the tour" && s.soundIcon === "i-on",
+           "sound on: Mute, speaker with waves: " + JSON.stringify(s));
     await until(page, (a) => { const v = document.getElementById("tvVideo"); return !v.paused && v.currentTime >= a && v.currentTime < a + 2; }, P[1][0]);
     await shot(page, "desktop-1440-sound-on");
     const t1 = (await tv(page)).t;
@@ -136,13 +154,15 @@ async function wire(ctx) {
     await page.click(".tv-sound");
     await inPart(page, 3);
     s = await tv(page);
-    assert(s.mode === "scroll" && s.muted && s.on === 3, "sound off goes back to the step in view: " + JSON.stringify(s));
+    assert(s.mode === "scroll" && s.muted && s.on === 3 && s.sound === "Tap for sound" && s.soundLabel === "Tap for sound" && s.soundIcon === "i-off",
+           "sound off goes back to the step in view: " + JSON.stringify(s));
     // off screen: it pauses, and comes back playing
     await page.evaluate(() => window.scrollTo(0, 0));
     await until(page, () => document.getElementById("tvVideo").paused);
     await toStep(page, 2);
     await inPart(page, 2);
     await until(page, () => !document.getElementById("tvVideo").paused);
+    assert((await page.evaluate(() => window.__nudges)) === 1, "the sound button pulsed once only, never again on later plays");
     const csp = await page.evaluate(() => window.__csp);
     assert(csp.length === 0, "no CSP violations: " + csp);
     await ctx.close();
@@ -163,6 +183,7 @@ async function wire(ctx) {
     await rp.click(".tv-play");
     await until(rp, (a) => { const v = document.getElementById("tvVideo"); return !v.paused && !v.muted && v.currentTime >= a; }, P[2][0]);
     assert((await tv(rp)).mode === "listen", "Play starts the tour with sound from the step in view");
+    assert((await rp.evaluate(() => window.__nudges)) === 0, "reduced motion: the sound button never pulses");
     await rctx.close();
 
     // ---- phone 390: one plain video above the steps, Play button, nothing on scroll -----------------
@@ -188,7 +209,7 @@ async function wire(ctx) {
     await pp.evaluate(() => document.querySelector(".vals-media").scrollIntoView({ block: "center" }));
     await pp.tap(".tv-play");
     await until(pp, () => { const v = document.getElementById("tvVideo"); return !v.paused && !v.muted && v.currentTime > 2.5; });
-    await until(pp, () => document.querySelector(".tv-cap").textContent.includes("Maud"), null, 6000);
+    await until(pp, () => /Maud|Job hunting/.test(document.querySelector(".tv-cap").textContent), null, 6000);   // the hello is two one-line cues
     await pp.evaluate(() => document.querySelector(".vals-media").scrollIntoView({ block: "center" }));
     await sleep(300);
     await shot(pp, "phone-390-playing");
