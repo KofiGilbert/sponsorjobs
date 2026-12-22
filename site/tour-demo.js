@@ -153,12 +153,21 @@ setMode();phq.addEventListener('change',()=>{setMode();if(started)play(cur)});
 let started=false;
 // it plays once it is on screen and flat: scroll-fx.js tilts it open and sets data-flat (no data-flat: no tilt, play)
 let seen=false;const go=()=>{if(!started&&seen&&pane.dataset.flat!=='0'){io.disconnect();started=true;play(0)}};
+/* desktop scroll-up: tilting back pauses it where it is; flat again picks up the same tab, or the first one after the very top */
+let paused=false,rewind=false;
+const pause=()=>{if(!started||paused)return;paused=true;run++;timers.forEach(clearTimeout);timers=[];
+  const p=Q(`#td-tab${cur} .prog`);if(p){const w=getComputedStyle(p).width;p.style.transition='none';p.style.width=w}};
+addEventListener('td-tilt',pause);
+addEventListener('td-top',()=>{if(started){pause();rewind=true}});
+addEventListener('td-flat',()=>{if(started&&paused){paused=false;const k=rewind?0:cur;rewind=false;play(k)}});
 const io=new IntersectionObserver(es=>{seen=es.some(e=>e.isIntersecting);go()},{threshold:.3});io.observe(fit);addEventListener('td-flat',go);
 
 /* Watch the tour: Maud's narrated tour in a pop-up, with sound, captions and the player's own controls. */
-const tourBtn=document.getElementById('td-tour'),dlg=document.getElementById('td-dlg'),tv=document.getElementById('tvVideo');
-if(tourBtn&&dlg&&dlg.showModal){
-  tourBtn.addEventListener('click',e=>{e.preventDefault();dlg.showModal();tv.currentTime=0;const p=tv.play();if(p&&p.catch)p.catch(()=>{})});
+const tourBtns=[...document.querySelectorAll('#td-tour,.nav-tour')],dlg=document.getElementById('td-dlg'),tv=document.getElementById('tvVideo');
+if(tourBtns.length&&dlg&&dlg.showModal){
+  const openTour=()=>{dlg.showModal();tv.currentTime=0;const p=tv.play();if(p&&p.catch)p.catch(()=>{})};
+  tourBtns.forEach(b=>b.addEventListener('click',e=>{e.preventDefault();openTour()}));
+  if(location.hash==='#tour'){history.replaceState(null,'',location.pathname+location.search);openTour()}  /* the header link from other pages */
   document.getElementById('td-dlg-x').addEventListener('click',()=>dlg.close());
   dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
   dlg.addEventListener('close',()=>tv.pause());
