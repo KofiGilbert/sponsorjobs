@@ -56,16 +56,45 @@ function shortDate(iso) {
 }
 
 // ---- 1. live numbers ---------------------------------------------------------------------
+// (2026-12-22, Kofi) The live count rolls up to its value once, the first time it is on screen, and slows
+// as it nears the end (an ease-out, like CountUp.js's default). The span keeps the final number's width,
+// so the centred heading never shifts; with reduced motion the number just stands.
+function rollUp(el, target) {
+  if (!(target > 0) || el.dataset.rolled || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+  if (!("IntersectionObserver" in window) || !window.requestAnimationFrame) return;
+  el.dataset.rolled = "1";
+  el.dataset.target = String(target);
+  el.classList.add("roll");
+  el.style.width = el.getBoundingClientRect().width + "px";
+  el.textContent = fmt(0);
+  const io = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    io.disconnect();
+    const ms = 2200, t0 = performance.now();
+    const ease = (t) => 1 - Math.pow(1 - t, 4);
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / ms), goal = Number(el.dataset.target);
+      el.textContent = fmt(Math.round(goal * ease(t)));
+      if (t < 1) requestAnimationFrame(step);
+      else { el.textContent = fmt(goal); el.dataset.rolled = "done"; el.style.width = ""; el.classList.remove("roll"); }
+    };
+    requestAnimationFrame(step);
+  }, { threshold: 0.6 });
+  io.observe(el);
+}
+
 async function liveNumbers() {
   const roles = $("live-roles");
   if (roles) {
+    rollUp(roles, Number(roles.textContent.replace(/\D/g, "")));   // starts at once; the live figure lands it
     const m = await getJSON(FEED_BASE + "/feed/manifest.json");
     // "live roles at sponsoring employers": the feed also carries general jobs since 2026-11-20,
     // so this reads sponsor_count (jobs at employers with a sponsorship record) when the manifest
     // has it, and the older count otherwise.
     const count = m ? Number(m.sponsor_count != null ? m.sponsor_count : m.count) : NaN;
     if (Number.isFinite(count) && count > 0) {
-      roles.textContent = fmt(count);
+      if (roles.dataset.rolled === "1") roles.dataset.target = String(count);   // still rolling: land here
+      else roles.textContent = fmt(count);
       const when = m.generated_at ? relativeTime(String(m.generated_at)) : null;
       const refresh = $("live-refresh");
       if (refresh && when) refresh.textContent = when.charAt(0).toUpperCase() + when.slice(1);

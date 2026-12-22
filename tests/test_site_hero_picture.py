@@ -1,6 +1,6 @@
 """The homepage opens on the live tour (2026-12-22, Kofi): right under the download button, the coded
 tour starts leaning back like a half-closed laptop, swings up flat as the page scrolls, and only then
-plays. The live-roles heading, its line and its buttons follow the tour. The still hero picture and its
+plays. The live-roles heading sits above the tour; its line and its buttons follow it. The still hero picture and its
 wall photo are gone."""
 
 from __future__ import annotations
@@ -25,10 +25,15 @@ def test_tour_comes_right_after_the_hero():
     assert not list((SITE / "img").glob("hshot-*")) and not list((SITE / "img").glob("hero-wall-*"))
 
 
-def test_live_roles_heading_follows_the_tour():
+def test_live_roles_heading_opens_the_tour():
+    """(2026-12-22, Kofi) The live count heads the section, above the tilted app, like intercom.com's
+    heading over its product picture; the line and the buttons still close it. Said once."""
     sec = HTML[HTML.index('id="product"'):]
-    order = [sec.index(x) for x in ('id="td-pane"', 'id="td-tabs"', 'id="product-h"', 'class="tdemo-lede"', 'id="td-tour"')]
+    order = [sec.index(x) for x in ('id="product-h"', 'id="td-pane"', 'id="td-tabs"', 'class="tdemo-lede"', 'id="td-tour"')]
     assert order == sorted(order)
+    assert HTML.count('id="live-roles"') == 1
+    h = sec[sec.index('id="product-h"'):sec.index("</h2>")]
+    assert 'class="vals-big"' in h and "at sponsoring employers." in h
 
 
 def test_tour_tilts_open_and_plays_once_flat():
@@ -62,3 +67,14 @@ def test_scrolling_back_up_pauses_and_the_top_rewinds():
     assert '"td-tilt"' in FX and '"td-top"' in FX
     assert "addEventListener('td-tilt',pause)" in TD and "addEventListener('td-top'" in TD
     assert "rewind?0:cur" in TD
+
+
+def test_live_count_rolls_up_once_and_respects_reduced_motion():
+    """(2026-12-22, Kofi) The count rolls up to the live figure, slowing at the end, the first time it is
+    on screen; fixed width so the centred heading never shifts; reduced motion just shows it."""
+    js = (SITE / "script.js").read_text(encoding="utf-8")
+    body = js[js.index("function rollUp("):js.index("async function liveNumbers")]
+    assert "prefers-reduced-motion: reduce" in body and "IntersectionObserver" in body
+    assert "1 - Math.pow(1 - t, 4)" in body                      # ease-out: slows near the end
+    assert 'el.style.width = el.getBoundingClientRect().width + "px"' in body
+    assert "roles.dataset.target = String(count)" in js           # the live figure lands it

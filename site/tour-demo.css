@@ -265,8 +265,13 @@
 .tdemo .chip{font-family:inherit}
 .tdemo h3,.tdemo .chip{color:inherit}
 /* The tour opens the page, under the download button: it starts leaning back like a half-closed laptop
-   and swings up flat as the page scrolls (scroll-fx.js); it plays once flat. The live-roles heading follows it. */
+   and swings up flat as the page scrolls (scroll-fx.js); it plays once flat. The live-roles heading sits above it. */
 .tdemo-sec{padding-top:8px}
+/* (2026-12-22) The live-roles heading opens the section, centred above the tilted app, like intercom.com's
+   heading over its product picture; it keeps its own look (.vals-h, .vals-big in styles.css). */
+.roles-h{text-align:center;margin:48px 0 40px}
+.roles-h .roll{display:inline-block;text-align:right}
+@media(max-width:900px){.roles-h{margin:32px 0 28px}}
 .tdemo .pane{position:relative;z-index:1;transform-origin:50% 0;backface-visibility:hidden}
 .tdemo .ptr:not([style*="opacity"]){opacity:0}
 @media(min-width:901px){.tdemo .tdemo-after{margin-top:96px}}
