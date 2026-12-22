@@ -189,7 +189,7 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .dlc-pill { position: relative; display: inline-flex; height: 44px; border-radius: 22px; transition: transform var(--press) ease-out; }
 .dlc-pill:active { transform: scale(.97); }
 .dlc-main, .dlc-pick {
-  display: inline-flex; align-items: center; height: 44px; padding: 0 24px; margin: 0; border: 0;
+  display: inline-flex; align-items: center; height: 44px; white-space: nowrap; padding: 0 24px; margin: 0; border: 0;
   background: var(--pill-bg); color: var(--pill-fg); font: 400 16px/1 var(--sans); text-decoration: none; cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background-color var(--dur) var(--ease);
 }
@@ -219,6 +219,8 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .dlc-item svg { width: 18px; height: 18px; flex: none; opacity: 0; }
 .dlc-item[aria-checked="true"] svg { opacity: 1; }
 .dlc-note { margin: 0; font-size: 13px; line-height: 20px; color: var(--text-3); }
+.dlc-phone { margin-top: 12px; text-align: center; }
+.get-card .dlc-phone { text-align: left; }
 
 /* ---------- a calm band with a screenshot ---------- */
 .band { border-radius: var(--r-l); background: var(--band); color: var(--text); border: 1px solid var(--band-line); padding: 40px 48px 48px; overflow: hidden; }
@@ -453,10 +455,11 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
   .get-card .dlc-main, .get-card .dlc-pick { padding: 0 16px; }
   .get-card .dlc-pick { padding-right: 12px; white-space: nowrap; }
 }
-@media (max-width: 360px) {
-  .get-card { padding: 28px 16px; }
-  .get-card .dlc-main, .get-card .dlc-pick { padding: 0 12px; font-size: 15px; }
+@media (max-width: 400px) {
+  .get .get-card { padding: 28px 12px; }
+  .get-card .dlc-main, .get-card .dlc-pick { padding: 0 10px; font-size: 14px; }
   .get-card .dlc-pick { padding-right: 8px; gap: 4px; }
+  .get-card .dlc-chev { width: 20px; height: 20px; }
 }
 .get-card .small { color: var(--text-3); }
 .get-card .small a { color: inherit; }
@@ -647,11 +650,17 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   /* Narrow screens: the table keeps readable columns and scrolls sideways in .table-scroll. */
   table.compare { min-width: 600px; }
 }
+/* Pricing stays in the nav on phones too (it was hidden at 400px and under, which is most iPhones). */
 @media (max-width: 400px) {
-  .nav-pricing { display: none; }
+  .nav-links { gap: 0; }
+  .nav-links .btn { padding: 0 12px; }
 }
 @media (max-width: 360px) {
   .footer .cols { grid-template-columns: minmax(0, 1fr); }
+  /* Only the oldest 320px phones: the name, Pricing and Download don't fit on one row (Pricing stays in the footer). */
+  .nav-pricing { display: none; }
+  .dlc-main, .dlc-pick { font-size: 14px; padding: 0 14px; }
+  .dlc-pick { gap: 6px; padding-right: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
