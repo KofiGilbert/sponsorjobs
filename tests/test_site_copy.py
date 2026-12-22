@@ -256,7 +256,7 @@ def test_no_kicker_labels_or_display_italics():
 
 
 def test_home_features_section_is_whole():
-    """(2026-12-22) The coded tour: three tabs under one picture of the app, drawn in HTML and played by
+    """(2026-12-22) The coded tour: four tabs under one picture of the app, drawn in HTML and played by
     tour-demo.js (intercom.com's tabbed section). Maud's voiced tour video opens from Watch the tour, in a
     pop-up with captions. No inline styles anywhere in it: the CSP allows style-src 'self' only."""
     html = (SITE / "index.html").read_text(encoding="utf-8")
@@ -264,7 +264,7 @@ def test_home_features_section_is_whole():
     assert 'id="live-roles"' in sec, "the heading keeps the live count of roles"
     tabs = re.findall(r'<div class="tab" id="td-tab(\d)">.*?<button class="tx" type="button" role="tab"[^>]*>([^<]+)</button>'
                       r'</h3><div class="bd"><p>([^<]+)</p><a class="lm" href="([^"]+)">Learn more</a>', sec)
-    assert [t[0] for t in tabs] == ["0", "1", "2"], "three tabs: Jobs, a tailored resume, Autofill"
+    assert [t[0] for t in tabs] == ["0", "1", "2", "3"], "four tabs: Jobs, a tailored resume, Autofill, Interview"
     for _, h3, p, href in tabs:
         assert len(h3.split()) <= 8, f"heading too long: {h3}"
         assert len(p.split()) <= 20, f"line too long: {p}"

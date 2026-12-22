@@ -270,3 +270,70 @@
 .tdemo .pane{position:relative;z-index:1;transform-origin:50% 0;backface-visibility:hidden}
 .tdemo .ptr:not([style*="opacity"]){opacity:0}
 @media(min-width:901px){.tdemo .tdemo-after{margin-top:96px}}
+/* 4. the practice interview: "Set up your recorded interview", then the report (copied from the app) */
+.tdemo .ivm{position:relative}
+.tdemo .ivset,.tdemo .ivrep{position:absolute;inset:0;padding:16px 26px;transition:opacity .45s,visibility .45s}
+.tdemo .ivset.off{opacity:0;visibility:hidden}
+.tdemo .ivrep{opacity:0;visibility:hidden;background:#f6f6f7}
+.tdemo .ivrep.on{opacity:1;visibility:visible}
+.tdemo .ivback{padding:4px 9px}
+.tdemo .ivh{margin:12px 0 14px;font-size:22px;font-weight:650;letter-spacing:-.01em}
+.tdemo .ivbox{display:grid;grid-template-columns:minmax(0,1fr) 290px;height:552px;border:1px solid var(--a-border);border-radius:12px;background:#fff;overflow:hidden}
+.tdemo .ivform{display:flex;flex-direction:column;padding:18px 20px}
+.tdemo .ivform label{font-size:12.5px;font-weight:600;margin:0 0 6px}
+.tdemo .ivform .in{margin-bottom:16px;background:var(--a-side)}
+.tdemo .ivform .in.on{background:#fff}
+.tdemo .ivjd{height:262px;white-space:normal;line-height:1.55;font-size:12px;color:var(--a-ink2)}
+.tdemo .ivjd.ph{color:var(--a-faint);font-size:13px}
+.tdemo .ivres{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--a-muted);margin-bottom:18px}
+.tdemo .ivres .got{color:var(--a-ink);font-weight:600}
+.tdemo .ivgo{align-self:flex-start;background:#111;color:#fff;border-radius:7px;padding:9px 15px;font-size:13px;font-weight:600;transition:transform .15s}
+.tdemo .ivwhat{background:var(--a-side);border-left:1px solid var(--a-border);padding:18px}
+.tdemo .ivlab,.tdemo .a2e{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--a-muted);font-weight:600}
+.tdemo .ivlab{margin-bottom:14px}
+.tdemo .ivw{display:flex;gap:10px;margin-bottom:15px;font-size:12px;line-height:1.45;color:var(--a-muted)}
+.tdemo .ivw .nm{display:grid;place-items:center;flex:none;width:20px;height:20px;border:1px solid #d4d4d8;border-radius:50%;background:#fff;font-size:10.5px}
+.tdemo .ivw b{display:block;color:var(--a-ink);font-size:12.5px;font-weight:600}
+.tdemo .ivrep>.a2e{margin-top:14px}
+.tdemo .a2h{display:flex;align-items:center;justify-content:space-between;margin:5px 0 12px}
+.tdemo .a2h h3{margin:0;font-size:20px;font-weight:650;letter-spacing:-.01em}
+.tdemo .a2h h3 span{margin-left:4px;font-size:15px;font-weight:400;color:var(--a-muted)}
+.tdemo .a2p{border-radius:11px;padding:4px 10px;background:var(--a-good-soft);color:var(--a-good);font-size:11.5px;font-weight:600}
+.tdemo .a2s{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.tdemo .a2s>div,.tdemo .a2c{border:1px solid var(--a-border);border-radius:12px;background:#fff;padding:13px 15px}
+.tdemo .a2v{margin:9px 0 5px}
+.tdemo .a2v b{font-size:25px;font-weight:650;letter-spacing:-.01em}
+.tdemo .a2v small{font-size:12px;color:var(--a-muted)}
+.tdemo .a2n{font-size:11px;color:var(--a-muted)}
+.tdemo .a2n .ok,.tdemo .a2k .ok{color:var(--a-good);font-weight:600}
+.tdemo .a2w{margin:13px 0;font-size:12.5px}
+.tdemo .a2two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:10px}
+.tdemo .a2c ol{margin:10px 0 0;padding-left:18px;font-size:12px}
+.tdemo .a2c li{margin-bottom:7px;padding:3px 6px;border-radius:6px;color:var(--a-muted);transition:background .3s}
+.tdemo .a2c li b{display:block;color:var(--a-ink);font-weight:600}
+.tdemo .a2c li.hl{background:var(--a-s2)}
+.tdemo .a2k{display:grid;grid-template-columns:minmax(0,1fr) 110px 24px;align-items:center;gap:10px;margin-top:12px;font-size:12px}
+.tdemo .a2k .ok{text-align:right;font-weight:400}
+.tdemo .a2bar{height:5px;border-radius:3px;background:var(--a-s2);overflow:hidden}
+.tdemo .a2bar b{display:block;height:5px;width:0;background:var(--a-good);transition:width .9s cubic-bezier(.2,.7,.2,1)}
+.tdemo .a2t{display:flex;gap:22px;margin-top:16px;border-bottom:1px solid var(--a-border);font-size:12.5px;color:var(--a-muted)}
+.tdemo .a2t>span{padding:0 2px 8px}
+.tdemo .a2t>span.on{color:var(--a-ink);border-bottom:2px solid var(--a-ink)}
+.tdemo .a2t .ct{margin-left:3px;color:var(--a-muted)}
+.tdemo .ivwait{margin:0 0 4px;font-size:12px;color:var(--a-muted)}
+.tdemo .iq{align-items:flex-start;line-height:1.4;opacity:0;transition:opacity .3s,color .3s}
+.tdemo .iq.seen{opacity:1}
+.tdemo .iq .tick{margin-top:1px}
+/* four tabs across the full width: a little tighter under about 1600px so each title keeps to one line */
+@media(min-width:901px) and (max-width:1600px){.tdemo .tab h3{padding:22px 14px 8px 38px;font-size:17px;line-height:22px}.tdemo .tab .sq{left:18px;top:29px}.tdemo .tab .bd{padding:0 14px 44px 38px}}
+.tdemo .a2q{margin-top:10px;border:1px solid var(--a-border);border-radius:12px;background:#fff;overflow:hidden;font-size:12.5px}
+.tdemo .a2r{display:grid;grid-template-columns:30px minmax(0,1fr) 120px 130px;align-items:center;padding:11px 14px;border-top:1px solid var(--a-border)}
+.tdemo .a2r:first-child{border-top:0}
+.tdemo .a2r.a2open{background:var(--a-s2)}
+.tdemo .a2r .n,.tdemo .a2r .c,.tdemo .a2r small{color:var(--a-muted)}
+.tdemo .a2r .s{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.tdemo .a2r .dot{width:6px;height:6px;border-radius:50%;background:var(--a-good)}
+.tdemo .a2r .s .ok{color:var(--a-good);font-weight:600;font-size:11.5px}
+.tdemo .a2b{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:10px 14px 12px 44px;font-size:12px}
+.tdemo .a2b p{margin:6px 0 0}
+.tdemo .a2b .said{border-left:2px solid var(--a-border);padding-left:10px}

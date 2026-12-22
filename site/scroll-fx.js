@@ -2,7 +2,7 @@
    showing under the download button. Over the first screen of scrolling it swings up flat and grows
    to the full width of the window, landing just under the sticky header; scrolling back up tilts it
    back. The room it grows into is reserved from the start, so the page height never changes. The
-   first time it lands flat it marks itself (data-flat) so tour-demo.js starts playing, once. On
+   first time it lands flat (the tab row below is sized to that full width) it marks itself (data-flat) so tour-demo.js starts playing, once. On
    phones it stays flat after that, because the tour then moves it between its tabs. The tab labels
    fade in as it lands, so the tilted panel never sits over them. Reduced motion shows it flat and
    full size from the start. */
@@ -26,7 +26,15 @@
     pane.style.marginBottom = ((grow - 1) * h).toFixed(1) + "px";
     if (flat && small) return;                     // phones keep it flat once it plays (below)
     pane.style.transform = "none";                 // measure where it rests, not where the tilt puts it
-    const top = pane.getBoundingClientRect().top + window.scrollY;
+    const r = pane.getBoundingClientRect(), top = r.top + window.scrollY;
+    if (tabs) {                                    // the tab row spans exactly the width the tour lands at
+      tabs.style.width = ""; tabs.style.marginLeft = "";
+      if (!small) {
+        const w = r.width * grow, left = (r.left + r.right) / 2 - w / 2;
+        tabs.style.width = w.toFixed(1) + "px";
+        tabs.style.marginLeft = (left - tabs.getBoundingClientRect().left).toFixed(1) + "px";
+      }
+    }
     span = Math.max(240, top - top0);              // flat when it reaches the bottom of the sticky header
   }
 
