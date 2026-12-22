@@ -6343,6 +6343,10 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 #view-jobs .feed { max-width: 1480px; grid-template-columns: 464px minmax(0, 1fr); gap: 0; height: calc(100vh - 204px); margin-bottom: -30px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-sm); }
 #view-jobs .feed-list { padding: 0; gap: 0; }
+/* The list takes the system's own thin scrollbar, not the 9px custom one: the custom one keeps a fixed
+   lane, so the selected row's fill stopped short of the divider. On macOS the system bar floats over
+   the rows while scrolling, so the fill runs edge to edge (2026-12-22). */
+#view-jobs .feed-list { scrollbar-width: thin; }
 #feedList .feed-row { border: 0; border-radius: 0; background: transparent; padding: 15px 20px 14px; }
 #feedList .feed-row + .feed-row { margin-top: 0; }
 #feedList .feed-row:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
