@@ -8,11 +8,27 @@
   const bg = band.querySelector(".band-bg");
   const shot = band.querySelector(".shot");
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  // the coded copy of the app: scale the 1440x900 stage to the figure; phones show the visa record crop
+  const phoneQ = window.matchMedia("(max-width: 600px)");
+  const CROP = { x: 497, y: 173, w: 543 };
+  function fit() {
+    const w = shot.clientWidth, phone = phoneQ.matches;
+    shot.querySelectorAll(".hshot-stage").forEach((st) => {
+      const rec = st.classList.contains("hshot-hr");
+      if (rec !== phone) return;
+      st.style.transform = rec ? `scale(${w / CROP.w}) translate(${-CROP.x}px, ${-CROP.y}px)` : `scale(${w / 1440})`;
+      st.querySelectorAll("[data-st]").forEach((e) => {
+        const [t, l] = e.dataset.st.split(",").map(Number);
+        e.scrollTop = t; e.scrollLeft = l;
+      });
+    });
+  }
   let start = 0, span = 1, gx0 = 0, radius = 16, grow = 1, small = false, ticking = false;
 
   const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
   function measure() {
+    fit();
     const r = band.getBoundingClientRect();
     const top = r.top + window.scrollY;
     const vw = document.documentElement.clientWidth;
@@ -47,5 +63,6 @@
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onResize);
   still.addEventListener?.("change", paint);
-  shot.querySelector("img")?.addEventListener("load", onResize);
+  phoneQ.addEventListener?.("change", onResize);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(shot);   // the frame can settle after load
 })();
