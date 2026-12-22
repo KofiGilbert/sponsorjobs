@@ -7,7 +7,7 @@
 //
 // Canned replies by the words of the message:
 //   "cost" or "price"   an answer with bullets and a Start free trial button
-//   "free trial"        the same (the "What do I get with the free trial?" chip)
+//   "trial"             the same (the "What does the trial include?" chip)
 //   "person" or "human" first time: Maud asks what they need; again: a Talk to a person button
 //   "team"              the chat moves to our team (mode "human"); later messages: a short receipt
 //   "spam"              429, too many messages at once
@@ -81,7 +81,7 @@ function createFake() {
       return [200, { reply: "Let me bring in someone from our team so you get the right answer. What's the best email to reach you?",
         actions: [{ type: "handoff" }], mode: "human" }];
     }
-    if (m.includes("cost") || m.includes("price") || m.includes("free trial")) {
+    if (m.includes("cost") || m.includes("price") || m.includes("trial")) {
       return [200, { reply: "There are three ways to pay:\n- Standard, $49 a month\n- Pro, $119 a month\n- Pay as you go, 150 credits for $15\n\nStudents get Standard for $29 a month. See [Pricing](https://sponsorjobs.ai/pricing.html).",
         actions: [{ type: "trial" }] }];
     }

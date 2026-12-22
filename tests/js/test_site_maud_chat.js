@@ -10,7 +10,8 @@ const { createFake, serveSite, TEAM_PHOTO, PHOTO_PATH, teammate } = require("./s
 const API = "https://api.sponsorjobs.ai";
 const GREET_SITE = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
 const GREET_PRICING = GREET_SITE;   // one greeting on every page
-const CHIPS = ["How do I find jobs that sponsor visas?", "What do I get with the free trial?", "How do I tailor my resume to a job?", "How do I find STEM OPT jobs?"];
+const CHIPS = ["Find jobs that sponsor visas", "Tailor my resume to a job", "What does the trial include?"];
+const CHIPS_PRICING = ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"];
 const AMA = teammate(API, "a1b2c3d4e5f6a7b8c9d0e1f2", "Ama");
 const SAM = teammate(API, "f0e1d2c3b4a5968778695a4b", "Sam", false);
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -98,7 +99,7 @@ async function sendText(page, text) {
     assert(await page.evaluate(() => document.activeElement.id) === "mc-in", "focus goes to the input");
     const greet = await page.textContent(".mc-list .mc-msg.is-maud");
     assert(greet.trim() === GREET_SITE, "greeting: " + greet);
-    assert(JSON.stringify(await page.locator(".mc-chip").allTextContents()) === JSON.stringify(CHIPS), "the four chips");
+    assert(JSON.stringify(await page.locator(".mc-chip").allTextContents()) === JSON.stringify(CHIPS), "the home page chips");
     assert((await page.textContent(".mc-name")) === "Maud", "header name");
     assert((await page.textContent(".mc-sub")) === "AI assistant", "header line");
     assert(await page.locator(".mc-head .mc-av img[src='/img/maud-look-c.webp']").count() === 1, "Maud's face in the header");
@@ -113,10 +114,10 @@ async function sendText(page, text) {
     await shot(page, "02-panel-greeting-chips");
 
     // a chip: the first message carries the bot check token, the language and the page
-    await page.click(".mc-chip >> text=What do I get with the free trial?");
+    await page.click(".mc-chip >> text=What does the trial include?");
     await page.waitForSelector(".mc-cta");
     const c1 = chats(fake)[0].body;
-    assert(c1.message === "What do I get with the free trial?" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
+    assert(c1.message === "What does the trial include?" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
     assert(/^[A-Za-z0-9_-]{22,}$/.test(c1.session), "session id shape");
     assert(await page.isHidden(".mc-chips"), "chips go after the first question");
     const ans = lastMsg(page);
@@ -241,7 +242,7 @@ async function sendText(page, text) {
     await p2.goto(BASE + "/pricing.html");
     await p2.click(".mc-bubble");
     assert((await p2.textContent(".mc-list .mc-msg.is-maud")).trim() === GREET_PRICING, "the pricing page's greeting");
-    assert(JSON.stringify(await p2.locator(".mc-chip").allTextContents()) === JSON.stringify(CHIPS), "the same chips on pricing");
+    assert(JSON.stringify(await p2.locator(".mc-chip").allTextContents()) === JSON.stringify(CHIPS_PRICING), "the pricing page's own chips");
     await shot(p2, "09-pricing-greeting");
     await sendText(p2, "I need the team for this");
     assert((await p2.textContent(".mc-sub")) === "Waiting for a teammate", "header line while no teammate has replied");
@@ -411,7 +412,7 @@ async function sendText(page, text) {
     assert(w2[0] <= w2[1], "no horizontal scroll with the panel open");
     await p3.waitForTimeout(300);
     await shot(p3, "06-mobile-panel");
-    await p3.click(".mc-chip >> text=What do I get with the free trial?");
+    await p3.click(".mc-chip >> text=What does the trial include?");
     await p3.waitForSelector(".mc-cta");
     await p3.waitForTimeout(250);
     await shot(p3, "06b-mobile-answer");
