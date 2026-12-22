@@ -121,12 +121,14 @@ function play(i){
   if(phone)CAM[i].slice(1).forEach(([t,x])=>later(t,()=>cam(x)));
   later(DUR[i]+300,()=>play(phone?i:(i+1)%3));
 }
-QA('.tab').forEach((t,k)=>t.addEventListener('click',e=>{if(!e.target.closest('a'))play(k)}));
+QA('.tab').forEach((t,k)=>t.addEventListener('click',e=>{if(!e.target.closest('a')){started=true;io.disconnect();play(k)}}));
 const setMode=()=>{phone=phq.matches;sec.classList.toggle('ph',phone);
   if(!phone){$('td-tabs').before(pane);camX=0;vis.style.transition='none'}size()};
 setMode();phq.addEventListener('change',()=>{setMode();if(started)play(cur)});
 let started=false;
-const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){io.disconnect();started=true;play(0)}},{threshold:.3});io.observe(fit);
+// it plays once it is on screen and flat: scroll-fx.js tilts it open and sets data-flat (no data-flat: no tilt, play)
+let seen=false;const go=()=>{if(!started&&seen&&pane.dataset.flat!=='0'){io.disconnect();started=true;play(0)}};
+const io=new IntersectionObserver(es=>{seen=es.some(e=>e.isIntersecting);go()},{threshold:.3});io.observe(fit);addEventListener('td-flat',go);
 
 /* Watch the tour: Maud's narrated tour in a pop-up, with sound, captions and the player's own controls. */
 const tourBtn=document.getElementById('td-tour'),dlg=document.getElementById('td-dlg'),tv=document.getElementById('tvVideo');

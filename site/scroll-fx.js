@@ -1,68 +1,59 @@
-/* Tilt-up: at the top of the page the board leans back with only its top showing, exactly
-   where it rests today. Over one screen of scrolling it swings up flat, grows a little, and
-   the blue backdrop opens out to the edges of the window. Nothing is pinned; the page keeps
-   scrolling normally. Reduced motion shows the finished, flat board. */
+/* Tilt-up: the tour opens the page leaning back like a half-closed laptop, with only its top
+   showing under the download button. Over the first screen of scrolling it swings up flat and grows
+   to the full width of the window, landing just under the sticky header. The room it grows into is
+   reserved from the start, so the page height never changes while you scroll. Then it marks itself (data-flat) so tour-demo.js starts playing. Once flat it
+   stays flat and full size (it is playing, and on phones it moves between its tabs). The tab labels
+   fade in as it lands, so the tilted panel never sits over them. Reduced motion shows it flat and
+   full size from the start. */
 (() => {
-  const band = document.getElementById("fx-band");
-  if (!band) return;
-  const bg = band.querySelector(".band-bg");
-  const shot = band.querySelector(".shot");
+  const pane = document.getElementById("td-pane");
+  if (!pane) return;
+  const tabs = document.getElementById("td-tabs");
+  const head = document.querySelector(".site-head");
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-  // the coded copy of the app: scale the 1440x900 stage to the figure; phones show the visa record crop
-  const phoneQ = window.matchMedia("(max-width: 600px)");
-  const CROP = { x: 497, y: 173, w: 543 };
-  function fit() {
-    const w = shot.clientWidth, phone = phoneQ.matches;
-    shot.querySelectorAll(".hshot-stage").forEach((st) => {
-      const rec = st.classList.contains("hshot-hr");
-      if (rec !== phone) return;
-      st.style.transform = rec ? `scale(${w / CROP.w}) translate(${-CROP.x}px, ${-CROP.y}px)` : `scale(${w / 1440})`;
-      st.querySelectorAll("[data-st]").forEach((e) => {
-        const [t, l] = e.dataset.st.split(",").map(Number);
-        e.scrollTop = t; e.scrollLeft = l;
-      });
-    });
-  }
-  let start = 0, span = 1, gx0 = 0, radius = 16, grow = 1, small = false, ticking = false;
+  let span = 1, small = false, grow = 1, h = 0, ticking = false, flat = false;
 
   const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
   function measure() {
-    fit();
-    const r = band.getBoundingClientRect();
-    const top = r.top + window.scrollY;
-    const vw = document.documentElement.clientWidth;
-    const vh = window.innerHeight;
+    const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    const top0 = head ? head.offsetHeight : 0;
     small = vw < 900;
-    gx0 = Math.max(0, (vw - r.width) / 2);
-    radius = parseFloat(getComputedStyle(band).borderTopLeftRadius) || 16;
-    // finish when the band reaches just under the sticky header
-    start = 0;
-    span = Math.max(240, top - 96 - start);
-    // grow the board into the band's side padding, but keep it inside the window height
-    const w = shot.offsetWidth, h = shot.offsetHeight;
-    const pad = parseFloat(getComputedStyle(band).paddingLeft) || 0;
-    grow = small ? 1 : Math.min(1 + (2 * pad * 0.6) / w, (vh - 150) / h, 1.1);
-    grow = Math.max(1, grow);
+    h = pane.offsetHeight;                          // layout size: transforms do not change it
+    grow = Math.max(1, Math.min(vw / pane.offsetWidth, (vh - top0) / h));
+    // room for the grown panel, reserved up front so the page height never changes while scrolling
+    pane.style.marginBottom = ((grow - 1) * h).toFixed(1) + "px";
+    if (flat) return;
+    pane.style.transform = "none";                 // measure where it rests, not where the tilt puts it
+    const top = pane.getBoundingClientRect().top + window.scrollY;
+    span = Math.max(240, top - top0);              // flat when it reaches the bottom of the sticky header
+  }
+
+  function apply(e) {
+    const tilt = (small ? 12 : 24) * (1 - e);
+    const s = 1 + (grow - 1) * e;
+    pane.style.transform = (tilt > 0.01 ? `perspective(1600px) rotateX(${tilt.toFixed(2)}deg) ` : "") + `scale(${s.toFixed(4)})`;
+    if (tabs) {
+      const op = Math.min(1, Math.max(0, (e - 0.7) / 0.3));
+      tabs.style.opacity = op.toFixed(3);
+      tabs.style.visibility = op > 0 ? "" : "hidden";   // not reachable by keyboard while it cannot be seen
+    }
   }
 
   function paint() {
     ticking = false;
-    let p = still.matches ? 1 : Math.min(1, Math.max(0, (window.scrollY - start) / span));
-    const e = ease(p);
-    const tilt = (small ? 12 : 24) * (1 - e);
-    const s = 1 + (grow - 1) * e;
-    shot.style.transform = `perspective(1600px) rotateX(${tilt.toFixed(2)}deg) scale(${s.toFixed(4)})`;
-    bg.style.setProperty("--fx-gx", (gx0 * (1 - e)).toFixed(1) + "px");
-    bg.style.setProperty("--fx-gr", (radius * (1 - e)).toFixed(1) + "px");
+    if (flat) { apply(1); return; }
+    const p = still.matches ? 1 : Math.min(1, Math.max(0, window.scrollY / span));
+    apply(ease(p));
+    flat = p >= 0.999;
+    pane.dataset.flat = flat ? "1" : "0";
+    if (flat) window.dispatchEvent(new Event("td-flat"));
   }
 
-  const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(paint); } };
+  const onScroll = () => { if (!flat && !ticking) { ticking = true; requestAnimationFrame(paint); } };
   const onResize = () => { measure(); paint(); };
   measure(); paint();
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onResize);
   still.addEventListener?.("change", paint);
-  phoneQ.addEventListener?.("change", onResize);
-  if (window.ResizeObserver) new ResizeObserver(fit).observe(shot);   // the frame can settle after load
 })();

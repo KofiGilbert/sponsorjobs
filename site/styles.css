@@ -584,28 +584,6 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .site-head a.btn[href="download.html"], #dl-primary, .dlc-main, .dlc-pick { background: #1E5BFF; border-color: #1E5BFF; color: #fff; }
 .site-head a.btn[href="download.html"]:hover, #dl-primary:hover, .dlc-main:hover, .dlc-pick:hover { background: #1747CC; border-color: #1747CC; }
 
-/* ---------- the app band: a calm wall photo (sunlit leaf shadows), opened out by scroll-fx.js ----------
-   The backdrop is its own full-width layer, clipped to the rounded card at rest. As the page scrolls,
-   the board tilts up flat and the clip opens to the window edges. */
-.band-app { position: relative; isolation: isolate; border: 0; background: none; overflow: visible; padding: 56px 80px 80px; }
-.band-app > * { position: relative; z-index: 1; }
-.band-app .shot { box-shadow: 0 30px 70px rgba(40,36,28,.26), 0 2px 6px rgba(40,36,28,.10); transform-origin: 50% 0; will-change: transform; backface-visibility: hidden; }
-.band-bg { position: absolute !important; top: 0; bottom: 0; left: 50%; width: 100vw; margin-left: -50vw; z-index: 0 !important;
-  pointer-events: none; overflow: hidden;
-  background: #c7c3b6 url(img/hero-wall-8a83b9aa.jpg) center / cover no-repeat;
-  clip-path: inset(0 var(--fx-gx, 0px) 0 var(--fx-gx, 0px) round var(--fx-gr, 0px)); }
-@media (max-width: 900px) { .band-app { padding: 28px 20px 32px; } }
-/* The picture is a coded copy of the app (hero-shot.css), drawn at 1440x900 and scaled to fit by
-   scroll-fx.js; phones get the visa record, cropped from its own copy. */
-.band-app .shot.hshot { aspect-ratio: 16 / 10; background: #f7f7f8; }
-.hshot > .hshot-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
-.hshot > .hshot-hr { display: none; }
-@media (max-width: 600px) { .band-app .shot.hshot { aspect-ratio: 543 / 543; }
-  .hshot > .hshot-hs { display: none; } .hshot > .hshot-hr { display: block; } }
-/* The copy holds only what was on screen, so its job pane ends early; this spacer lets it scroll the
-   visa record up under the job header, as the real pane does. */
-.hshot .hshot-hr [data-st="792,0"]::after { content: ""; display: block; height: 120px; }
-
 /* ---------- footer end: who makes it, and Maud ----------
    SponsorJobs is the product; BlackOrigin the company. The maker line reads as a small signature
    (after devin.ai's "built by the team at Cognition") and turns the logo blue on hover. */
