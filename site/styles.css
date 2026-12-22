@@ -898,8 +898,8 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 #check .check-card, .get-end .get-card { margin-inline: calc(-1 * var(--wg)); padding-inline: var(--wg); border-radius: 0; border-left: 0; border-right: 0; }
 /* Warm the lower homepage to match the cream hero and the stone mission strip (12-22 mock). */
 #check .check-card, .get-end .get-card { background: #F0EFEB; border-color: #E4E2DC; }
-.home-plans .plan { background: #FAF9F6; border-color: #E9E6E0; }
-.home-plans .plan.rec { border-color: #1E5BFF; }
+.plan { background: #FAF9F6; border-color: #E9E6E0; }   /* plan cards are cream on Home and Pricing alike (12-22) */
+.plan.rec { border-color: #1E5BFF; }
 /* The download band's coded app window (get-app.js): tilts from flat into its resting lean on scroll. */
 .get-end .get-peek .gp-stage { position: absolute; top: 56px; right: -4%; transform-origin: 50% 50%; }
 .get-end .gp-app { width: 1060px; height: 690px; transform-origin: 0 0; }
