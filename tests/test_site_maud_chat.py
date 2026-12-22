@@ -23,7 +23,15 @@ except ImportError:                                   # run from the tests folde
 
 # Page-aware opening lines (Kofi, 12-21, after Nielsen Norman Group): plans on pricing, jobs elsewhere.
 GREETINGS = ("Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?",)
-CHIPS = ["How do I find jobs that sponsor visas?", "What do I get with the free trial?", "How do I tailor my resume to a job?", "How do I find STEM OPT jobs?"]
+# Starter questions by page (Kofi, 12-22, after Intercom's pricing-page chips).
+PAGE_CHIPS = {
+    "index": ["Find jobs that sponsor visas", "Tailor my resume to a job", "What does the trial include?"],
+    "pricing": ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"],
+    "download": ["Start my free trial", "Does it work on Mac?", "What happens after I install?"],
+    "help": ["Fix my resume layout", "Find STEM OPT jobs", "Talk to the team"],
+    "paid": ["What do I do next?", "Tailor my first resume", "Find sponsoring jobs"],
+    "notfound": ["Take me to the download", "Show me pricing", "Find sponsoring jobs"],
+}
 
 
 def _strings() -> list[str]:
@@ -37,7 +45,11 @@ def test_copy_rules():
         assert "!" not in s or s in GREETINGS, f"exclamation mark in {s!r}"
     for g in GREETINGS:
         assert g in JS
-    assert 'var CHIPS = ' + "[" + ", ".join(f'"{c}"' for c in CHIPS) + "];" in JS
+    for key, chips in PAGE_CHIPS.items():
+        assert f"{key}: [" + ", ".join(f'"{c}"' for c in chips) + "]" in JS, key
+        assert all(len(c.split()) <= 6 for c in chips), key
+    assert "var CHIPS = PAGE_CHIPS[pageKey()] || PAGE_CHIPS.index;" in JS
+    assert '<body data-page="notfound">' in (ROOT / "site" / "404.html").read_text(encoding="utf-8")
     assert "Is my data private?" not in JS, "the privacy chip left the chips (still answered when typed)"
     for words in ('"AI assistant"', '"Waiting for a teammate"', '"SponsorJobs team"', '"Maud, AI assistant"', '" joined the chat"'):
         assert words in JS, words

@@ -48,7 +48,22 @@
 
   // the greeting Kofi chose after research (one for every page); the same words Maud uses when greeted
   var PAGE_GREETING = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
-  var CHIPS = ["How do I find jobs that sponsor visas?", "What do I get with the free trial?", "How do I tailor my resume to a job?", "How do I find STEM OPT jobs?"];
+  // the starter questions fit the page (Kofi, 12-22, after Intercom's pricing-page chips; Drift and
+  // HubSpot also pick by page). Pages not listed (terms, privacy, notices, accessibility) use Home's.
+  var PAGE_CHIPS = {
+    index: ["Find jobs that sponsor visas", "Tailor my resume to a job", "What does the trial include?"],
+    pricing: ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"],
+    download: ["Start my free trial", "Does it work on Mac?", "What happens after I install?"],
+    help: ["Fix my resume layout", "Find STEM OPT jobs", "Talk to the team"],
+    paid: ["What do I do next?", "Tailor my first resume", "Find sponsoring jobs"],
+    notfound: ["Take me to the download", "Show me pricing", "Find sponsoring jobs"]
+  };
+  function pageKey() {
+    if (document.body && document.body.getAttribute("data-page") === "notfound") return "notfound";
+    var path = (location.pathname || "/").replace(/\/+$/, "");
+    return path.slice(path.lastIndexOf("/") + 1).replace(/\.html$/, "") || "index";
+  }
+  var CHIPS = PAGE_CHIPS[pageKey()] || PAGE_CHIPS.index;
   var SUB_AI = "AI assistant";
   var SUB_WAIT = "Waiting for a teammate";
   var SUB_TEAM = "SponsorJobs team";
