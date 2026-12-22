@@ -67,3 +67,14 @@ def test_scrolling_back_up_pauses_and_the_top_rewinds():
     assert '"td-tilt"' in FX and '"td-top"' in FX
     assert "addEventListener('td-tilt',pause)" in TD and "addEventListener('td-top'" in TD
     assert "rewind?0:cur" in TD
+
+
+def test_live_count_rolls_up_once_and_respects_reduced_motion():
+    """(2026-12-22, Kofi) The count rolls up to the live figure, slowing at the end, the first time it is
+    on screen; fixed width so the centred heading never shifts; reduced motion just shows it."""
+    js = (SITE / "script.js").read_text(encoding="utf-8")
+    body = js[js.index("function rollUp("):js.index("async function liveNumbers")]
+    assert "prefers-reduced-motion: reduce" in body and "IntersectionObserver" in body
+    assert "1 - Math.pow(1 - t, 4)" in body                      # ease-out: slows near the end
+    assert 'el.style.width = el.getBoundingClientRect().width + "px"' in body
+    assert "roles.dataset.target = String(count)" in js           # the live figure lands it
