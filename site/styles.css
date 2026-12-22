@@ -189,15 +189,27 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .dlc-row .dlc-pill { grid-column: 2; }
 .dlc-row .dlc-note { grid-column: 3; justify-self: start; }
 .hero .dlc-row { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; }
-.hero .hero-note { margin-top: 16px; }
-.hero-tour {
-  display: inline-flex; align-items: center; height: 44px; padding: 0 24px; border-radius: 22px; box-sizing: border-box;
-  box-shadow: inset 0 0 0 1px var(--text); color: var(--text); font: 400 16px/1 var(--sans); text-decoration: none; white-space: nowrap;
-  transition: background-color var(--dur) var(--ease), transform var(--press) ease-out;
-}
-.hero-tour:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.hero-tour:active { transform: scale(.97); }
-.hero-tour:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.hero .hero-note { margin-top: 16px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); }
+.hero-note svg { width: 18px; height: 18px; flex: none; }
+.hero-note svg circle { fill: var(--text); }
+.hero-note svg path { fill: none; stroke: var(--bg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+/* Intercom-style frame: a quiet line over the heading, the first words in grey, pictures on the edges, corner marks */
+.hero-eye { margin: 0 0 20px; font-size: 15px; color: var(--text-3); }
+.hero .h-xl { font-size: clamp(44px, 6.6vw, 104px); line-height: 1.02; letter-spacing: -0.035em; font-weight: 500; }
+.hero .h-xl .soft { display: block; color: var(--text-3); }
+.hero .lede { margin-top: 28px; }
+.hero > .wrap { position: relative; z-index: 1; }
+.hero-art { position: absolute; inset: 0; pointer-events: none; overflow: clip; }
+.ha { position: absolute; display: block; height: auto; object-fit: cover; }
+.ha-1 { left: 4%; top: 13%; width: clamp(180px, 15vw, 300px); aspect-ratio: 600 / 773; }
+.ha-2 { left: 0; top: 44%; width: clamp(120px, 9.5vw, 190px); aspect-ratio: 560 / 778; }
+.ha-3 { right: 0; top: 17%; width: clamp(200px, 17vw, 330px); aspect-ratio: 600 / 533; }
+.ha-4 { right: 4.5%; top: 50%; width: clamp(150px, 12vw, 240px); aspect-ratio: 600 / 514; }
+.hm { position: absolute; width: 8px; height: 8px; background: var(--text); }
+.hm-tl { left: 24px; top: 24px; } .hm-tr { right: 24px; top: 24px; }
+.hm-bl { left: 24px; bottom: 24px; } .hm-br { right: 24px; bottom: 24px; }
+@media (max-width: 1099px) { .ha { display: none; } }
+@media (max-width: 640px) { .hm { display: none; } .hero-eye { font-size: 14px; margin-bottom: 14px; } }
 .dlc-pill { position: relative; display: inline-flex; height: 44px; border-radius: 22px; transition: transform var(--press) ease-out; }
 .dlc-pill:active { transform: scale(.97); }
 .dlc-main, .dlc-pick {

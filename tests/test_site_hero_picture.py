@@ -41,14 +41,21 @@ def test_tour_tilts_open_and_plays_once_flat():
 
 def test_hero_fills_the_first_screen_with_the_tour_peeking():
     """(2026-12-22, Kofi) An Intercom-style first screen: the hero fills the window above a strip of
-    the tilted tour, with Watch the tour beside Download and the trial line under both."""
+    the tilted tour, with pictures on the edges, and Watch the tour lives in the header."""
     css = (SITE / "styles.css").read_text(encoding="utf-8")
     assert "--peek:" in css and "min-height: calc(100svh - 64px - var(--peek))" in css
     hero = HTML[HTML.index('<section class="hero"'):HTML.index("</section>", HTML.index('<section class="hero"'))]
-    row = hero[hero.index('class="dlc-row"'):]
-    assert row.index('class="dlc-pill"') < row.index('id="hero-tour"') < row.index("7-day free trial. No card.")
-    assert '<a class="hero-tour" id="hero-tour" href="img/tour-maud-sm.mp4">Watch the tour</a>' in hero
-    assert "#td-tour,#hero-tour" in TD   # both buttons open Maud's tour
+    assert 'class="hero-art" aria-hidden="true"' in hero and hero.count('class="ha ha-') == 4
+    for src in re.findall(r'src="(img/hero-[^"]+)"', hero):
+        assert (SITE / src).exists(), src
+    assert "hero-tour" not in hero and "7-day free trial. No card." in hero
+
+
+def test_watch_the_tour_sits_in_the_header_on_every_page():
+    nav = (ROOT / "scripts" / "site_partials" / "nav.html").read_text(encoding="utf-8")
+    links = nav[nav.index('class="nav-links"'):]
+    assert links.index('href="pricing.html"') < links.index('class="hide-m nav-tour" href="index.html#tour"') < links.index('href="download.html"')
+    assert "#td-tour,.nav-tour" in TD and "location.hash==='#tour'" in TD
 
 
 def test_scrolling_back_up_pauses_and_the_top_rewinds():

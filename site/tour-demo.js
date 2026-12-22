@@ -163,9 +163,11 @@ addEventListener('td-flat',()=>{if(started&&paused){paused=false;const k=rewind?
 const io=new IntersectionObserver(es=>{seen=es.some(e=>e.isIntersecting);go()},{threshold:.3});io.observe(fit);addEventListener('td-flat',go);
 
 /* Watch the tour: Maud's narrated tour in a pop-up, with sound, captions and the player's own controls. */
-const tourBtns=[...document.querySelectorAll('#td-tour,#hero-tour')],dlg=document.getElementById('td-dlg'),tv=document.getElementById('tvVideo');
+const tourBtns=[...document.querySelectorAll('#td-tour,.nav-tour')],dlg=document.getElementById('td-dlg'),tv=document.getElementById('tvVideo');
 if(tourBtns.length&&dlg&&dlg.showModal){
-  tourBtns.forEach(b=>b.addEventListener('click',e=>{e.preventDefault();dlg.showModal();tv.currentTime=0;const p=tv.play();if(p&&p.catch)p.catch(()=>{})}));
+  const openTour=()=>{dlg.showModal();tv.currentTime=0;const p=tv.play();if(p&&p.catch)p.catch(()=>{})};
+  tourBtns.forEach(b=>b.addEventListener('click',e=>{e.preventDefault();openTour()}));
+  if(location.hash==='#tour'){history.replaceState(null,'',location.pathname+location.search);openTour()}  /* the header link from other pages */
   document.getElementById('td-dlg-x').addEventListener('click',()=>dlg.close());
   dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
   dlg.addEventListener('close',()=>tv.pause());
