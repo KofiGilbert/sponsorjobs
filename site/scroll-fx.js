@@ -1,8 +1,9 @@
 /* Tilt-up: the tour opens the page leaning back like a half-closed laptop, with only its top
    showing under the download button. Over the first screen of scrolling it swings up flat and grows
-   to the full width of the window, landing just under the sticky header. The room it grows into is
-   reserved from the start, so the page height never changes while you scroll. Then it marks itself (data-flat) so tour-demo.js starts playing. Once flat it
-   stays flat and full size (it is playing, and on phones it moves between its tabs). The tab labels
+   to the full width of the window, landing just under the sticky header; scrolling back up tilts it
+   back. The room it grows into is reserved from the start, so the page height never changes. The
+   first time it lands flat it marks itself (data-flat) so tour-demo.js starts playing, once. On
+   phones it stays flat after that, because the tour then moves it between its tabs. The tab labels
    fade in as it lands, so the tilted panel never sits over them. Reduced motion shows it flat and
    full size from the start. */
 (() => {
@@ -23,7 +24,7 @@
     grow = Math.max(1, Math.min(vw / pane.offsetWidth, (vh - top0) / h));
     // room for the grown panel, reserved up front so the page height never changes while scrolling
     pane.style.marginBottom = ((grow - 1) * h).toFixed(1) + "px";
-    if (flat) return;
+    if (flat && small) return;                     // phones keep it flat once it plays (below)
     pane.style.transform = "none";                 // measure where it rests, not where the tilt puts it
     const top = pane.getBoundingClientRect().top + window.scrollY;
     span = Math.max(240, top - top0);              // flat when it reaches the bottom of the sticky header
@@ -42,15 +43,17 @@
 
   function paint() {
     ticking = false;
-    if (flat) { apply(1); return; }
+    if (flat && small) { apply(1); return; }
     const p = still.matches ? 1 : Math.min(1, Math.max(0, window.scrollY / span));
     apply(ease(p));
-    flat = p >= 0.999;
+    const now = p >= 0.999;
+    if (now === flat && pane.dataset.flat) return;
+    flat = now;
     pane.dataset.flat = flat ? "1" : "0";
     if (flat) window.dispatchEvent(new Event("td-flat"));
   }
 
-  const onScroll = () => { if (!flat && !ticking) { ticking = true; requestAnimationFrame(paint); } };
+  const onScroll = () => { if (!(flat && small) && !ticking) { ticking = true; requestAnimationFrame(paint); } };
   const onResize = () => { measure(); paint(); };
   measure(); paint();
   window.addEventListener("scroll", onScroll, { passive: true });

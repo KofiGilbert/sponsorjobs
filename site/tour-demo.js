@@ -67,7 +67,7 @@ const visaOn=()=>{$('td-c0').classList.add('show');QA('#td-c0 .fill').forEach(f=
 
 const RESET=[
  ()=>{$('td-menu').classList.remove('show');$('td-dd').classList.remove('open');$('td-bx').classList.remove('on');$('td-mi').classList.remove('hl');$('td-chip').classList.remove('show');$('td-clr').classList.remove('show');$('td-ddn').textContent='';$('td-cnt').textContent='1,126 of 1,307 roles';
-   QA('#td-list .row').forEach(r=>r.classList.remove('gone'));$('td-gv').classList.remove('hl');$('td-c0').classList.remove('show');
+   QA('#td-list .row').forEach(r=>r.classList.remove('gone'));$('td-gv').classList.remove('hl');$('td-c0').classList.remove('show','ping');
    QA('#td-c0 .fill').forEach(f=>f.style.width='0');$('td-n1').textContent='0';$('td-n2').textContent='0';label();jump(820,560)},
  ()=>{$('td-c1').classList.remove('show');QA('#td-c1 .step').forEach(s=>s.classList.remove('done'));$('td-addw').classList.remove('show');
    QA('#td-s1 [data-b]').forEach(li=>{li.textContent=BUL[li.dataset.b][0];li.classList.remove('hi')});QA('#td-skl .skl').forEach(l=>l.classList.remove('full'));QA('#td-skl .add').forEach(a=>a.classList.remove('hi'));label();jump(1200,560)},
@@ -78,10 +78,10 @@ const RESET=[
    $('td-pill').textContent='Filling';$('td-pill').classList.remove('turn');$('td-yt').classList.remove('show');$('td-ring').classList.remove('show');label();jump(1000,420)}];
 
 const STEPS=[
- [[300,()=>move($('td-dd'),.5,.55)],[950,()=>{click();$('td-dd').classList.add('open');$('td-menu').classList.add('show')}],
+ [[200,()=>{visaOn();countTo($('td-n1'),23197,1300);countTo($('td-n2'),1612,1300)}],[300,()=>move($('td-dd'),.5,.55)],[950,()=>{click();$('td-dd').classList.add('open');$('td-menu').classList.add('show')}],
   [1450,()=>move($('td-mi'),.3,.5)],[2050,()=>{click();$('td-mi').classList.add('hl');$('td-bx').classList.add('on')}],
   [2600,()=>{$('td-menu').classList.remove('show');$('td-dd').classList.remove('open');$('td-chip').classList.add('show');$('td-clr').classList.add('show');$('td-ddn').textContent=' (1)';$('td-cnt').textContent='1,099 of 1,307 roles';Q('#td-list .row[data-i="3"]').classList.add('gone')}],
-  [3100,()=>move($('td-gv'),.55,.35)],[3750,()=>{click();$('td-gv').classList.add('hl');visaOn();countTo($('td-n1'),23197,1300);countTo($('td-n2'),1612,1300)}],
+  [3100,()=>move($('td-gv'),.55,.35)],[3750,()=>{click();$('td-gv').classList.add('hl');const c=$('td-c0');c.classList.remove('ping');void c.offsetWidth;c.classList.add('ping')}],
   [6000,()=>move($('td-tail'),.5,.55)],[6700,()=>{click();press($('td-tail'))}]],
  [[200,()=>$('td-c1').classList.add('show')],
   [700,()=>Q('#td-c1 .step[data-s="0"]').classList.add('done')],

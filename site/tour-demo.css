@@ -18,6 +18,9 @@
 .tdemo .card{position:absolute;left:116px;top:192px;width:330px;height:500px;background:#fff;border-radius:12px 12px 0 0;box-shadow:0 0 0 1px rgba(0,0,0,.05),0 24px 60px rgba(30,40,80,.20);padding:22px;
   opacity:0;transform:translateY(24px);transition:opacity .45s,transform .45s cubic-bezier(.2,.7,.2,1)}
 .tdemo .card.show{opacity:1;transform:none}
+.tdemo .card.ping{animation:td-ping .7s ease-out}
+@keyframes td-ping{0%{box-shadow:0 0 0 1px rgba(0,0,0,.05),0 24px 60px rgba(30,40,80,.20)}35%{box-shadow:0 0 0 3px rgba(17,17,17,.55),0 24px 60px rgba(30,40,80,.20)}100%{box-shadow:0 0 0 1px rgba(0,0,0,.05),0 24px 60px rgba(30,40,80,.20)}}
+@media(prefers-reduced-motion:reduce){.tdemo .card.ping{animation:none}}
 .tdemo .scene{position:absolute;inset:0}
 .tdemo .scene[hidden]{display:none}
 .tdemo svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
