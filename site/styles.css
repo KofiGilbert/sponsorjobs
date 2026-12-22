@@ -44,6 +44,7 @@
   --card: #F5F6F8;
   --card-line: #E7E8EC;
   --line: #E7E8EC;
+  --hero-bg: #F7F7F5;   /* the homepage's first screen: header and hero, Intercom-style */
   --text: #19191C;
   --text-2: #4A4D55;
   --text-3: #62666F;
@@ -148,6 +149,10 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 /* The edge appears only once content scrolls under the header (script.js sets .is-scrolled). */
 .site-head.is-scrolled { border-bottom-color: var(--line); box-shadow: var(--shadow-head); }
 @media (prefers-reduced-transparency: reduce) { .site-head { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* Homepage: the header and the hero share one soft band, a hairline under the header, white below. */
+.home .site-head { background: color-mix(in srgb, var(--hero-bg) 92%, transparent); border-bottom-color: var(--line); }
+@media (prefers-reduced-transparency: reduce) { .home .site-head { background: var(--hero-bg); } }
+.home .hero { background: var(--hero-bg); }
 .nav { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 16px; }
 .wordmark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; font-size: 17px; letter-spacing: -0.01em; }
 .wordmark img { width: 28px; height: 28px; border-radius: 7px; }
