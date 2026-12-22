@@ -8,9 +8,9 @@ const ROOT = path.join(__dirname, "..", "..");
 const SITE = path.join(ROOT, "site");
 const { createFake, serveSite, TEAM_PHOTO, PHOTO_PATH, teammate } = require("./site_maud_fake.js");
 const API = "https://api.sponsorjobs.ai";
-const GREET_SITE = "Hi there! Want help finding US jobs that sponsor visas? Ask me or pick an option below.";
-const GREET_PRICING = "Hi there! Questions about plans or the free trial? Ask me or pick an option below.";
-const CHIPS = ["Start my free trial", "Find sponsor jobs", "Tailor my resume", "STEM OPT help"];
+const GREET_SITE = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
+const GREET_PRICING = GREET_SITE;   // one greeting on every page
+const CHIPS = ["How do I find jobs that sponsor visas?", "What do I get with the free trial?", "How do I tailor my resume to a job?", "How do I find STEM OPT jobs?"];
 const AMA = teammate(API, "a1b2c3d4e5f6a7b8c9d0e1f2", "Ama");
 const SAM = teammate(API, "f0e1d2c3b4a5968778695a4b", "Sam", false);
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -113,10 +113,10 @@ async function sendText(page, text) {
     await shot(page, "02-panel-greeting-chips");
 
     // a chip: the first message carries the bot check token, the language and the page
-    await page.click(".mc-chip >> text=Start my free trial");
+    await page.click(".mc-chip >> text=What do I get with the free trial?");
     await page.waitForSelector(".mc-cta");
     const c1 = chats(fake)[0].body;
-    assert(c1.message === "Start my free trial" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
+    assert(c1.message === "What do I get with the free trial?" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
     assert(/^[A-Za-z0-9_-]{22,}$/.test(c1.session), "session id shape");
     assert(await page.isHidden(".mc-chips"), "chips go after the first question");
     const ans = lastMsg(page);
@@ -411,7 +411,7 @@ async function sendText(page, text) {
     assert(w2[0] <= w2[1], "no horizontal scroll with the panel open");
     await p3.waitForTimeout(300);
     await shot(p3, "06-mobile-panel");
-    await p3.click(".mc-chip >> text=Start my free trial");
+    await p3.click(".mc-chip >> text=What do I get with the free trial?");
     await p3.waitForSelector(".mc-cta");
     await p3.waitForTimeout(250);
     await shot(p3, "06b-mobile-answer");

@@ -46,10 +46,9 @@
   var MAX_LEN = 1000;
   var TRIAL_HREF = "/download.html";
 
-  var GREET_PRICING = "Hi there! Questions about plans or the free trial? Ask me or pick an option below.";
-  var GREET_SITE = "Hi there! Want help finding US jobs that sponsor visas? Ask me or pick an option below.";
-  var PAGE_GREETING = /^\/pricing(\.html)?\/?$/.test(location.pathname) ? GREET_PRICING : GREET_SITE;
-  var CHIPS = ["Start my free trial", "Find sponsor jobs", "Tailor my resume", "STEM OPT help"];
+  // the greeting Kofi chose after research (one for every page); the same words Maud uses when greeted
+  var PAGE_GREETING = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
+  var CHIPS = ["How do I find jobs that sponsor visas?", "What do I get with the free trial?", "How do I tailor my resume to a job?", "How do I find STEM OPT jobs?"];
   var SUB_AI = "AI assistant";
   var SUB_WAIT = "Waiting for a teammate";
   var SUB_TEAM = "SponsorJobs team";
