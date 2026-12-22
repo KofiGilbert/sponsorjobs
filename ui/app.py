@@ -22716,10 +22716,19 @@ def orb_daily():
     except Exception:  # noqa: BLE001 -- a quiet day's message is still a message
         pass
     week = sum(1 for t in tailored if (d := D._day(t)) and 0 <= (today - d).days < 7)
+    try:
+        from autoapply import workauth as _wa
+        wa = _work_auth()
+        answer, status = _wa.sponsor_answer(wa), _wa.entry(wa, "US")["status"]
+    except Exception:  # noqa: BLE001 -- an unreadable profile reads as unanswered
+        answer, status = "", ""
+    aud = D.audiences(answer, status)
+    days_in = (today - (D._day(first) or today)).days
     sit = D.situation(today, rejected=rejected, interviews=interviews, tailored=tailored, moves=moves,
                       last_open=last_open)
     try:
-        m = D.pick(D.load(), sit, seen, today, salt=str(len(seen)), tailored_week=week)
+        m = D.pick(D.load(), sit, seen, today, salt=str(len(seen)), tailored_week=week,
+                   audience=aud, days_in=days_in)
     except (OSError, ValueError, KeyError):
         m = None
     if not m:
@@ -22732,7 +22741,7 @@ def orb_daily():
         orb.log("daily", m["id"], now)
     finally:
         orb.close()
-    return jsonify({"ok": True, "message": D.render(m, lang, week)})
+    return jsonify({"ok": True, "message": D.render(m, lang, week, sponsors=answer != "no")})
 
 
 @app.get("/api/orb/today")

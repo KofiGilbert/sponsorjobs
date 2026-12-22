@@ -223,7 +223,7 @@
     "kind": "morale",
     "when": "interview",
     "text": {
-      "en": "Good news is when searches often slow down. Even with an interview booked, send one more application today.",
+      "en": "After good news, people often ease off. Even with an interview booked, send one more application today.",
       "de": "Bei guten Nachrichten lässt die Suche oft nach. Auch mit Interviewtermin: Schick heute noch eine weitere Bewerbung ab.",
       "es": "Con una buena noticia, la búsqueda suele aflojar. Aunque tengas entrevista, envía hoy una solicitud más.",
       "fr": "Après une bonne nouvelle, la recherche ralentit souvent. Même avec un entretien prévu, envoyez une candidature de plus aujourd'hui.",
@@ -496,7 +496,8 @@
     "action": null,
     "source": "Ford, Lam, John & Mauss 2018, JPSP: habitually accepting negative feelings predicted better psychological health. https://pmc.ncbi.nlm.nih.gov/articles/PMC5767148 Also Bastian et al. 2012, Emotion. https://www.psy.uq.edu.au/~uqbbast1/Bastian%20et%20al%20Emotion%202012.pdf",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "visa"
   },
   {
     "id": "d026",
@@ -1227,7 +1228,8 @@
     "action": null,
     "source": "ATS vendor documentation: auto-reject is employer-set and runs only on custom yes/no or select questions (knockout questions). https://support.greenhouse.io/hc/en-us/articles/203105595-Application-Rules-Overview",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "min_days": 14
   },
   {
     "id": "d061",
@@ -1318,7 +1320,8 @@
     "action": null,
     "source": "NAFSA poster (East-West Center): F-1 job seekers named visa issues, lack of US experience and discrimination as barriers; F-1 peers supported their search. https://www.eastwestcenter.org/sites/default/files/2023-11/NAFSA%20Poster.pdf",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "student"
   },
   {
     "id": "d065",
@@ -1409,7 +1412,8 @@
     "action": null,
     "source": "Bandura 1977: mastery experiences are the strongest source of self-efficacy. https://www.simplypsychology.org/self-efficacy.html",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "visa"
   },
   {
     "id": "d069",
@@ -1434,7 +1438,8 @@
     },
     "source": "Marcelo Barros, The International Advantage: lead with strengths; international students are not automatically underdogs. https://careerservices.upenn.edu/blog/2021/10/01/3-essential-job-search-strategies-for-international-students-in-2021/",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "visa"
   },
   {
     "id": "d070",
@@ -1450,7 +1455,8 @@
     "action": null,
     "source": "IIE Open Doors 2025: 294,253 on OPT in 2024/25. https://www.iie.org/news/open-doors-2025-press-release/ Common humanity: Neff, self-compassion model (common humanity). https://pmc.ncbi.nlm.nih.gov/articles/PMC9095813",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "student"
   },
   {
     "id": "d071",
@@ -1466,7 +1472,8 @@
     "action": null,
     "source": "Sawir, Marginson et al. 2008 (200 interviews, international students in Australia): about two-thirds reported loneliness or isolation. https://findanexpert.unimelb.edu.au/scholarlywork/299502-loneliness-and-international-students--an-australian-study",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "student"
   },
   {
     "id": "d072",
@@ -1653,7 +1660,8 @@
     },
     "source": "Barros and Beaudry (Power Ties): target employers with a sponsorship history. https://careers.kogod.american.edu/resources/power-ties-the-international-students-guide-to-finding-a-job-in-the-united-states/ App help article orb/kb/search-and-filter-jobs.md (Sponsors only).",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "visa"
   },
   {
     "id": "d082",
@@ -1669,7 +1677,8 @@
     "action": null,
     "source": "Johns Hopkins career center and Beaudry: raise work authorization by the recruiter screen at the latest, lead with value. https://imagine.jhu.edu/resources/discussing-your-immigration-status-with-employers/",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "visa"
   },
   {
     "id": "d083",
@@ -1685,7 +1694,8 @@
     "action": null,
     "source": "App help article orb/kb/visa-badges.md ('No sponsorship record ... They still might, so it is worth asking'). Startups often never filed H-1B (us_hiring.md sec. 2).",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "visa"
   },
   {
     "id": "d084",
@@ -1710,7 +1720,8 @@
     },
     "source": "App help article orb/kb/sponsor-records-explained.md and visa-badges.md (hover shows the ad's own sentence).",
     "visa": false,
-    "review_by": null
+    "review_by": null,
+    "audience": "visa"
   },
   {
     "id": "d085",
@@ -1726,7 +1737,8 @@
     "action": null,
     "source": "Study in the States, F-1 OPT (90 days unemployment; related to major; 20+ hours/week) and USCIS STEM OPT page (+60, 150 total). https://studyinthestates.dhs.gov/sevis-help-hub/student-records/fm-student-employment/f-1-optional-practical-training-opt ; https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt",
     "visa": true,
-    "review_by": "2027-06-30"
+    "review_by": "2027-06-30",
+    "audience": "student"
   },
   {
     "id": "d086",
@@ -1751,7 +1763,8 @@
     },
     "source": "USCIS STEM OPT page (employer must be enrolled in E-Verify) and the public E-Verify Employer Search; app help stem-opt-eligible. https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt ; https://e-verify.gov/e-verify-employer-search",
     "visa": true,
-    "review_by": "2027-06-30"
+    "review_by": "2027-06-30",
+    "audience": "student"
   },
   {
     "id": "d087",
@@ -1767,7 +1780,8 @@
     "action": null,
     "source": "USCIS STEM OPT page: paid work, Form I-983 training plan, new I-983 for each new employer. https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt",
     "visa": true,
-    "review_by": "2027-06-30"
+    "review_by": "2027-06-30",
+    "audience": "student"
   },
   {
     "id": "d088",
@@ -1792,7 +1806,8 @@
     },
     "source": "USCIS H-1B page and 2006 AC21 memo: cap-exempt employers (higher education, affiliated nonprofits, nonprofit and governmental research orgs), no lottery, any time of year. https://www.uscis.gov/working-in-the-united-states/h-1b-specialty-occupations ; https://www.uscis.gov/sites/default/files/document/memos/ac21c060606.pdf App shows a Cap-exempt badge (App help article orb/kb/visa-badges.md).",
     "visa": true,
-    "review_by": "2027-06-30"
+    "review_by": "2027-06-30",
+    "audience": "visa"
   },
   {
     "id": "d089",
@@ -1817,7 +1832,8 @@
     },
     "source": "USCIS H-1B Employer Data Hub (search any employer, FY2009 on); app help visa-badges (Visa record). https://uscis.gov/news/alerts/uscis-launches-h-1b-employer-data-hub",
     "visa": true,
-    "review_by": "2027-06-30"
+    "review_by": "2027-06-30",
+    "audience": "visa"
   },
   {
     "id": "d090",
@@ -1833,7 +1849,8 @@
     "action": null,
     "source": "DOJ IER technical-assistance letter (employers may lawfully ask about sponsorship) and CU Boulder ISSS (answer truthfully; F-1 needing H-1B later answers yes). https://www.justice.gov/media/1248166/dl ; https://www.colorado.edu/isss/2021/07/21/how-answer-work-authorization-questions",
     "visa": true,
-    "review_by": "2027-06-30"
+    "review_by": "2027-06-30",
+    "audience": "visa"
   },
   {
     "id": "d091",
@@ -1858,32 +1875,35 @@
     },
     "source": "University ISSS guidance: OPT needs no employer sponsorship (the student files); H-1B later. https://masterscareers.brown.edu/blog/2026/04/15/answering-the-sponsorship-question/ ; https://imagine.jhu.edu/resources/discussing-your-immigration-status-with-employers/",
     "visa": true,
-    "review_by": "2027-06-30"
+    "review_by": "2027-06-30",
+    "audience": "student"
   },
   {
     "id": "d092",
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Clearance jobs and federal competitive-service jobs generally require US citizenship. A badge on Jobs flags them, so you can skip ahead.",
-      "de": "Jobs mit Sicherheitsfreigabe und Bundesstellen im Competitive Service verlangen meist die US-Staatsbürgerschaft. Das Abzeichen auf Jobs zeigt es, so nutzt du deine Zeit gezielt.",
-      "es": "Los empleos con habilitación de seguridad y los federales del servicio competitivo suelen exigir ciudadanía estadounidense. La insignia en Empleos lo indica, así no pierdes tiempo.",
-      "fr": "Les postes avec habilitation de sécurité et les emplois fédéraux du service compétitif exigent en général la citoyenneté américaine. Le badge dans Emplois le signale.",
-      "pt": "Vagas com credencial de segurança e cargos federais do serviço competitivo em geral exigem cidadania americana. O selo em Vagas indica isso, para você não perder tempo."
+      "en": "Jobs that need US citizenship or a security clearance carry a badge on Jobs. Skip those and spend your time on roles open to you.",
+      "de": "Jobs, die die US-Staatsbürgerschaft oder eine Sicherheitsfreigabe verlangen, tragen auf Jobs ein Abzeichen. Überspring sie und nutze deine Zeit für Stellen, die dir offenstehen.",
+      "es": "Los empleos que exigen ciudadanía estadounidense o una habilitación de seguridad llevan una insignia en Empleos. Sáltalos y dedica tu tiempo a puestos abiertos para ti.",
+      "fr": "Les offres qui exigent la citoyenneté américaine ou une habilitation de sécurité portent un badge dans Emplois. Passez-les et consacrez votre temps aux postes qui vous sont ouverts.",
+      "pt": "Vagas que exigem cidadania americana ou credencial de segurança têm um selo em Vagas. Pule essas e dedique seu tempo às vagas abertas para você."
     },
     "action": {
-      "go": "jobs",
+      "go": "jobs_sponsors",
       "label": {
-        "en": "Browse jobs",
-        "de": "Jobs durchsehen",
-        "es": "Explorar empleos",
-        "fr": "Parcourir les offres",
-        "pt": "Explorar vagas"
+        "en": "See sponsors",
+        "de": "Sponsoren ansehen",
+        "es": "Ver patrocinadores",
+        "fr": "Voir les sponsors",
+        "pt": "Ver patrocinadores"
       }
     },
     "source": "OPM (federal competitive service: citizens only; 'All sources' does not mean non-citizens) and DCSA (clearances require US citizenship); app help visa-badges. https://www.opm.gov/faq/employment/Do-I-have-to-be-a-US-citizen-to-apply.ashx ; https://www.dcsa.mil/mc/isd/int/security App help article orb/kb/visa-badges.md (Citizenship or clearance required).",
     "visa": true,
-    "review_by": "2027-06-30"
+    "review_by": "2027-06-30",
+    "audience": "visa",
+    "min_days": 14
   },
   {
     "id": "d093",

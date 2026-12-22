@@ -8,6 +8,11 @@ second day on; nothing repeats within about two months; an off switch in the bub
 
 Every line ships in orb/daily_messages.json, written and checked ahead of time; nothing here is made
 up by a model. A line that states a visa rule carries a review date and is not shown after it.
+
+Who a line is for (2026-12-22, Kofi: "why should an international student care about this tip?"):
+``audience: "visa"`` lines are only for people who need sponsorship (hidden once the profile says
+citizen or permanent resident), ``"student"`` lines only for F-1 students (or while the status is
+unknown), and ``min_days`` keeps a warning-type line out of a person's first days with the app.
 """
 from __future__ import annotations
 
@@ -33,6 +38,22 @@ GO = {
     "projects": {"nav": "projects"},
     "resumes": {"nav": "cvs"},
 }
+STUDENT_STATUSES = ("f1_opt", "f1_stem_opt", "f1_cpt")
+
+
+def audiences(sponsor_answer: str, us_status: str = "") -> set[str]:
+    """Which audience-tagged lines suit this person. Unknown answers keep the visa lines (the app's
+    usual reader); a citizen or permanent resident ("no") gets neither; student lines need an F-1
+    status, or no status yet."""
+    if sponsor_answer == "no":
+        return set()
+    out = {"visa"}
+    if not us_status or us_status in STUDENT_STATUSES:
+        out.add("student")
+    return out
+
+_JOBS_LABEL = {"en": "Browse jobs", "de": "Jobs durchsehen", "es": "Explorar empleos",
+               "fr": "Parcourir les offres", "pt": "Explorar vagas"}
 
 _CACHE: list[dict] | None = None
 
@@ -76,12 +97,19 @@ def situation(today: date, *, rejected: list = (), interviews: list = (), tailor
 
 
 def pick(messages: list[dict], situations: set[str], seen: dict, today: date, salt: str = "",
-         tailored_week: int = 0) -> dict | None:
+         tailored_week: int = 0, audience: set[str] | None = None,
+         days_in: int | None = None) -> dict | None:
     """The one message for today: the most pressing situation that has an unseen line, else any.
     Never a line seen in the last NO_REPEAT_DAYS days, never a visa line past its review date, never
-    a {tailored} line without a count; lines never seen come first. When every line was seen
-    recently, the one seen longest ago."""
+    a {tailored} line without a count, never a line for another audience (``audience`` None: no
+    filter), never a line whose ``min_days`` is above ``days_in`` (days since the first open; None:
+    no filter); lines never seen come first. When every line was seen recently, the one seen
+    longest ago."""
     def fresh(m):
+        if audience is not None and m.get("audience") and m["audience"] not in audience:
+            return False
+        if days_in is not None and days_in < int(m.get("min_days") or 0):
+            return False
         if m.get("visa") and (_day(m.get("review_by")) or date.min) < today:
             return False
         if "{tailored}" in (m.get("text") or {}).get("en", "") and tailored_week < 1:
@@ -111,11 +139,14 @@ def _choose(cands: list[dict], today: date, salt: str) -> dict:
     return sorted(cands, key=lambda m: m["id"])[h % len(cands)]
 
 
-def render(m: dict, lang: str, tailored_week: int = 0) -> dict:
+def render(m: dict, lang: str, tailored_week: int = 0, sponsors: bool = True) -> dict:
     lang = lang if lang in LANGS else "en"
     text = (m["text"].get(lang) or m["text"]["en"]).replace("{tailored}", str(tailored_week))
     out = {"id": m["id"], "text": text, "action": None}
     a = m.get("action")
     if a and a.get("go") in GO:
+        if a["go"] == "jobs_sponsors" and not sponsors:      # no visa needed: the plain job list
+            out["action"] = {**GO["jobs"], "label": _JOBS_LABEL.get(lang, _JOBS_LABEL["en"])}
+            return out
         out["action"] = {**GO[a["go"]], "label": a["label"].get(lang) or a["label"]["en"]}
     return out

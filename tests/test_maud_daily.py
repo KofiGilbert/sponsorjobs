@@ -196,3 +196,56 @@ def test_d035_is_plain():
     m = [x for x in D.load() if x["id"] == "d035"][0]
     assert m["text"]["en"] == ("Research shows that applying carefully to well-chosen jobs works better "
                                "than sending lots of applications.")
+
+
+# ---------------------------------------------------------------- who a line is for (2026-12-22)
+def test_audiences_from_the_work_authorization_answer():
+    assert D.audiences("no", "us_citizen") == set()                       # citizen or permanent resident
+    assert D.audiences("yes", "h1b") == {"visa"}                          # visa holder, not a student
+    assert D.audiences("yes", "f1_opt") == {"visa", "student"}
+    assert D.audiences("", "") == {"visa", "student"}                     # nothing saved yet
+    assert D.audiences("unsure", "") == {"visa", "student"}
+
+
+def test_pick_skips_other_audiences_and_waits_for_min_days():
+    today = date(2027, 1, 10)
+    msgs = [_m(1, audience="visa"), _m(2, audience="student"), _m(3, min_days=14), _m(4)]
+    ids = lambda **kw: {D.pick(msgs, set(), {}, today, salt=str(s), **kw)["id"] for s in range(40)}  # noqa: E731
+    assert ids(audience=set(), days_in=30) == {"d003", "d004"}
+    assert ids(audience={"visa"}, days_in=30) == {"d001", "d003", "d004"}
+    assert ids(audience={"visa", "student"}, days_in=2) == {"d001", "d002", "d004"}
+    assert ids() == {"d001", "d002", "d003", "d004"}                       # no filter given
+
+
+def test_sponsor_action_becomes_plain_jobs_without_a_visa():
+    m = _m(1, action={"go": "jobs_sponsors", "label": {l: f"{l} sponsors" for l in LANGS}})
+    assert D.render(m, "en")["action"] == {"nav": "jobs", "visa": "SPONSORED", "label": "en sponsors"}
+    assert D.render(m, "fr", sponsors=False)["action"] == {"nav": "jobs", "label": "Parcourir les offres"}
+
+
+def test_route_hides_visa_lines_from_a_citizen(orb, monkeypatch, tmp_path):
+    path = tmp_path / "aud.json"
+    path.write_text(json.dumps([_m(1, audience="visa"), _m(2, audience="student"), _m(3)]))
+    monkeypatch.setattr(D, "MESSAGES_PATH", path)
+    monkeypatch.setattr(app, "_work_auth", lambda: {"countries": {"US": {"status": "us_citizen"}}})
+    orb.post("/api/orb/daily", json={})
+    got = []
+    for day in (1, 2, 3):
+        orb.clock["now"] = datetime(2027, 1, 1, 9, 0) + timedelta(days=day)
+        m = orb.post("/api/orb/daily", json={}).get_json()["message"]
+        got.append(m and m["id"])
+    assert set(got) == {"d003"}                     # only the general line, repeated once fresh ones run out
+
+
+def test_shipped_audiences_and_the_clearance_tip():
+    msgs = {m["id"]: m for m in _shipped()}
+    for m in msgs.values():
+        assert m.get("audience") in (None, "visa", "student"), m["id"]
+        assert int(m.get("min_days") or 0) >= 0, m["id"]
+    d092 = msgs["d092"]
+    assert d092["audience"] == "visa" and d092["min_days"] >= 7
+    assert "skip" in d092["text"]["en"].lower() and d092["action"]["go"] == "jobs_sponsors"
+    for i in ("d085", "d086", "d087", "d091", "d070"):
+        assert msgs[i]["audience"] == "student", i
+    for i in ("d081", "d082", "d083", "d084", "d088", "d089", "d090", "d025"):
+        assert msgs[i]["audience"] == "visa", i
