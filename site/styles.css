@@ -874,6 +874,48 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   .ms-marquee { mask-image: none; -webkit-mask-image: none; }
 }
 
+/* Reviews: intercom.com's square grey tiles with corner marks, migratemate.com's review content, drifting right to left */
+.reviews { padding: clamp(72px, 9vw, 120px) 0 clamp(64px, 8vw, 112px); }
+.rv-h { text-align: center; font-size: clamp(26px, 3.2vw, 40px); line-height: 1.12; font-weight: 600; letter-spacing: -0.025em; color: #111; margin: 0 0 clamp(32px, 4vw, 48px); }
+.rv-marquee { overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+.rv-track { display: flex; width: max-content; animation: rv-scroll 90s linear infinite; }
+.rv-marquee:hover .rv-track, .rv-marquee:focus-within .rv-track { animation-play-state: paused; }
+.rv-row { list-style: none; margin: 0; padding: 0; display: flex; flex: none; }
+.rv { position: relative; flex: none; width: clamp(300px, 30vw, 420px); aspect-ratio: 1; margin-right: 20px; background: #F2EEE9 url(img/rv-dots-a-20a0f47f.webp) center / 420px auto no-repeat; display: grid; place-items: center; padding: clamp(28px, 3vw, 44px); }
+.rv-m { position: absolute; width: 7px; height: 7px; background: #CFCBC5; }
+.rv:nth-child(3n+2) { background-image: url(img/rv-dots-b-40c54a0c.webp); }
+.rv:nth-child(3n) { background-image: url(img/rv-dots-c-142bdc4b.webp); }
+.rv-tl { left: 18px; top: 18px; } .rv-tr { right: 18px; top: 18px; } .rv-bl { left: 18px; bottom: 18px; } .rv-br { right: 18px; bottom: 18px; }
+.rv-card { position: relative; margin: 0; width: 100%; background: #fff; border-radius: 16px; padding: 22px 22px 24px; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px -12px rgba(0,0,0,.12); }
+.rv-top { display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; margin-bottom: 16px; }
+.rv-face { width: 52px; height: 52px; border-radius: 50%; background: #e6e5e1; display: grid; place-items: center; overflow: hidden; }
+.rv-face svg { width: 70%; height: 70%; fill: #b9b7b1; margin-top: 14%; }  /* plain person placeholder until each reviewer sends their own photo */
+.rv-who { display: grid; gap: 2px; font-size: 15px; color: #111; }
+.rv-who span { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text-3); }
+.rv-who .rv-school { color: #111; font-weight: 500; }
+.rv-cap { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; flex: none; }
+.rv-who { grid-column: 2 / -1; }
+.rv-when { position: absolute; top: 22px; right: 22px; font-size: 13px; color: var(--text-3); }
+.rv-card blockquote { margin: 0; }
+.rv-card p { margin: 0; font-size: 14.5px; line-height: 1.5; color: #333; }
+.rv-card .rv-t { font-size: 15.5px; font-weight: 600; color: #111; margin-bottom: 6px; }
+@media (max-width: 640px) {
+  .rv { width: 300px; padding: 20px; margin-right: 14px; }
+  .rv-m { display: none; }
+  .rv-card { padding: 18px; }
+  .rv-when { top: 18px; right: 18px; }
+  .rv-top { grid-template-columns: 44px 1fr auto; gap: 10px; }
+  .rv-face { width: 44px; height: 44px; }
+  .rv-card p { font-size: 14px; }
+}
+@keyframes rv-scroll { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .rv-track { animation: none; width: auto; }
+  .rv-marquee { overflow-x: auto; mask-image: none; -webkit-mask-image: none; scroll-snap-type: x mandatory; }
+  .rv-row[aria-hidden], .rv[aria-hidden] { display: none; }
+  .rv { scroll-snap-align: start; }
+}
+
 /* Plans on the homepage, after the tour: the pricing page's own cards; the full table stays on pricing.html */
 .hp-h { text-align: center; font-size: clamp(26px, 3.2vw, 40px); line-height: 1.12; font-weight: 600; letter-spacing: -0.025em; color: #111; margin: 0 0 12px; }
 .hp-lede { text-align: center; color: var(--text-2); font-size: 17px; margin: 0 0 clamp(32px, 4vw, 48px); }
