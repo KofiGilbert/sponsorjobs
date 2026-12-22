@@ -18,24 +18,35 @@ TD = (SITE / "tour-demo.js").read_text(encoding="utf-8")
 def test_tour_comes_right_after_the_hero():
     hero_end = HTML.index("</section>", HTML.index('<section class="hero"'))
     nxt = HTML.index("<section", hero_end)
-    assert HTML[nxt:].startswith('<section class="section tdemo-sec" id="product"')
+    assert HTML[nxt:].startswith('<section class="mission"')
+    after = HTML.index("<section", HTML.index("</section>", nxt))
+    assert HTML[after:].startswith('<section class="section tdemo-sec" id="product"')
     for gone in ("fx-band", "hshot", "hero-shot.css", "hero-wall-", "Every job, with its sponsor record."):
         assert gone not in HTML, gone
     assert not (SITE / "hero-shot.css").exists()
     assert not list((SITE / "img").glob("hshot-*")) and not list((SITE / "img").glob("hero-wall-*"))
 
 
-def test_one_line_heading_opens_the_tour():
-    """(2026-12-22, Kofi) One short line heads the tour, like intercom.com's "Two products, one seamless
-    experience" over its product picture; the line and the buttons still close it."""
-    sec = HTML[HTML.index('id="product"'):]
-    order = [sec.index(x) for x in ('id="product-h"', 'id="td-pane"', 'id="td-tabs"', 'class="tdemo-lede"', 'id="td-tour"')]
-    assert order == sorted(order)
-    h = sec[sec.index('id="product-h"'):sec.index("</h2>")]
-    assert 'class="tdemo-h"' in h and "live-roles" not in h
-    words = re.sub(r"<[^>]+>", "", h.split(">", 1)[1]).split()
-    assert len(words) <= 8
-    assert '<span class="soft">' in h, "two-tone like intercom.com: the first phrase grey"
+def test_mission_strip_opens_the_tour():
+    """(2026-12-22, Kofi) A sunken band like migratemate.com's mission strip, square edges and light, replaces
+    the tour's one-line heading. The heading stays still; employer logos scroll in a loop under it (two copies of
+    the row, the second hidden from screen readers), and sit still in a centred row under reduced motion. Only
+    employers with live sponsored jobs in our feed, and no invented social proof."""
+    ms = HTML[HTML.index('<section class="mission"'):]
+    ms = ms[:ms.index("</section>")]
+    h = re.search(r'<h2 id="mission-h" class="ms-h">([^<]+)</h2>', ms).group(1)
+    assert len(h.split()) <= 8
+    assert 'id="product-h"' not in HTML and "tdemo-h" not in HTML
+    lists = re.findall(r'<ul class="ms-logos"( aria-hidden="true")?>(.*?)</ul>', ms, re.S)
+    assert len(lists) == 2 and not lists[0][0] and lists[1][0], "one row for readers, one hidden copy for the loop"
+    names = re.findall(r"</svg>([^<]+)</li>", lists[0][1])
+    assert len(names) >= 8 and names == re.findall(r"</svg>([^<]+)</li>", lists[1][1])
+    for gone in ("Trusted by", "happy jobseekers", "4.7/5"):
+        assert gone not in HTML
+    css = (SITE / "styles.css").read_text(encoding="utf-8")
+    assert "@keyframes ms-scroll" in css
+    rm = css[css.index("@media (prefers-reduced-motion: reduce) {\n  .ms-track"):]
+    assert "animation: none" in rm[:400]
 
 
 def test_live_roles_count_heads_check_an_employer():

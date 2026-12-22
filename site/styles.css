@@ -848,3 +848,28 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   .mc-bubble, .mc-bubble.is-away, .mc-open .mc-bubble, .foot-maud.is-chat { transition: none; }
   .mc-bubble:hover, .foot-maud.is-chat:hover { transform: none; }
 }
+
+/* Mission strip between the hero and the tour: a sunken band. The cream hero above and the white tour below
+   read as raised sheets casting soft shadows into it (Migrate Mate's look, square edges). The heading stays put;
+   the employer logos scroll in a loop underneath it. */
+.mission { background: #F0EFEB; padding: clamp(48px, 6vw, 72px) 0 clamp(44px, 5.5vw, 64px); text-align: center;
+  box-shadow: inset 0 18px 22px -16px rgba(0,0,0,.16), inset 0 -18px 22px -16px rgba(0,0,0,.12); }
+.ms-h { color: #111; font-size: clamp(26px, 3.2vw, 40px); line-height: 1.12; font-weight: 600; letter-spacing: -0.025em; margin: 0 auto 12px; text-wrap: balance; }
+.ms-sub { font-size: 16px; color: var(--text-3); margin: 0 0 clamp(28px, 3.6vw, 40px); }
+.ms-marquee { overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+.ms-track { display: flex; width: max-content; animation: ms-scroll 48s linear infinite; }
+.ms-marquee:hover .ms-track { animation-play-state: paused; }
+.ms-logos { list-style: none; margin: 0; padding: 0; display: flex; flex: none; }
+.ms-logos li { display: inline-flex; align-items: center; gap: 9px; margin-right: clamp(36px, 4vw, 56px); font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: #6a6a6a; white-space: nowrap; }
+.ms-logos svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+@keyframes ms-scroll { to { transform: translateX(-50%); } }
+@media (max-width: 640px) {
+  .ms-logos li { font-size: 16px; }
+  .ms-logos svg { width: 19px; height: 19px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-track { animation: none; width: auto; justify-content: center; }
+  .ms-logos { flex-wrap: wrap; justify-content: center; row-gap: 16px; padding: 0 24px; }
+  .ms-logos[aria-hidden] { display: none; }
+  .ms-marquee { mask-image: none; -webkit-mask-image: none; }
+}
