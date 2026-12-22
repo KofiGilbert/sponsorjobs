@@ -100,3 +100,22 @@ def test_live_count_rolls_up_once_and_respects_reduced_motion():
     assert "1 - Math.pow(1 - t, 4)" in body                      # ease-out: slows near the end
     assert 'el.style.width = el.getBoundingClientRect().width + "px"' in body
     assert "roles.dataset.target = String(count)" in js           # the live figure lands it
+
+
+def test_download_band_codes_its_app_window():
+    """(2026-12-22) The download band near the footer: full width, the hero's order (title, OS tabs, button
+    with the trial note beside it), and a coded copy of the tour's Jobs window that tilts in on scroll."""
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    band = re.search(r'<section class="get get-end".*?</section>', html, re.S).group(0)
+    row = re.search(r'<div class="dlc-row">.*?</p>\s*</div>', band, re.S).group(0)
+    assert 'class="dlc-pill"' in row and "7-day free trial. No card." in row, "the note sits beside the button"
+    assert '<div class="get-peek" aria-hidden="true">' in band, "the picture is decoration"
+    assert '<script src="get-app.js" defer></script>' in html
+    assert html.index('src="tour-demo.js"') < html.index('src="get-app.js"'), "the copy is taken after the tour fills it"
+    js = (SITE / "get-app.js").read_text(encoding="utf-8")
+    assert "#td-s0 .win" in js and 'removeAttribute("id")' in js, "a copy of the tour's Jobs window, without duplicate ids"
+    assert "prefers-reduced-motion" in js and "passive: true" in js
+    assert "innerHTML" not in js and 'style="' not in js
+    css = (SITE / "styles.css").read_text(encoding="utf-8")
+    assert ".get-peek > img" in css, "the old screenshot rules must not reach the logos inside the coded window"
+    assert re.search(r"#check \.check-card, \.get-end \.get-card \{[^}]*border-radius: 0", css), "both bands run edge to edge"

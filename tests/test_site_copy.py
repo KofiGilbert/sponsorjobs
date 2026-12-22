@@ -210,6 +210,9 @@ def _home_word_count() -> int:
     # folded until opened, so it does not add to what a visitor reads at a glance. It must start closed.
     html = (SITE / "index.html").read_text(encoding="utf-8")
     html = re.sub(r"<!-- partial:faq -->.*?<!-- /partial:faq -->", "", html, flags=re.S)
+    # (2026-12-22) the plan cards on Home are the pricing page's own cards (Kofi asked for them on Home);
+    # they are counted with pricing.html, and test_home_plans_match_pricing keeps the two copies identical.
+    html = re.sub(r'<section class="section home-plans".*?</section>', "", html, flags=re.S)
     p = _HomeWords()
     p.feed(html)
     return len(p.words)
@@ -288,7 +291,9 @@ def test_home_features_section_is_whole():
     assert " autoplay" not in video and " muted" not in video, "it plays only when asked, with sound"
     assert '<source src="img/tour-maud-sm.mp4" type="video/mp4">' in video
     assert '<track kind="captions" src="img/tour-maud-en-4.vtt" srclang="en" label="English" default>' in video
-    assert '<a class="tour" id="td-tour" href="img/tour-maud-sm.mp4">Watch the tour</a>' in sec, "no script: the link plays the file"
+    # (2026-12-22) the tour's closing line and buttons gave way to the plans; the header link opens the tour
+    assert "tdemo-after" not in html and 'id="td-tour"' not in html
+    assert '<a class="hide-m nav-tour" href="index.html#tour">Watch the tour</a>' in html
     for f in ("tour-maud-sm.mp4", "tour-maud-hd-poster.webp", "tour-maud-en-4.vtt"):
         assert (SITE / "img" / f).is_file(), f
     assert (SITE / "img" / "tour-maud-sm.mp4").stat().st_size < 8_000_000, "the tour stays under 8 MB"
@@ -355,3 +360,20 @@ def test_site_is_light_only_and_has_no_inline_script():
         for body in re.findall(r"<script(?![^>]*\bsrc=)(?![^>]*application/ld\+json)[^>]*>(.*?)</script>", html, re.S):
             assert not body.strip(), f"{page.name}: inline script breaks the CSP"
         assert "style=" not in html, f"{page.name}: inline style breaks the CSP"
+
+
+def test_home_plans_match_pricing():
+    """(2026-12-22) Home shows the pricing page's plan cards and student line, word for word, after the tour;
+    the compare table and benefits stay on pricing.html."""
+    home = (SITE / "index.html").read_text(encoding="utf-8")
+    pricing = (SITE / "pricing.html").read_text(encoding="utf-8")
+    sec = re.search(r'<section class="section home-plans" aria-labelledby="plans-h">(.*?)</section>', home, re.S).group(1)
+    norm = lambda t: re.sub(r"\s+", " ", t).strip()
+    cards = lambda t: norm(re.search(r'<div class="plans">(.*?)</div>\s*<p class="student-line">', t, re.S).group(1))
+    assert cards(sec) == cards(pricing), "the Home plan cards drifted from pricing.html"
+    student = lambda t: norm(re.search(r'<p class="student-line">(.*?)</p>', t, re.S).group(1))
+    assert student(sec) == student(pricing)
+    assert '<a class="link" href="pricing.html">Compare all plans</a>' in sec
+    assert "<table" not in sec, "the full comparison stays on the pricing page"
+    order = [home.index(m) for m in ('id="product"', 'class="section home-plans"', 'id="check"')]
+    assert order == sorted(order), "plans sit between the tour and the employer check"

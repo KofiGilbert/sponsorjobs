@@ -401,10 +401,6 @@
         <div class="tab" id="td-tab2"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">It fills the application form.</button></h3><div class="bd"><p>Press Autofill this page. A blue pointer fills each field and stops at the one only you can answer.</p><a class="lm" href="help.html#apply">Learn more</a></div></div>
         <div class="tab" id="td-tab3"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">Practice the interview first.</button></h3><div class="bd"><p>Paste the job. A mock interview asks questions from it, then scores you and says what to fix.</p><a class="lm" href="help.html#what-is-a-practice-interview">Learn more</a></div></div>
       </div>
-      <div class="tdemo-after">
-      <p class="tdemo-lede">Find a job at an employer that sponsors, get a resume tailored to it, and let Autofill fill the form. All in one app.</p>
-      <div class="tdemo-ctas"><a class="dl" href="download.html">Download</a><a class="tour" id="td-tour" href="img/tour-maud-sm.mp4">Watch the tour</a></div>
-      </div>
     </div>
   </div>
   <dialog class="tdemo-dlg" id="td-dlg" aria-label="Maud's tour of the app">
@@ -413,8 +409,68 @@
   </dialog>
 </section>
 
+<section class="section home-plans" aria-labelledby="plans-h">
+  <div class="wide-wrap">
+    <h2 id="plans-h" class="hp-h">Choose the plan that fits your needs.</h2>
+    <p class="hp-lede">Start free. Then buy credit or pick a monthly plan.</p>
+    <div class="plans">
+      <article class="plan">
+        <h3 class="name">Free trial</h3>
+        <div class="price"><span class="amt">$0</span><span class="per">/ 7 days</span></div>
+        <a class="btn btn-ghost" href="download.html">Start free trial</a>
+        <ul class="feats">
+          <li>Every sponsor job and Autofill</li>
+          <li>3 tailored resumes</li>
+          <li>One 5-minute live interview</li>
+          <li>No card needed</li>
+        </ul>
+      </article>
+      <article class="plan">
+        <h3 class="name">Pay as you go</h3>
+        <div class="price"><span class="amt">150</span><span class="per">credits for $15</span></div>
+        <a class="btn btn-ghost" href="download.html">Get the app</a>
+        <ul class="feats">
+          <li>Tailored resumes, 15 credits each</li>
+          <li>Live interviews of 20 minutes, 120 credits each</li>
+          <li>Use your credit within 12 months</li>
+          <li class="no">The full job board, alerts and Autofill come with a plan</li>
+        </ul>
+      </article>
+      <article class="plan rec">
+        <div class="plan-top"><h3 class="name">Standard</h3><span class="plan-tag">Recommended</span></div>
+        <div class="price"><span class="amt">$49</span><span class="per">/ month</span></div>
+        <a class="btn" href="download.html">Get Standard</a>
+        <ul class="feats">
+          <li>Every sponsor job, with daily alerts</li>
+          <li>60 tailored resumes a month</li>
+          <li>Autofill on job applications</li>
+          <li>3 live interviews of 20 minutes a month</li>
+          <li>20 recorded practice interviews a month</li>
+          <li>Tracker for every application</li>
+          <li>3 projects built for your resume a month</li>
+          <li>Resumes tailored by our best AI model</li>
+        </ul>
+      </article>
+      <article class="plan">
+        <h3 class="name">Pro</h3>
+        <div class="price"><span class="amt">$119</span><span class="per">/ month</span></div>
+        <a class="btn btn-ghost" href="download.html">Get Pro</a>
+        <ul class="feats">
+          <li class="lead">Everything in Standard, plus:</li>
+          <li>100 tailored resumes a month</li>
+          <li>5 live interviews of 20 minutes a month</li>
+          <li>40 recorded practice interviews a month</li>
+          <li>6 projects built for your resume a month</li>
+        </ul>
+      </article>
+    </div>
+    <p class="student-line">Students get Standard for $29 a month. <a class="link" href="download.html">Get the app</a></p>
+    <p class="hp-more"><a class="link" href="pricing.html">Compare all plans</a></p>
+  </div>
+</section>
+
 <section class="section" id="check" aria-labelledby="check-h">
-  <div class="wrap">
+  <div class="wide-wrap">
     <h2 class="vals-h roles-h"><span class="vals-big" id="live-roles">320,291</span> live roles at sponsoring employers.</h2>
     <div class="check-card">
       <div>
@@ -495,13 +551,10 @@
 <!-- /partial:faq -->
 
 <section class="get get-end" aria-labelledby="get-h">
-  <div class="wrap">
+  <div class="wide-wrap">
     <div class="get-card">
-      <div>
+      <div class="get-copy">
         <h2 id="get-h" class="h-l">Download SponsorJobs</h2>
-        <p>7-day free trial. No card.</p>
-      </div>
-      <div class="actions">
         <div class="dlc">
           <div class="dlc-tabs" role="tablist" aria-label="Operating system">
             <button class="dlc-tab" type="button" role="tab" data-os="win" aria-selected="false" tabindex="-1">Windows</button>
@@ -517,6 +570,7 @@
               </button>
               <div class="dlc-menu" role="menu" hidden></div>
             </div>
+            <p class="dlc-note hero-note get-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>7-day free trial. No card.</p>
           </div>
         </div>
       </div>
@@ -587,5 +641,6 @@
 <script src="script.js" defer></script>
 <script src="tour-demo.js" defer></script>
 <script src="scroll-fx.js" defer></script>
+<script src="get-app.js" defer></script>
 </body>
 </html>
