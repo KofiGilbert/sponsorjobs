@@ -1,7 +1,6 @@
 /* Hallmark · checked: 2026-11-26 · genre: modern-minimal (inferred)
  * floor: 0 FAIL (was 127), 0 REFLEX open (was 83), 2 waived · fixed: 2a, 4, 7a, 10a, 19, 30a, 34, 40, 48, 50, 26b, 39b, 38iii (aud)
  * built: the project · redesign: polish · v2.0.0 */
-/* Hallmark · waive 38iii · .vals-big is the live count of roles, a number fed by script.js, not a word · the features heading leads with that figure set big in the one blue, the way the app's own Jobs count reads */
 /* Hallmark · waive 39b · the Try buttons in the employer lookup are 32px suggestion chips with a 44px hit area · they sit inside the lookup panel as app UI under its own Check button */
 /* Hallmark · dropped 9:41, 8:59pm, 000)000-0000, 30hours, 95% · the figures of the Telegram phone mockup (its clock, message times, the sample resume and match score); it showed approvals the launch app does not have, and Maud's tour video replaces it */
 /* Hallmark · dismissed F4 · the two hero items are the Windows and macOS OS tabs, text tabs with an underline, not filled buttons */
@@ -165,7 +164,7 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .nav-links .btn { margin-left: 8px; }
 /* ---------- hero ---------- */
 /* The hero fills the first screen above a strip of the tilted tour (--peek), the way intercom.com opens. */
-.hero { --peek: clamp(150px, 21svh, 250px); position: relative; z-index: 2; text-align: center; padding: 40px 0 88px;  /* the file menu opens over the band below */
+.hero { --peek: clamp(240px, 30svh, 360px); position: relative; z-index: 2; text-align: center; padding: 40px 0 88px;  /* the file menu opens over the band below */
   min-height: calc(100svh - 64px - var(--peek)); box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
 .hero h1 { margin: 0 auto; text-wrap: balance; }
 .hero .lede { max-width: 64ch; margin: 20px auto 0; }
@@ -275,13 +274,11 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 /* ---------- features: the coded tour (tour-demo.css draws it; intercom.com's tabbed section) ----------
    The heading keeps the live count of roles set big; everything under it lives in tour-demo.css. */
 .vals-h { font-size: 43px; line-height: 49px; font-weight: 600; letter-spacing: -0.001em; margin: 0; text-wrap: balance; color: var(--text); }
-.vals-big { font-size: 79px; line-height: 71px; font-weight: 500; vertical-align: -6px; padding: 0 2px; font-variant-numeric: tabular-nums; color: var(--text); }
 @media (max-width: 960px) {
   .check-card::before { display: none; }
   .emp-stat b { font-size: 40px; }
   #check::before { margin-bottom: 48px; }
   .vals-h { font-size: 32px; line-height: 38px; }
-  .vals-big { font-size: 56px; line-height: 52px; vertical-align: -4px; }
 }
 
 /* ---------- check an employer ---------- */
