@@ -167,7 +167,8 @@ HOME_WORD_BUDGET = 270
 
 
 class _HomeWords(HTMLParser):
-    """Words a visitor reads inside <main>, minus the employer panel's live data and the Autofill demo."""
+    """Words a visitor reads inside <main>, minus the employer panel's live data and the coded tour's
+    picture (role="img": a drawing of the app, read as one picture with its own label)."""
 
     VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
@@ -183,7 +184,8 @@ class _HomeWords(HTMLParser):
             return
         a = dict(attrs)
         skip = (tag in ("script", "style") or a.get("id") == "employer" or tag == "footer"
-                or "fd" in (a.get("class") or "").split())
+                or "fd" in (a.get("class") or "").split() or a.get("role") == "img"
+                or a.get("aria-hidden") == "true")
         self._stack.append(skip)
         if skip:
             self._skip += 1
@@ -254,36 +256,46 @@ def test_no_kicker_labels_or_display_italics():
 
 
 def test_home_features_section_is_whole():
-    """Five blocks of text scroll past one pinned video: Maud's whole tour of the app with her voice.
-    Each block names its part of the tour in seconds, in step order, inside the video's length."""
+    """(2026-12-22) The coded tour: three tabs under one picture of the app, drawn in HTML and played by
+    tour-demo.js (intercom.com's tabbed section). Maud's voiced tour video opens from Watch the tour, in a
+    pop-up with captions. No inline styles anywhere in it: the CSP allows style-src 'self' only."""
     html = (SITE / "index.html").read_text(encoding="utf-8")
-    blocks = re.findall(r'<div class="val( is-on)?" data-t="([\d.]+)" data-end="([\d.]+)">\s*<h3>([^<]+)</h3>\s*<p>([^<]+)</p>', html)
-    assert len(blocks) == 5, "five feature blocks, each with its part of the tour"
-    assert blocks[0][0] == " is-on" and all(b[0] == "" for b in blocks[1:]), "only the first block is live without JS"
-    for _, _, _, h3, p in blocks:
+    sec = re.search(r'<section class="section tdemo-sec" id="product".*?</section>', html, re.S).group(0)
+    assert 'id="live-roles"' in sec, "the heading keeps the live count of roles"
+    tabs = re.findall(r'<div class="tab" id="td-tab(\d)">.*?<button class="tx" type="button" role="tab"[^>]*>([^<]+)</button>'
+                      r'</h3><div class="bd"><p>([^<]+)</p><a class="lm" href="([^"]+)">Learn more</a>', sec)
+    assert [t[0] for t in tabs] == ["0", "1", "2"], "three tabs: Jobs, a tailored resume, Autofill"
+    for _, h3, p, href in tabs:
         assert len(h3.split()) <= 8, f"heading too long: {h3}"
         assert len(p.split()) <= 20, f"line too long: {p}"
-    parts = [(float(t), float(e)) for _, t, e, _, _ in blocks]
-    assert all(t < e for t, e in parts) and parts == sorted(parts), parts
-    assert all(e <= 153 for _, e in parts), "every part ends inside the 153 s tour"
-    assert parts[2][0] <= 74.5 and parts[2][1] >= 103, "the Apply step covers Autofill through Submit"
-    assert html.count("<video") == 1 and html.count('class="vals-tag"') == 1 and 'class="fd"' not in html
-    video = re.search(r"<video [^>]*>.*?</video>", html, re.S).group(0)
-    for attr in ('id="tvVideo"', " muted ", " playsinline ", 'preload="metadata"', " controls ",
+        assert href.startswith("help.html#") and f'id="{href.split("#")[1]}"' in (SITE / "help.html").read_text(encoding="utf-8")
+    pic = re.search(r'<div class="fit" id="td-fit" role="img" aria-label="([^"]+)">', sec)
+    assert pic and len(pic.group(1).split()) >= 12, "the picture has a label that says what it shows"
+    assert "style=" not in sec, "no inline styles: the CSP blocks them"
+    for f in ("tour-demo.css", "tour-demo.js"):
+        assert (SITE / f).is_file(), f
+    js = (SITE / "tour-demo.js").read_text(encoding="utf-8")
+    assert 'style="' not in js, "no inline styles in the markup the script writes either"
+    assert '<link rel="stylesheet" href="tour-demo.css">' in html and '<script src="tour-demo.js" defer></script>' in html
+    for img in re.findall(r'img/tdemo-[\w-]+\.(?:png|jpg)', sec + js + (SITE / "tour-demo.css").read_text(encoding="utf-8")):
+        assert (SITE / img).is_file(), img
+    assert html.count("<video") == 1 and html.count("<dialog") == 1
+    dlg = re.search(r'<dialog class="tdemo-dlg" id="td-dlg"[^>]*>.*?</dialog>', sec, re.S).group(0)
+    video = re.search(r"<video [^>]*>.*?</video>", dlg, re.S).group(0)
+    for attr in ('id="tvVideo"', " controls ", " playsinline ", 'preload="none"',
                  'poster="img/tour-maud-hd-poster.webp"', 'width="1376" height="860"'):
         assert attr in video, attr
-    assert " autoplay" not in video, "script.js starts it muted when the section shows, never on load"
+    assert " autoplay" not in video and " muted" not in video, "it plays only when asked, with sound"
     assert '<source src="img/tour-maud-sm.mp4" type="video/mp4">' in video
     assert '<track kind="captions" src="img/tour-maud-en-4.vtt" srclang="en" label="English" default>' in video
+    assert '<a class="tour" id="td-tour" href="img/tour-maud-sm.mp4">Watch the tour</a>' in sec, "no script: the link plays the file"
     for f in ("tour-maud-sm.mp4", "tour-maud-hd-poster.webp", "tour-maud-en-4.vtt"):
         assert (SITE / "img" / f).is_file(), f
     assert (SITE / "img" / "tour-maud-sm.mp4").stat().st_size < 8_000_000, "the tour stays under 8 MB"
     head = (SITE / "img" / "tour-maud-sm.mp4").read_bytes()[:400_000]
     assert 0 <= head.find(b"moov") < head.find(b"mdat"), "faststart: the index comes before the media"
-    for gone in ("find-tour", "tailor-tour", "projects-tour", "practise-tour"):
-        assert gone not in html and not list((SITE / "img").glob(gone + "*")), gone
-    for words in ('class="tv-btn tv-pause"', 'aria-label="Pause the tour"', 'aria-label="Tap for sound"', "<span>Tap for sound</span>", "<span>Play the tour</span>"):
-        assert words in html, words
+    for gone in ("find-tour", "tailor-tour", "projects-tour", "practise-tour", 'class="val"', 'class="val is-on"', "tv-btn"):
+        assert gone not in html, gone
 
 
 def test_tour_captions_are_maud_s_own_words():
@@ -311,16 +323,17 @@ def test_tour_captions_are_maud_s_own_words():
     assert "\u2014" not in vtt and "\u2013" not in vtt
 
 
-def test_tour_video_script_follows_the_steps():
-    """Muted, the step in view picks the part; with sound on, the video leads and scrolling leaves it alone."""
-    js = (SITE / "script.js").read_text(encoding="utf-8")
-    body = js[js.index("function wireValues"):js.index("// ---- 7.")]
-    for needle in ('mode === "listen") return', 'setMode("scroll")', "v.muted = false", "reducedMotion",
-                   '"(max-width: 960px)"', "IntersectionObserver", 'tt.mode = "hidden"', "userPaused"):
-        assert needle in body, needle
-    assert "wireFillDemo" not in js and "Filling: First name" not in js
-    for gone in ("Telegram", "Approve", "application(s)"):
-        assert gone not in (SITE / "index.html").read_text(encoding="utf-8"), gone
+def test_tour_demo_script_plays_the_tabs():
+    """tour-demo.js plays one tab's scene at a time, stops for reduced motion, opens the tour in a pop-up."""
+    js = (SITE / "tour-demo.js").read_text(encoding="utf-8")
+    for needle in ("const root=$('td-root');if(!root)return;", "IntersectionObserver", "prefers-reduced-motion",
+                   "endState", "showModal()", "tv.pause()", "'(max-width:900px)'"):
+        assert needle in js, needle
+    assert "wireValues" not in (SITE / "script.js").read_text(encoding="utf-8")
+    home = (SITE / "index.html").read_text(encoding="utf-8")
+    for gone in ("Telegram", "application(s)"):
+        assert gone not in home, gone
+    assert not re.search(r"\bApprove\b", home), "no batch approvals (the visa chart's 'Approved by year' is fine)"
 
 
 def test_employer_lookup_is_wired():

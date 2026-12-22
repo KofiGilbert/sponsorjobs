@@ -19,6 +19,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/inter-latin-wght-v4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="tour-demo.css">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -106,57 +107,202 @@
   </div>
 </section>
 
-<section class="section" id="product" aria-labelledby="product-h">
-  <div class="wrap">
+<section class="section tdemo-sec" id="product" aria-labelledby="product-h">
+  <div class="tdemo-wrap">
     <h2 id="product-h" class="vals-h"><span class="vals-big" id="live-roles">249,563</span> live roles at sponsoring employers.</h2>
-    <div class="vals">
-      <div class="vals-rail" aria-hidden="true"><span class="vals-thumb"></span></div>
-      <div class="vals-text">
-        <div class="val is-on" data-t="27" data-end="56.81">
-          <h3>Only jobs at employers that sponsor.</h3>
-          <p>Pick your visa. Open a job to see its sponsor record from government data, year by year.</p>
-        </div>
-        <div class="val" data-t="56.81" data-end="73.79">
-          <h3>A resume rebuilt for each posting.</h3>
-          <p>Press Tailor and apply. Your resume is rewritten for that job: one page, ready to send.</p>
-        </div>
-        <div class="val" data-t="73.79" data-end="105.9">
-          <h3>It fills the application form.</h3>
-          <p>Press Autofill. A blue pointer fills each field, and the Tracker marks it Applied.</p>
-        </div>
-        <div class="val" data-t="124.57" data-end="134.44">
-          <h3>Projects that prove the skills.</h3>
-          <p>Missing a skill? Get project ideas for your target role, build one on GitHub, and show it on your resume.</p>
-        </div>
-        <div class="val" data-t="134.44" data-end="152.2">
-          <h3>Practise the interview you will get.</h3>
-          <p>Recorded, then live. Give the role, the job description and your resume, and every question fits that job.</p>
-        </div>
-      </div>
-      <div class="vals-media">
-        <div class="vals-tag" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/></svg>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/><path d="M8 11h8M8 14h5"/></svg>
-          <span class="is-on">Find</span><span>Tailor</span><span>Apply</span><span>Projects</span><span>Interview</span>
-        </div>
-        <!-- Maud's whole tour of the app, her voice and captions included. Muted, it plays the part
-             for the step in view; with sound on, it plays straight through and the steps follow it.
-             The controls attribute is for no script; script.js swaps in the buttons below. -->
-        <figure class="vals-frames tv" id="tv">
-          <video id="tvVideo" muted playsinline preload="metadata" controls poster="img/tour-maud-hd-poster.webp" width="1376" height="860" aria-label="Maud's tour of the app, with her voice and captions: sponsor jobs, a tailored resume, Autofill on an application, projects and interview practice."><source src="img/tour-maud-sm.mp4" type="video/mp4"><track kind="captions" src="img/tour-maud-en-4.vtt" srclang="en" label="English" default></video>
-          <p class="tv-cap" aria-hidden="true"></p>
-          <div class="tv-bar" hidden>
-            <button class="tv-btn tv-pause" type="button" aria-label="Pause the tour"><svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg><svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>
-            <button class="tv-btn tv-sound" type="button" aria-label="Tap for sound"><svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="s" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg><svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="s" d="m16 9.5 5 5M21 9.5l-5 5"/></svg><span>Tap for sound</span></button>
+    <div class="tdemo" id="td-root">
+      <p class="tdemo-lede">Find a job at an employer that sponsors, get a resume tailored to it, and let Autofill fill the form. All in one app.</p>
+      <div class="tdemo-ctas"><a class="dl" href="download.html">Download</a><a class="tour" id="td-tour" href="img/tour-maud-sm.mp4">Watch the tour</a></div>
+      <!-- A drawing of the real app in HTML, so its text stays sharp at any size; tour-demo.js plays it. -->
+      <div class="pane" id="td-pane"><div class="fit" id="td-fit" role="img" aria-label="The SponsorJobs app at work: the Jobs list filtered to H-1B sponsors with Google's visa record, a resume being tailored to the job, and Autofill filling the application form.">
+      <div class="vis" id="td-vis" >
+
+        <!-- 1. Jobs -->
+        <div class="scene" id="td-s0">
+          <div class="win"><div class="side" data-on="Jobs"></div>
+            <div class="main jobs">
+              <h3>Jobs</h3>
+              <div class="bar">
+                <div class="fld q"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search job title or company</div>
+                <div class="fld tds0">Location</div>
+                <div class="fld dd" id="td-dd"><span>Sponsors only<span id="td-ddn"></span></span><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+                  <div class="menu" id="td-menu">
+                    <div class="mi"><span class="rad on"></span>Sponsors only</div>
+                    <div class="mi"><span class="rad"></span>All jobs</div>
+                    <div class="msep"></div>
+                    <div class="mi"><span class="box"></span>Sponsors a visa</div>
+                    <div class="mi" id="td-mi"><span class="box" id="td-bx"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>H-1B</div>
+                    <div class="mi"><span class="box"></span>Green Card</div>
+                    <div class="mi"><span class="box"></span>STEM OPT</div>
+                    <div class="mi"><span class="box"></span>E-3 (Australia)</div>
+                    <div class="mi"><span class="box"></span>H-1B1 (Chile / Singapore)</div>
+                    <div class="mi"><span class="box"></span>TN (Canada / Mexico)</div>
+                  </div>
+                </div>
+                <div class="fld dd">Any time<svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div>
+                <div class="fld dd"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters</div>
+              </div>
+              <div class="chips"><span class="chip" id="td-chip">H-1B &times;</span><span class="clr" id="td-clr">Clear all</span></div>
+              <div class="seg"><span class="sg"><span class="on">All</span><span>Saved</span></span><span id="td-cnt">1,126 of 1,307 roles</span><span>Most recent &#9662;</span></div>
+              <div class="split">
+                <div class="list" id="td-list"></div>
+                <div class="det">
+                  <div class="dh"><img src="img/tdemo-google-d9845fa9.png" alt=""><div><b>Google</b><small>Professional, Scientific &amp; Technical Services</small></div>
+                    <span class="icb tds1"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+                    <span class="icb"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg></span>
+                    <div class="blk" id="td-tail">Tailor &amp; apply</div></div>
+                  <div class="dtitle">Senior Staff Software Engineer, AI Edge</div>
+                  <div class="dmeta">Machine Learning &amp; AI &middot; Posted 3 days ago &middot; <u>View posting &#8599;</u></div>
+                  <div class="dcols">
+                    <div class="need"><div class="nh"><h4>What you need</h4><span class="kp"><span class="on">Key parts</span><span>Full ad</span></span></div><ul>
+                      <li>Bachelor&rsquo;s degree or equivalent practical experience.</li>
+                      <li>8 years of experience designing, building, and operating large-scale distributed systems, with a focus on scalability, fault tolerance, and reliability.</li>
+                      <li>7 years of experience leading technical project strategy, ML design and optimizing end-to-end Machine Learning (e.g., model deployment, model evaluation, data processing, debugging, fine tuning).</li>
+                      <li>5 years of experience with ML infrastructure, or specialization in another ML field.</li>
+                      <li>5 years of experience with design and architecture; and testing/launching software products.</li></ul>
+                      <div class="nh tds2"><h4>Nice to have</h4></div><ul>
+                      <li>Experience in deep learning for computer vision and Natural Language Processing (NLP).</li>
+                      <li>Experience with on-device Machine Learning.</li></ul></div>
+                    <div class="glance"><h4>At a glance</h4>
+                      <div class="gk"><span>Visa</span><div class="gv" id="td-gv"><span class="ok">&#10003; Has sponsored H-1B</span><small>Green card, STEM OPT</small></div>
+                        <span>Place</span><b>Sunnyvale, CA</b><span>Type</span><b>Full-time</b><span>Level</span><b>Senior</b><span>Experience</span><b>8+ years</b><span>Education</span><b>Bachelor&rsquo;s degree or experience</b></div>
+                      <h4 class="tds3">Skills</h4>
+                      <div class="sk"><span>Natural Language Processing</span><span>Machine Learning</span><span>API</span><span>UI</span><span>Deep Learning</span><span>Go-to-Market</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <button class="tv-play" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Play the tour</span></button>
-        </figure>
+          <div class="card" id="td-c0">
+            <div class="ch"><img src="img/tdemo-google-d9845fa9.png" alt=""><div><b>Google</b><span>Visa record</span></div></div>
+            <div class="kv"><span>H-1B approved</span><span><b id="td-n1">0</b><small>2020 to 2023</small></span></div>
+            <div class="kv"><span>H-1B turned down</span><span><b>1%</b><small>2020 to 2023</small></span></div>
+            <div class="kv"><span>Green cards filed</span><span><b id="td-n2">0</b><small>2024 to 2025</small></span></div>
+            <div class="kv"><span>STEM OPT</span><span><b>Uses E-Verify</b></span></div>
+            <h4 class="tds3">Approved by year</h4>
+            <div class="yr"><span>2020</span><div class="track"><div class="fill" data-w="64"></div></div><b>5,820</b></div>
+            <div class="yr"><span>2021</span><div class="track"><div class="fill" data-w="72"></div></div><b>6,465</b></div>
+            <div class="yr"><span>2022</span><div class="track"><div class="fill" data-w="94"></div></div><b>8,445</b></div>
+            <h4 class="tds4">Also possible, by nationality</h4>
+            <div class="vchips"><span>E-3 (Australia)</span><span>H-1B1 (Chile / Singapore)</span><span>TN (Canada / Mexico)</span></div>
+            <div class="src">From public government records.</div>
+          </div>
+        </div>
+
+        <!-- 2. Resume editor -->
+        <div class="scene" id="td-s1" hidden>
+          <div class="win"><div class="side" data-on="Jobs"></div>
+            <div class="main">
+              <div class="ehead"><span class="obtn">&#8249; Back</span><div class="tt"><b>Senior Staff Software Engineer, AI Edge</b><small>Google</small></div>
+                <div class="r"><span class="tds5"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Versions</span><span class="obtn tds6">&middot;&middot;&middot;</span><span class="blk" id="td-applyb">Apply &#8599;</span></div></div>
+              <div class="tool">
+                <span><svg class="i" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg>Undo</span><span><svg class="i" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg>Redo</span><span class="vs"></span>
+                <span><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Edit text</span><span><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg>Rewrite</span><span><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6"/></svg>Shorten</span><span class="vs"></span>
+                <span><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Move up</span><span><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>Move down</span><span><svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0112 6c5 0 9 6 9 6a17 17 0 01-3 3.4M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6a8.7 8.7 0 004-1"/></svg>Hide</span><span class="vs"></span>
+                <span class="dk"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add line</span><span class="dk"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Jobs and projects</span>
+              </div>
+              <div class="canvas"><div class="page">
+                <div class="nm">John Doe</div>
+                <div class="ct">123 Main Street, Anytown, ST 00000 | (000) 000-0000 | <a>john.doe@example.com</a> | <a>In</a> | <a>GitHub</a> | <a>Blog</a></div>
+                <div class="sh">Education</div>
+                <div class="rl"><span class="org">State University</span><b>Anytown, ST</b></div>
+                <div class="rl"><span>Master of Science in Computer Science</span><span>May 20XX</span></div>
+                <ul><li>Courses: Distributed Systems, Machine Learning, Databases, Algorithms, Cloud Computing, Software Architecture</li></ul>
+                <div class="rl"><span class="org">State College</span><b>Anytown, ST</b></div>
+                <div class="rl"><span>Bachelor of Science in Information Systems</span><span>May 20XX</span></div>
+                <ul><li>Courses: Data Structures, Operating Systems, Web Development, Statistics, Computer Networks</li></ul>
+                <div class="sh">Skills</div>
+                <div id="td-skl"></div>
+                <div class="sh">Projects</div>
+                <div class="rl"><span class="org">Open-Source Reconciliation Library <span class="lnk">&#8599;</span></span><b>Anytown, ST</b></div>
+                <div class="rl"><b>Maintainer</b><b>20XX - Present</b></div>
+                <ul><li data-b="0"></li><li>Reviewed pull requests from 25 outside contributors and kept a monthly release schedule.</li></ul>
+                <div class="rl"><span class="org">Self-Serve Deployment Platform</span><b>Anytown, ST</b></div>
+                <div class="rl"><b>Lead</b><b>20XX</b></div>
+                <ul><li data-b="1"></li><li>Added one-click rollbacks and audit logs that the security team now relies on for change reviews.</li></ul>
+                <div class="sh">Experience</div>
+                <div class="rl"><span class="org">Northwind Systems</span><b>Anytown, ST</b></div>
+                <div class="rl"><b>Senior Software Engineer</b><b>Jan 20XX - Present</b></div>
+                <ul><li data-b="2"></li><li data-b="3"></li><li>Mentored four engineers and set the team&rsquo;s testing, code-review, and on-call standards.</li></ul>
+              </div></div>
+            </div>
+          </div>
+          <div class="card" id="td-c1">
+            <h4 class="tds7">Tailoring your resume</h4>
+            <div class="step" data-s="0"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Read the job description</div>
+            <div class="step" data-s="1"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Matched your experience to it</div>
+            <div class="step" data-s="2"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Rewrote the lines that matter</div>
+            <div class="step" data-s="3"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Checked it fits on one page</div>
+            <div class="rev" id="td-addw">
+              <div class="okl"><svg class="i tds8" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>One page, full<span class="g">Ready</span></div>
+              <h4 class="tds4">Words from the job, now on it</h4>
+              <div class="vchips"><span>Distributed Systems</span><span>Machine Learning</span><span>Kubernetes</span><span>API design</span><span>testing</span></div>
+            </div>
+            <div class="samp">Sample resume.</div>
+          </div>
+        </div>
+
+        <!-- 3. Autofill in the app's browser -->
+        <div class="scene" id="td-s2" hidden>
+          <div class="win"><div class="side" data-on="Jobs"></div>
+            <div class="main">
+              <div class="brow"><span class="obtn tds9">&#8249; Back</span>
+                <span class="nb"><svg class="i" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></span><span class="nb"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><span class="nb tds10"><svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6M20 4v5h-5"/></svg></span>
+                <span class="url">www.google.com/about/careers/applications/apply</span>
+                <span class="auto" id="td-autob">Autofill this page</span><span class="obtn tds11">Open in browser &#8599;</span></div>
+              <div class="cbar"><img src="img/tdemo-google-d9845fa9.png" alt="">Google <span class="tds12">Careers</span></div>
+              <div class="fview"><div class="form" id="td-form">
+                <h5>Apply for this job</h5>
+                <div class="sub">Senior Staff Software Engineer, AI Edge</div>
+                <h6>Your details</h6>
+                <div class="fg">
+                  <div class="ff"><label>First name *</label><div class="in" data-f="0"></div></div>
+                  <div class="ff"><label>Last name *</label><div class="in" data-f="1"></div></div>
+                  <div class="ff"><label>Email *</label><div class="in" data-f="2"></div></div>
+                  <div class="ff"><label>Phone *</label><div class="in" data-f="3"></div></div>
+                  <div class="ff w"><label>Location (city) *</label><div class="in" data-f="4"></div></div>
+                  <div class="ff w"><label>LinkedIn profile</label><div class="in ph" data-f="5">https://www.linkedin.com/in/</div></div>
+                </div>
+                <h6>Resume</h6>
+                <div class="ff"><label>Resume *</label><div class="file" data-f="6"><span class="cf">Choose File</span><span id="td-fname">No file chosen</span></div></div>
+                <h6>Work authorization</h6>
+                <div class="qq">Are you legally authorized to work in the United States? *</div>
+                <div class="radios" data-f="7"><label><span class="rad"></span>Yes</label><label><span class="rad"></span>No</label></div>
+                <div class="qq">Will you now or in the future require sponsorship for employment visa status (for example, H-1B)? *</div>
+                <div class="radios" data-f="8"><label><span class="rad"></span>Yes</label><label><span class="rad"></span>No</label></div>
+                <h6>A few questions</h6>
+                <div class="ff"><label>Are you at least 18 years of age? *</label><div class="in slct ph" data-f="9">Select...</div></div>
+                <div class="ff tds13"><label>How did you hear about this job? *</label><div class="in slct ph" data-f="10">Select...</div></div>
+                <div class="ff tds13"><label>Why do you want to work here? *</label><div class="in ta" id="td-why"></div></div>
+                <div class="sub2" id="td-sub2">Submit application<span class="ring" id="td-ring"></span></div>
+              </div></div>
+            </div>
+          </div>
+          <div class="card" id="td-c2">
+            <h4 class="tds14">Tracker</h4>
+            <div class="trow"><img src="img/tdemo-google-d9845fa9.png" alt=""><div class="tds15"><div class="co">Google</div><div class="t tds16">Senior Staff Software Engineer</div></div><span class="pill" id="td-pill">Filling</span></div>
+            <div class="trow"><img src="img/tdemo-pinterest-ad3dfde9.png" alt=""><div class="tds15"><div class="co">Pinterest</div><div class="t tds16">Staff Software Engineer</div></div><span class="pill ok">Applied</span></div>
+            <div class="trow"><img src="img/tdemo-nvidia-8466cc5e.png" alt=""><div class="tds15"><div class="co">NVIDIA</div><div class="t tds16">Senior Staff FinOps Engineer</div></div><span class="pill ok">Applied</span></div>
+            <div class="yt" id="td-yt">Your turn: answer &ldquo;Why do you want to work here?&rdquo;, check the rest, then click Submit. The Tracker marks it Applied.</div>
+            <div class="samp">Sample details.</div>
+          </div>
+        </div>
+
+        <div class="ptr" id="td-ptr"><svg viewBox="0 0 24 24"><path d="M4 2l15 9.5-6.6 1.3L16 20l-3 1.4-3.6-7.2L4 18.5z" fill="#1E5BFF" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="lbl" id="td-plbl"></span></div>
+      </div>
+    </div></div>
+      <div class="tabs" role="tablist" id="td-tabs">
+        <div class="tab" id="td-tab0"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">Only jobs at employers that sponsor.</button></h3><div class="bd"><p>Pick your visa in Sponsors only. Open a job and see its visa record from government data, year by year.</p><a class="lm" href="help.html#jobs">Learn more</a></div></div>
+        <div class="tab" id="td-tab1"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">A resume rebuilt for each posting.</button></h3><div class="bd"><p>Press Tailor and apply. Your resume is rewritten in the job’s own words: one page, ready to send.</p><a class="lm" href="help.html#resumes">Learn more</a></div></div>
+        <div class="tab" id="td-tab2"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">It fills the application form.</button></h3><div class="bd"><p>Press Autofill this page. A blue pointer fills each field and stops at the one only you can answer.</p><a class="lm" href="help.html#apply">Learn more</a></div></div>
       </div>
     </div>
   </div>
+  <dialog class="tdemo-dlg" id="td-dlg" aria-label="Maud's tour of the app">
+    <button class="tdemo-x" type="button" id="td-dlg-x" aria-label="Close the tour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <video id="tvVideo" controls playsinline preload="none" poster="img/tour-maud-hd-poster.webp" width="1376" height="860" aria-label="Maud's tour of the app, with her voice and captions: sponsor jobs, a tailored resume, Autofill on an application, projects and interview practice."><source src="img/tour-maud-sm.mp4" type="video/mp4"><track kind="captions" src="img/tour-maud-en-4.vtt" srclang="en" label="English" default></video>
+  </dialog>
 </section>
 
 <section class="section" id="check" aria-labelledby="check-h">
@@ -330,6 +476,7 @@
 
 <script src="sponsor_core.js" defer></script>
 <script src="script.js" defer></script>
+<script src="tour-demo.js" defer></script>
 <script src="scroll-fx.js" defer></script>
 </body>
 </html>
