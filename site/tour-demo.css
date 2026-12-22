@@ -4,12 +4,7 @@
 .tdemo{color-scheme:light;color:#111;font-size:16px;line-height:1.4;--ink:#111;--blue:#1E5BFF;
   --a-bg:#fff;--a-s2:#f1f1f3;--a-ink:#18181b;--a-ink2:#3f3f46;--a-muted:#71717a;--a-faint:#a1a1aa;--a-border:#e5e5e8;--a-good:#2f7d5d;--a-good-soft:#e6f2ec;--a-side:#f4f4f5}
 .tdemo,.tdemo *{box-sizing:border-box;min-width:0}
-.tdemo .tdemo-lede{font-size:16px;line-height:22.4px;margin:24px 0 0;color:var(--ink)}
-.tdemo .tdemo-ctas{display:flex;gap:10px;margin-top:24px;flex-wrap:wrap}
-.tdemo .tdemo-ctas a{display:inline-flex;align-items:center;height:40px;padding:0 18px;border-radius:20px;font-size:16px;text-decoration:none}
-.tdemo .tdemo-ctas .dl{background:var(--blue);color:#fff}
-.tdemo .tdemo-ctas .tour{box-shadow:inset 0 0 0 1px var(--ink);color:var(--ink)}
-.tdemo .tdemo-ctas a:focus-visible,.tdemo .tab:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.tdemo .tab:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .tdemo .fit{position:relative;width:100%;overflow:hidden}
 .tdemo .vis{position:absolute;left:0;top:0;width:1444px;height:651px;transform-origin:0 0;overflow:hidden;
   background:#d9d8d4 url(img/tdemo-desk-6db4756d.jpg) center/cover no-repeat;
@@ -208,7 +203,7 @@
 .tdemo .tab .bd p{margin:0}
 .tdemo .tab .lm{display:inline-block;margin-top:12px;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .tdemo .tab:not(.on) h3,.tdemo .tab:not(.on) .bd{opacity:.6}
-@media(max-width:900px){.tdemo .tabs{flex-direction:column}.tdemo .tab .bd{padding-bottom:28px}.tdemo .tdemo-after{margin-top:56px}}
+@media(max-width:900px){.tdemo .tabs{flex-direction:column}.tdemo .tab .bd{padding-bottom:28px}}
 .tdemo.ph .tabs{flex-direction:column}
 .tdemo.ph .tab{border:1px solid #dedbd6;border-bottom:0;padding:20px 20px 0;opacity:.6}
 .tdemo.ph .tab.on{opacity:1;background:rgb(250,249,246)}
@@ -247,7 +242,6 @@
 .tdemo .tds17{flex:1 !important;min-width:0 !important}
 .tdemo-wrap{margin:0 auto;padding-left:max(calc(8.4vw + 27px),16px,env(safe-area-inset-left,0px));padding-right:max(calc(8.4vw + 27px),16px,env(safe-area-inset-right,0px))}
 @media(max-width:900px){.tdemo-wrap{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}}
-.tdemo .tdemo-ctas a{font-family:var(--sans)}
 .tdemo .tab{cursor:pointer}
 .tdemo .tab h3 .tx{all:unset;cursor:pointer}
 .tdemo .tab h3 .tx:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:2px}
@@ -271,7 +265,6 @@
    heading over its product picture; it keeps its own look (.vals-h, .vals-big in styles.css). */
 .tdemo .pane{position:relative;z-index:1;transform-origin:50% 0;backface-visibility:hidden}
 .tdemo .ptr:not([style*="opacity"]){opacity:0}
-@media(min-width:901px){.tdemo .tdemo-after{margin-top:96px}}
 /* 4. the practice interview: "Set up your recorded interview", then the report (copied from the app) */
 .tdemo .ivm{position:relative}
 .tdemo .ivset,.tdemo .ivrep{position:absolute;inset:0;padding:16px 26px;transition:opacity .45s,visibility .45s}

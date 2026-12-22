@@ -660,9 +660,9 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .get-card .actions { margin-top: 8px; }
 .get-card .dlc { align-items: flex-start; }
 .get-peek { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
-.get-peek img { position: absolute; right: -40px; top: 56px; width: 640px; height: auto; border-radius: 12px;
+.get-peek > img { position: absolute; right: -40px; top: 56px; width: 640px; height: auto; border-radius: 12px;
   box-shadow: 0 20px 60px rgba(30, 60, 140, .25); transform: perspective(1600px) rotateY(-14deg) rotateX(6deg); }
-@media (max-width: 1100px) { .get-peek img { width: 520px; right: -140px; } }
+@media (max-width: 1100px) { .get-peek > img { width: 520px; right: -140px; } }
 @media (max-width: 900px) { .get-peek { display: none; } .get-card { min-height: 0; } }
 
 /* Home ends: who it is for, the questions, then the download card (12-18) */
@@ -873,3 +873,53 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   .ms-logos[aria-hidden] { display: none; }
   .ms-marquee { mask-image: none; -webkit-mask-image: none; }
 }
+
+/* Plans on the homepage, after the tour: the pricing page's own cards; the full table stays on pricing.html */
+.hp-h { text-align: center; font-size: clamp(26px, 3.2vw, 40px); line-height: 1.12; font-weight: 600; letter-spacing: -0.025em; color: #111; margin: 0 0 12px; }
+.hp-lede { text-align: center; color: var(--text-2); font-size: 17px; margin: 0 0 clamp(32px, 4vw, 48px); }
+.home-plans .student-line, .hp-more { text-align: center; }
+.hp-more { margin: 12px 0 0; }
+/* Wide sections (plans, check, download): as wide as the tour pane; plan cards a little larger inside */
+.wide-wrap { padding-left: max(calc(8.4vw + 27px), 16px, env(safe-area-inset-left, 0px)); padding-right: max(calc(8.4vw + 27px), 16px, env(safe-area-inset-right, 0px)); }
+.home-plans .plans { gap: 20px; }
+.home-plans .plan { padding: clamp(28px, 2.2vw, 44px); }
+.home-plans .plan .name { font-size: 22px; }
+.home-plans .plan .amt { font-size: clamp(40px, 2.8vw, 52px); }
+.home-plans .plan .per { font-size: 16px; }
+.home-plans .plan .feats li { font-size: 16px; }
+.home-plans .student-line { font-size: 16px; margin-top: 24px; }
+@media (max-width: 900px) { .wide-wrap { padding-left: max(5vw, 16px, env(safe-area-inset-left, 0px)); padding-right: max(5vw, 16px, env(safe-area-inset-right, 0px)); } }
+@media (max-width: 1380px) and (min-width: 641px) { .home-plans .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* The download card is tour-wide now: the app picture grows with it so the middle never sits empty. */
+@media (min-width: 1101px) { .get-end .get-peek > img { width: clamp(640px, 46%, 860px); } }
+/* Check an employer + Download: full-bleed bands, edge to edge like the mission strip; content stays on the tour's edges. */
+.wide-wrap { --wg: max(calc(8.4vw + 27px), 16px); }
+@media (max-width: 900px) { .wide-wrap { --wg: max(5vw, 16px); } }
+#check .check-card, .get-end .get-card { margin-inline: calc(-1 * var(--wg)); padding-inline: var(--wg); border-radius: 0; border-left: 0; border-right: 0; }
+/* Warm the lower homepage to match the cream hero and the stone mission strip (12-22 mock). */
+#check .check-card, .get-end .get-card { background: #F0EFEB; border-color: #E4E2DC; }
+.home-plans .plan { background: #FAF9F6; border-color: #E9E6E0; }
+.home-plans .plan.rec { border-color: #1E5BFF; }
+/* The download band's coded app window (get-app.js): tilts from flat into its resting lean on scroll. */
+.get-end .get-peek .gp-stage { position: absolute; top: 56px; right: -4%; transform-origin: 50% 50%; }
+.get-end .gp-app { width: 1060px; height: 690px; transform-origin: 0 0; }
+.get-end .gp-app .win { position: relative; left: 0; top: 0; transform: none; box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 24px 70px rgba(40,36,20,.16); }
+/* Download band copy (12-22): the hero's order, left-aligned and centred in a taller band: title, OS tabs, button, trial note. */
+.get-end .get-card { display: flex; align-items: center; position: relative; overflow: hidden; min-height: clamp(440px, 34vw, 600px); padding-block: clamp(64px, 7vw, 104px); }
+.get-copy { position: relative; z-index: 1; max-width: 760px; }
+.get-end .get-copy .dlc { margin-top: 32px; align-items: flex-start; }
+.get-end .get-copy .dlc-row { margin-top: 20px; }
+.get-end .get-note { margin-top: 16px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); }
+.get-end .get-peek .gp-stage { top: 50%; margin-top: calc(-0.36 * var(--gp-h, 600px)); }
+@media (max-width: 640px) { .get-end .get-card { min-height: 0; } }
+.get-end .get-copy .dlc-row { align-items: center; justify-content: flex-start; gap: 14px 22px; flex-wrap: wrap; }
+.get-end .get-copy .dlc-row .get-note { margin: 0; }
+.get-end .get-copy .dlc, .get-end .get-copy .dlc-row { width: auto; max-width: 100%; }
+@media (max-width: 640px) { .get-end .get-copy .dlc-row { align-items: flex-start; } }
+.get-end .get-card > .get-copy { max-width: 760px; }
+/* The download band's depth (12-22): a soft light behind the window on the stone band, the window's
+   blue-tinted drop shadow from the old screenshot, and its left edge fading into the band. */
+#check .check-card { background: #F0EFEB; }
+.get-end .get-card { background: radial-gradient(ellipse 60% 90% at 78% 40%, #FAF9F6 0%, rgba(250,249,246,0) 70%), #F0EFEB; }
+.get-end .gp-app .win { box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 30px 80px rgba(30,60,140,.22), 0 8px 24px rgba(30,60,140,.08); }
+.get-end .get-peek .gp-stage::after { content: ""; position: absolute; top: -2px; bottom: -2px; left: -2px; width: 14%; pointer-events: none; background: linear-gradient(90deg, rgba(240,239,235,.85), rgba(240,239,235,0)); }
