@@ -1,6 +1,6 @@
 """The homepage opens on the live tour (2026-12-22, Kofi): right under the download button, the coded
 tour starts leaning back like a half-closed laptop, swings up flat as the page scrolls, and only then
-plays. The live-roles heading sits above the tour; its line and its buttons follow it. The still hero picture and its
+plays. A one-line heading sits above the tour; its line and its buttons follow it. The live count heads Check an employer. The still hero picture and its
 wall photo are gone."""
 
 from __future__ import annotations
@@ -25,14 +25,25 @@ def test_tour_comes_right_after_the_hero():
     assert not list((SITE / "img").glob("hshot-*")) and not list((SITE / "img").glob("hero-wall-*"))
 
 
-def test_live_roles_heading_opens_the_tour():
-    """(2026-12-22, Kofi) The live count heads the section, above the tilted app, like intercom.com's
-    heading over its product picture; the line and the buttons still close it. Said once."""
+def test_one_line_heading_opens_the_tour():
+    """(2026-12-22, Kofi) One short line heads the tour, like intercom.com's "Two products, one seamless
+    experience" over its product picture; the line and the buttons still close it."""
     sec = HTML[HTML.index('id="product"'):]
     order = [sec.index(x) for x in ('id="product-h"', 'id="td-pane"', 'id="td-tabs"', 'class="tdemo-lede"', 'id="td-tour"')]
     assert order == sorted(order)
-    assert HTML.count('id="live-roles"') == 1
     h = sec[sec.index('id="product-h"'):sec.index("</h2>")]
+    assert 'class="tdemo-h"' in h and "live-roles" not in h
+    words = re.sub(r"<[^>]+>", "", h.split(">", 1)[1]).split()
+    assert len(words) <= 8
+    assert '<span class="soft">' in h, "two-tone like intercom.com: the first phrase grey"
+
+
+def test_live_roles_count_heads_check_an_employer():
+    """(2026-12-22, Kofi) The live count of roles moved down to sit above Check an employer, centred."""
+    assert HTML.count('id="live-roles"') == 1
+    chk = HTML[HTML.index('id="check"'):]
+    assert chk.index('id="live-roles"') < chk.index('class="check-card"') < chk.index('id="check-h"')
+    h = chk[chk.index('class="vals-h roles-h"'):chk.index("</h2>")]
     assert 'class="vals-big"' in h and "at sponsoring employers." in h
 
 
