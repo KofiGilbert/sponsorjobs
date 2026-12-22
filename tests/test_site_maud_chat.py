@@ -24,7 +24,7 @@ except ImportError:                                   # run from the tests folde
 # Page-aware opening lines (Kofi, 12-21, after Nielsen Norman Group): plans on pricing, jobs elsewhere.
 GREETINGS = ("Hi there! Questions about plans or the free trial? Ask me or pick an option below.",
              "Hi there! Want help finding US jobs that sponsor visas? Ask me or pick an option below.")
-CHIPS = ["Start my free trial", "Find sponsor jobs", "Tailor my resume", "STEM OPT help"]
+CHIPS = ["How do I find jobs that sponsor visas?", "What do I get with the free trial?", "How do I tailor my resume to a job?", "How do I find STEM OPT jobs?"]
 
 
 def _strings() -> list[str]:
