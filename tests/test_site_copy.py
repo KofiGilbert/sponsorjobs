@@ -261,7 +261,7 @@ def test_home_features_section_is_whole():
     pop-up with captions. No inline styles anywhere in it: the CSP allows style-src 'self' only."""
     html = (SITE / "index.html").read_text(encoding="utf-8")
     sec = re.search(r'<section class="section tdemo-sec" id="product".*?</section>', html, re.S).group(0)
-    assert 'id="live-roles"' in sec, "the heading keeps the live count of roles"
+    assert 'id="product-h"' in sec, "one short line heads the tour"
     tabs = re.findall(r'<div class="tab" id="td-tab(\d)">.*?<button class="tx" type="button" role="tab"[^>]*>([^<]+)</button>'
                       r'</h3><div class="bd"><p>([^<]+)</p><a class="lm" href="([^"]+)">Learn more</a>', sec)
     assert [t[0] for t in tabs] == ["0", "1", "2", "3"], "four tabs: Jobs, a tailored resume, Autofill, Interview"
