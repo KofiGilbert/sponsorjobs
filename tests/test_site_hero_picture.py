@@ -33,7 +33,7 @@ def test_live_roles_heading_opens_the_tour():
     assert order == sorted(order)
     assert HTML.count('id="live-roles"') == 1
     h = sec[sec.index('id="product-h"'):sec.index("</h2>")]
-    assert 'class="soft"' in h and "at sponsoring employers." in h
+    assert 'class="vals-big"' in h and "at sponsoring employers." in h
 
 
 def test_tour_tilts_open_and_plays_once_flat():

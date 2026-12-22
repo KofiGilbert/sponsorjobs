@@ -267,10 +267,9 @@
 /* The tour opens the page, under the download button: it starts leaning back like a half-closed laptop
    and swings up flat as the page scrolls (scroll-fx.js); it plays once flat. The live-roles heading sits above it. */
 .tdemo-sec{padding-top:8px}
-/* (2026-12-22) The live-roles heading opens the section, above the tilted app, like intercom.com's
-   "Two products, one seamless experience": grey lead, black end, left edge on the app's. */
-.roles-h{font-size:clamp(26px,2.4vw,44px);line-height:1.1;font-weight:500;letter-spacing:-0.03em;margin:48px 0 40px;color:var(--text);font-variant-numeric:tabular-nums;text-wrap:balance}
-.roles-h .soft{color:var(--text-3)}
+/* (2026-12-22) The live-roles heading opens the section, centred above the tilted app, like intercom.com's
+   heading over its product picture; it keeps its own look (.vals-h, .vals-big in styles.css). */
+.roles-h{text-align:center;margin:48px 0 40px}
 @media(max-width:900px){.roles-h{margin:32px 0 28px}}
 .tdemo .pane{position:relative;z-index:1;transform-origin:50% 0;backface-visibility:hidden}
 .tdemo .ptr:not([style*="opacity"]){opacity:0}
