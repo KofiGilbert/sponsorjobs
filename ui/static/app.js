@@ -15284,7 +15284,7 @@
     autofill: ["plan.fillH", "Autofill comes with a plan", "plan.fillP", "Maud fills job applications for you, top to bottom."],
     agent: ["plan.agentH", "The apply agent comes with a plan", "plan.agentP", "It finishes applications for you while you watch."],
     paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
-    trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
+    trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to try the whole app for 7 days. It ends sooner once your 3 tailored resumes are used."],
     trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "Choose a plan to keep using SponsorJobs."],
     // the one-time notice when a trial ran out (maybeTrialNotice), and the same refusal for an
     // account that never had a trial here: it is never told its trial ended

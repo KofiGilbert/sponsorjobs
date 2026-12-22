@@ -3,9 +3,9 @@ id: free-trial
 title: The free trial
 section: Getting started
 sources: [site/help.html#is-there-a-free-trial, site/pricing.html, ui/static/locales/en.json]
-updated: 2026-12-21
+updated: 2026-12-22
 ---
-Yes, there is a free trial. It lasts 7 days or 3 tailored resumes, whichever comes first, and needs no card. You start it by confirming your email in the app.
+Yes, there is a free trial: the whole app for 7 days, with no card. It ends after 7 days, or sooner once your 3 tailored resumes are used. You start it by confirming your email in the app.
 
 The trial is the whole app with limits:
 

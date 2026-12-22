@@ -17,4 +17,4 @@ It is a desktop app for macOS on Apple Silicon and Windows 10 or later. In one a
 
 How is it different from LinkedIn or Indeed? Every job shows whether the employer has sponsored visas before, and the same app tailors your resume, fills in the application and helps you practise interviews.
 
-The free trial lasts 7 days or 3 tailored resumes, whichever comes first. No card needed.
+The free trial is the whole app for 7 days, with no card. It ends sooner once your 3 tailored resumes are used.
