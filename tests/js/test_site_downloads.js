@@ -84,6 +84,17 @@ const shot = async (p, n) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: tru
     const r = await page(MAC, "x86");
     await r.goto(BASE + "/index.html");
     await r.waitForFunction(() => document.querySelector("#dlc .dlc-main").href.endsWith("x64.dmg"));
+    // ---- a phone can't run the app: an iPhone ("like Mac OS X") gets the platforms line, a Mac doesn't,
+    // and Pricing stays in the nav on a 390px phone (2026-12-22)
+    assert(!(await r.$("#dlc .dlc-phone")), "no phone line on a Mac");
+    const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+    const ph = await page(IPHONE, null);
+    await ph.setViewportSize({ width: 390, height: 844 });
+    await ph.goto(BASE + "/index.html");
+    await ph.waitForSelector("#dlc .dlc-phone");
+    assert((await ph.textContent("#dlc .dlc-phone")) === "Available for macOS, Windows and Linux.", "phone line");
+    assert(await ph.isVisible(".nav-pricing"), "Pricing in the phone nav");
+    await shot(ph, "home-iphone");
     assert(!errors.length, "page errors: " + errors.join(" | "));
   } finally { await browser.close(); srv.close(); }
   console.log("ok");

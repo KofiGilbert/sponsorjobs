@@ -219,8 +219,12 @@ function wireEmployerPanel() {
 }
 
 // ---- 3. downloads ------------------------------------------------------------------------
+// A phone or tablet can't run the app. iPhones say "like Mac OS X" and iPads ask for the desktop
+// site as a Mac, so both were being handed a .dmg; they now get "phone" (Cursor shows phones a
+// plain Download, Linear one line naming the platforms).
 function detectOS() {
   const ua = navigator.userAgent || "";
+  if (/iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return "phone";
   if (/Windows/i.test(ua)) return "win";
   if (/Macintosh|Mac OS X/i.test(ua)) return "mac";
   if (/Linux|X11|CrOS/i.test(ua) && !/Android/i.test(ua)) return "linux";
@@ -287,6 +291,12 @@ function wireOneDownloadControl(root, n) {
   const dlState = { os: "mac", picked: { mac: "mac-arm64" } };
   const detected = detectOS();
   if (detected && DL_MENU[detected]) dlState.os = detected;
+  if (detected === "phone" && !root.querySelector(".dlc-phone")) {
+    const note = document.createElement("p");
+    note.className = "dlc-note dlc-phone";
+    note.textContent = "Available for macOS, Windows and Linux.";
+    root.appendChild(note);
+  }
   macChip().then((chip) => { if (chip === "x64") { dlState.picked.mac = "mac-x64"; render(); } });
 
   const check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
