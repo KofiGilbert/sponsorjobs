@@ -364,7 +364,8 @@ async function sendText(page, text) {
     fakeF.teamSays(await pF.evaluate(() => sessionStorage.getItem("sj_maud_session")), "Thanks, we will look into it.");
     await pF.keyboard.press("Escape");
     await pF.click(".mc-bubble");
-    await pF.waitForSelector(".mc-msg.is-team");
+    // the poll here is the real 30 s one: opening the chat must look for replies at once
+    await pF.waitForSelector(".mc-msg.is-team", { timeout: 5000 });
     assert((await pF.textContent(".mc-msg.is-team .mc-by")) === "SponsorJobs team", "no author: the team label");
     assert(await pF.locator(".mc-msg.is-team .mc-by-av").count() === 0, "no author: no face on the reply");
     assert(await pF.locator(".mc-msg.is-joined").count() === 0, "no author: no joined line");

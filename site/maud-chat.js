@@ -696,7 +696,8 @@
     hideToast();
     if (st.unread) { st.unread = 0; save(); }
     showUnread();
-    if (withTeam()) startPoll();
+    // a reply may already be waiting: look now, not at the next 30 s check
+    if (withTeam()) { if (pollTimer) poll(); else startPoll(); }
     scrollEnd();
     var f = formLi && formLi.querySelector("input");
     (f || input).focus({ preventScroll: true });
