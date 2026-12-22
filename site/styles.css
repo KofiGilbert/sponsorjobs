@@ -193,7 +193,7 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .hero-note svg { width: 18px; height: 18px; flex: none; }
 .hero-note svg circle { fill: var(--text); }
 .hero-note svg path { fill: none; stroke: var(--bg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-/* Intercom-style frame: a quiet line over the heading, the first words in grey, pictures on the edges, corner marks */
+/* Intercom-style frame: a quiet line over the heading, the first words in grey, pictures on the edges (made with Gemini, 2026-12-22), corner marks */
 .hero-eye { margin: 0 0 20px; font-size: 15px; color: var(--text-3); }
 .hero .h-xl { font-size: clamp(40px, 4.3vw, 88px); line-height: 1.02; letter-spacing: -0.035em; font-weight: 500; }
 .hero .h-xl .soft { color: var(--text-3); }
@@ -201,10 +201,10 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .hero > .wrap { position: relative; z-index: 1; }
 .hero-art { position: absolute; inset: 0; pointer-events: none; overflow: clip; }
 .ha { position: absolute; display: block; height: auto; object-fit: cover; }
-.ha-1 { left: 4%; top: 13%; width: clamp(180px, 15vw, 300px); aspect-ratio: 600 / 773; }
-.ha-2 { left: 0; top: 44%; width: clamp(120px, 9.5vw, 190px); aspect-ratio: 560 / 778; }
-.ha-3 { right: 0; top: 17%; width: clamp(200px, 17vw, 330px); aspect-ratio: 600 / 533; }
-.ha-4 { right: 4.5%; top: 50%; width: clamp(150px, 12vw, 240px); aspect-ratio: 600 / 514; }
+.ha-1 { left: 4%; top: 13%; width: clamp(180px, 15vw, 300px); aspect-ratio: 3 / 4; }
+.ha-2 { left: 0; top: 44%; width: clamp(120px, 9.5vw, 190px); aspect-ratio: 560 / 749; }
+.ha-3 { right: 0; top: 17%; width: clamp(200px, 17vw, 330px); aspect-ratio: 4 / 3; }
+.ha-4 { right: 4.5%; top: calc(17% + clamp(200px, 17vw, 330px) * 0.75); width: clamp(150px, 12vw, 240px); aspect-ratio: 4 / 3; }
 .hm { position: absolute; width: 8px; height: 8px; background: var(--text); }
 .hm-tl { left: 24px; top: 24px; } .hm-tr { right: 24px; top: 24px; }
 .hm-bl { left: 24px; bottom: 24px; } .hm-br { right: 24px; bottom: 24px; }
