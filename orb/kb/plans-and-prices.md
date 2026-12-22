@@ -7,7 +7,7 @@ updated: 2026-12-21
 ---
 There is a free trial, pay as you go credit and monthly plans. The pricing page has every price. Buy a plan or credit inside the app: click Upgrade on Home, or open your account menu and choose Upgrade plan.
 
-- Free trial, $0: 3 tailored resumes or 7 days, every sponsor job, Autofill and one 5-minute live interview. No card needed.
+- Free trial, $0: the whole app for 7 days, with every sponsor job, 3 tailored resumes, Autofill and one 5-minute live interview. No card needed.
 - Pay as you go: 150 credits for $15. A tailored resume uses 15 credits, a live interview 120.
 - Standard, $49 a month: every sponsor job with daily alerts, 60 tailored resumes, Autofill, 3 live interviews of 20 minutes, 20 recorded practice interviews and 3 projects a month.
 - Pro, $119 a month: everything in Standard, plus 100 tailored resumes, 5 live interviews, 40 recorded practice interviews and 6 projects a month.

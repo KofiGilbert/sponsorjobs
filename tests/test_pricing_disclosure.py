@@ -117,7 +117,9 @@ def test_the_website_shows_the_plans_and_says_they_renew():
     for gone in ("Price", "Renews"):
         assert not re.search(r'<th scope="row">%s</th>' % gone, PRICING), gone
     assert "Cancel anytime" not in PRICING and "$33" not in text
-    assert "Free trial" in text and "3 tailored resumes or 7 days" in text
+    # the trial reads as the whole app (2026-12-22), and both of its limits stay on the page
+    assert "Free trial" in text and "3 tailored resumes" in text and "/ 7 days" in text
+    assert "the whole app for 7 days" in text and "ends sooner once your 3 tailored resumes are used" in text
 
 
 def _cell(html: str) -> str:
