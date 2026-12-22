@@ -243,112 +243,16 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .section-head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
 .section-head .lede { margin-top: 12px; }
 
-/* ---------- features: text scrolls past a pinned app window (the jetbrains.com "values" block) ----------
-   Geometry read off jetbrains.com with a script: heading 43px/49px 600 with 79px/71px digits; a 96px gap;
-   a 4px rail pinned 170px from the top, 500px tall, its thumb one fifth of that; text 480px wide at 48px
-   from the rail, 35px/42px headings and 20px/28px copy with 24px between; each block 64px down and
-   296px of air below; the window 750px wide (ratio 1.4634), 16px corners, pinned at 170px, allowed to
-   run off the right edge of the viewport; a small product tab sits on its top left corner. */
-#product { overflow-x: clip; }
-.vals-h { font-size: 43px; line-height: 49px; font-weight: 600; letter-spacing: -0.001em; margin: 0; text-wrap: balance; }
-.vals-big { font-size: 79px; line-height: 71px; font-weight: 500; vertical-align: -6px; padding: 0 2px; font-variant-numeric: tabular-nums; }
-.vals { position: relative; display: flex; margin-top: 96px; }
-.vals-rail { position: sticky; top: 170px; height: 500px; width: 0; flex: none; }
-.vals-rail::before { content: ""; position: absolute; left: 0; top: 0; width: 4px; height: 100%; border-radius: 2px; background: var(--card-line); }
-.vals-thumb { position: absolute; left: 0; top: 0; width: 4px; height: 20%; border-radius: 2px; background: var(--text); transform: translateY(calc(var(--i, 0) * 100%)); transition: transform .2s var(--ease); }
-.vals-text { flex: 1; padding: 0 98px 0 48px; min-width: 0; }
-.val { padding: 64px 0 296px; opacity: .35; transition: opacity .3s var(--ease); }
-.val.is-on { opacity: 1; }
-.val h3 { font-size: 35px; line-height: 42px; font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
-.val p { font-size: 20px; line-height: 28px; margin: 24px 0 0; color: var(--text); }
-.vals-media { position: sticky; top: 170px; width: min(731px, 60.9%); flex: none; height: fit-content; }   /* 731px: JetBrains' 750 less our band's own corners; it ends on the column's right edge */
-.vals-frames { position: relative; width: 100%; aspect-ratio: 16 / 10; margin: 0; overflow: hidden; background: var(--shot-bg); box-shadow: var(--shadow); }
-.vals-frames video { display: block; width: 100%; height: 100%; object-fit: cover; }
-.vals-tag {
-  position: absolute; left: 24px; bottom: 100%; z-index: 2; display: flex; align-items: center; gap: 12px;
-  padding: 5px 11px; border: 1px solid var(--text); border-bottom: 0; border-radius: 6px 6px 0 0;
-  background: var(--card); color: var(--text); font: 600 16px/24px var(--sans); white-space: nowrap;
-}
-.vals-tag svg { width: 28px; height: 28px; flex: none; }
-.vals-tag svg[hidden] { display: none; }   /* the UA's [hidden] rule covers HTML elements only, not SVG */
-.vals-tag span { display: none; }
-.vals-tag span.is-on { display: inline; }
-/* ---------- the tour video (the pinned window's one picture) ----------
-   Maud's tour of the app, 16:10 like the recording. Its controls sit on the picture in black and
-   white: a pause button (WCAG 2.2.2) and Tap for sound, the one control in the logo blue while the tour
-   is muted. Maud's words show as captions from the WebVTT track, drawn here so they match the site's
-   type. A centre Play button shows when nothing plays by itself: on a phone, for people who asked
-   for less motion, and after the end. Sizes follow the window's width. */
-.tv { container-type: inline-size; }
-.tv-cap { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
-  margin: 0; padding: .3em .7em; border-radius: 6px; background: rgba(0, 0, 0, .78); color: #FFFFFF; text-align: center;
-  font: 500 clamp(12px, 2.25cqw, 16px)/1.45 var(--sans); white-space: pre-line; pointer-events: none; }
-.tv-cap:empty, .tv[data-mode="idle"] .tv-cap { display: none; }
-/* every cue is one line of 42 characters or fewer; on the smallest phones the type steps down so it stays one line */
-@container (max-width: 280px) { .tv-cap { font-size: 10.5px; max-width: calc(100% - 8px); padding-inline: .5em; } }
-/* bottom left, over the app's Account corner, the one spot the tour never points at; the captions sit above it */
-.tv-bar { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 8px; }
-.tv-bar[hidden] { display: none; }
-.tv-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; min-width: 44px; padding: 0 16px 0 13px;
-  border: 0; border-radius: 999px; background: rgba(0, 0, 0, .78); color: #FFFFFF; font: 600 15px/1 var(--sans); cursor: pointer; }
-.tv-btn svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
-.tv-btn svg .s { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
-.tv-pause { padding: 0; }
-.tv-pause .i-play, .tv[data-paused] .tv-pause .i-pause { display: none; }
-.tv[data-paused] .tv-pause .i-play { display: block; }
-/* muted: the crossed-out speaker and "Tap for sound"; with sound on: the speaker with waves and "Mute" */
-.tv-sound .i-on, .tv[data-mode="listen"] .tv-sound .i-off { display: none; }
-.tv[data-mode="listen"] .tv-sound .i-on { display: block; }
-.tv[data-mode="scroll"] .tv-sound { background: var(--accent); }
-/* once, when the tour first plays muted: three soft rings out of the blue button, about 2.7 s */
-.tv-sound.is-nudge { animation: tv-nudge .9s ease-out 3; }
-@keyframes tv-nudge {
-  0% { box-shadow: 0 0 0 0 rgba(30, 91, 255, .65), 0 0 0 0 rgba(255, 255, 255, .9); }
-  100% { box-shadow: 0 0 0 14px rgba(30, 91, 255, 0), 0 0 0 0 rgba(255, 255, 255, 0); }
-}
-@media (prefers-reduced-motion: reduce) { .tv-sound.is-nudge { animation: none; } }
-.tv-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 10px;
-  height: 52px; padding: 0 22px 0 18px; border: 0; border-radius: 999px; background: #FFFFFF; color: #111114;
-  font: 600 16px/1 var(--sans); box-shadow: 0 6px 24px rgba(0, 0, 0, .28); cursor: pointer; }
-.tv-play[hidden] { display: none; }
-.tv-play svg { width: 22px; height: 22px; fill: currentColor; }
-.tv button:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; box-shadow: 0 0 0 4px #111114; }
-.vals-step { all: unset; cursor: pointer; }
-.vals.is-live .val { cursor: pointer; }
-.vals-step:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; border-radius: 4px; }
-
-/* ---------- colour: the calm band under the window, one blue accent ----------
-   The app window sits on the same neutral band as the hero's screenshot. One accent, the app's
-   pointer blue, on the rail thumb, the tab's icon and the big figure. */
-.vals-big { color: var(--text); }
-.vals-thumb { background: var(--accent); }
-.vals-media { padding: 28px; border-radius: 24px; background: var(--band); box-shadow: inset 0 0 0 1px var(--band-line); }
-.vals-frames { border-radius: 12px; }
-.vals-tag { left: 28px; border-color: var(--card-line); background: var(--card); border-radius: 8px 8px 0 0; }
-.vals-tag svg { color: var(--accent); }
+/* ---------- features: the coded tour (tour-demo.css draws it; intercom.com's tabbed section) ----------
+   The heading keeps the live count of roles set big; everything under it lives in tour-demo.css. */
+.vals-h { font-size: 43px; line-height: 49px; font-weight: 600; letter-spacing: -0.001em; margin: 0; text-wrap: balance; color: var(--text); }
+.vals-big { font-size: 79px; line-height: 71px; font-weight: 500; vertical-align: -6px; padding: 0 2px; font-variant-numeric: tabular-nums; color: var(--text); }
 @media (max-width: 960px) {
   .check-card::before { display: none; }
   .emp-stat b { font-size: 40px; }
-  .val:last-child { padding-bottom: 0; }
   #check::before { margin-bottom: 48px; }
   .vals-h { font-size: 32px; line-height: 38px; }
   .vals-big { font-size: 56px; line-height: 52px; vertical-align: -4px; }
-  /* One plain video above the steps: no pinning, nothing follows the scroll, a Play button starts it. */
-  .vals { display: flex; flex-direction: column; margin-top: 48px; }
-  .vals-rail, .vals-tag { display: none; }
-  .vals-media { order: -1; position: static; width: 100%; padding: 14px; border-radius: 18px; }
-  .vals-frames { border-radius: 10px; }
-  .vals-text { width: 100%; padding: 0; }
-  .val { padding: 0; margin-top: 48px; opacity: 1; position: relative; }
-  .val h3 { font-size: 26px; line-height: 32px; }
-  .val p { font-size: 17px; line-height: 25px; margin-top: 14px; }
-  /* a phone's video is a third as wide: smaller buttons, each still a 44px target */
-  .tv-bar { left: 8px; bottom: 8px; gap: 6px; }
-  .tv-btn { height: 34px; min-width: 34px; padding: 0 12px 0 10px; gap: 6px; font-size: 13px; }
-  .tv-btn::after { content: ""; position: absolute; inset: -5px; }
-  .tv-btn svg { width: 16px; height: 16px; }
-  .tv-cap { bottom: 50px; max-width: calc(100% - 16px); }
-  .tv-play { height: 44px; font-size: 15px; padding: 0 18px 0 14px; }
 }
 
 /* ---------- check an employer ---------- */
@@ -610,10 +514,6 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 960px) {
-  .tabs { grid-template-columns: 1fr; }
-  .tablist { position: static; flex-direction: row; overflow-x: auto; gap: 6px; }
-  .tab { width: auto; flex: 0 0 auto; padding: 10px 16px; font-size: 16px; border-radius: 999px; }
-  .tab[aria-selected="true"] { box-shadow: none; background: var(--pill-bg); color: var(--pill-fg); }
   .check-card { grid-template-columns: minmax(0, 1fr); padding: 32px; gap: 24px; }
   .cards, .plans { grid-template-columns: minmax(0, 1fr); }
   .footer .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -665,7 +565,7 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: 0s !important; }
-  .btn:active, .tab:active, .nav-links > a:not(.btn):active, .emp .try button:active, .dlc-pill:active { transform: none; }
+  .btn:active, .nav-links > a:not(.btn):active, .emp .try button:active, .dlc-pill:active { transform: none; }
   .panel.is-entering { animation: fade-in .16s ease both; }
   .dlc-menu { animation: fade-in .16s ease both; }
   .faq details p { animation: fade-in .16s ease both; }
