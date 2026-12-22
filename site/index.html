@@ -94,7 +94,7 @@
   <div class="tdemo-wrap">
     <div class="tdemo" id="td-root">
       <!-- A drawing of the real app in HTML, so its text stays sharp at any size; tour-demo.js plays it. -->
-      <div class="pane" id="td-pane"><div class="fit" id="td-fit" role="img" aria-label="The SponsorJobs app at work: the Jobs list filtered to H-1B sponsors with Google's visa record, a resume being tailored to the job, and Autofill filling the application form.">
+      <div class="pane" id="td-pane"><div class="fit" id="td-fit" role="img" aria-label="The SponsorJobs app at work: the Jobs list filtered to H-1B sponsors with Google's visa record, a resume being tailored to the job, Autofill filling the application form, and a practice interview built from the job with its scored report.">
       <div class="vis" id="td-vis" >
 
         <!-- 1. Jobs -->
@@ -269,6 +269,75 @@
           </div>
         </div>
 
+        <!-- 4. A practice interview built from the job, then its report -->
+        <div class="scene" id="td-s3" hidden>
+          <div class="win"><div class="side" data-on="Interview"></div>
+            <div class="main ivm">
+              <div class="ivset" id="td-ivset">
+                <span class="obtn ivback">&#8249; Interview prep</span>
+                <h3 class="ivh">Set up your recorded interview</h3>
+                <div class="ivbox">
+                  <div class="ivform">
+                    <label>Role</label><div class="in ph" id="td-ivrole">Role you&rsquo;re interviewing for, e.g. Data Analyst</div>
+                    <label>Job description</label><div class="in ta ivjd ph" id="td-ivjd">Paste the job description</div>
+                    <label>Resume</label>
+                    <div class="ivres"><span class="obtn" id="td-ivatt">Attach the resume you used</span><span id="td-ivfile">PDF, DOCX, or an image. Optional, it sharpens the questions.</span></div>
+                    <span class="ivgo" id="td-ivgo">Start interview</span>
+                  </div>
+                  <div class="ivwhat">
+                    <div class="ivlab">What happens</div>
+                    <div class="ivw"><span class="nm">1</span><div><b>Camera and mic check</b>See and hear yourself first.</div></div>
+                    <div class="ivw"><span class="nm">2</span><div><b>One practice question</b>Not scored. Settle in.</div></div>
+                    <div class="ivw"><span class="nm">3</span><div><b>Five questions from this job</b>30 seconds to think, 2 minutes to answer, one retake each.</div></div>
+                    <div class="ivw"><span class="nm">4</span><div><b>Your report</b>A score, what to fix first, and every answer reviewed.</div></div>
+                  </div>
+                </div>
+              </div>
+              <div class="ivrep" id="td-ivrep">
+                <span class="obtn ivback">&#8249; Interview prep</span>
+                <div class="a2e">Recorded interview &middot; 14 min</div>
+                <div class="a2h"><h3>Senior Staff Software Engineer, AI Edge <span>Google</span></h3><span class="a2p">Passed</span></div>
+                <div class="a2s">
+                  <div><div class="a2e">Overall</div><div class="a2v"><b id="td-iv0">0</b><small>/100</small></div><div class="a2n"><span class="ok">Strong.</span> The bar is 70</div></div>
+                  <div><div class="a2e">Pace</div><div class="a2v"><b id="td-iv1">0</b><small> wpm</small></div><div class="a2n"><span class="ok">Good pace.</span> Aim for 140 to 160</div></div>
+                  <div><div class="a2e">Fillers</div><div class="a2v"><b id="td-iv2">0</b><small>/min</small></div><div class="a2n">28 in 14 minutes</div></div>
+                  <div><div class="a2e">Complete stories</div><div class="a2v"><b id="td-iv3">0</b><small> of 5</small></div><div class="a2n">Situation, Task, Action, Result</div></div>
+                </div>
+                <p class="a2w">Clear stories with real numbers. Two answers ran long before the result.</p>
+                <div class="a2two">
+                  <div class="a2c"><div class="a2e">Fix these first</div><ol>
+                    <li id="td-ivfix"><b>Lead with the result.</b>Say the outcome in your first sentence, then explain how.</li>
+                    <li><b>Name your own part.</b>You said we for most of the launch story.</li>
+                    <li><b>Close each answer.</b>End on what changed, not on the next task.</li></ol></div>
+                  <div class="a2c"><div class="a2e">By skill</div>
+                    <div class="a2k"><span>ML systems</span><span class="a2bar"><b data-w="84"></b></span><span class="ok">84</span></div>
+                    <div class="a2k"><span>System design</span><span class="a2bar"><b data-w="79"></b></span><span class="ok">79</span></div>
+                    <div class="a2k"><span>Communication</span><span class="a2bar"><b data-w="72"></b></span><span class="ok">72</span></div></div>
+                </div>
+                <div class="a2t"><span class="on">Questions <span class="ct">5</span></span><span>Transcript</span><span>What to cover next time</span><span>Progress</span></div>
+                <div class="a2q">
+                  <div class="a2r a2open"><span class="n">01</span><span class="q">Tell me about an ML model you shipped on a device.</span><span class="c">ML systems</span><span class="s"><span class="dot"></span><span class="ok">Strong</span><b>82</b><small>/100</small></span></div>
+                  <div class="a2b"><div><div class="a2e">What you said</div><p class="said">We moved the wake-word model onto the phone and cut response time by 40 percent.</p></div><div><div class="a2e">Feedback</div><p>Strong result. Say which part you built yourself.</p></div></div>
+                  <div class="a2r"><span class="n">02</span><span class="q">How would you cut a model&rsquo;s latency in half?</span><span class="c">System design</span><span class="s"><span class="dot"></span><span class="ok">Strong</span><b>76</b><small>/100</small></span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="card" id="td-c3">
+            <h4 class="tds7">Questions from this job</h4>
+            <p class="ivwait" id="td-ivwait">Built from the job description you paste.</p>
+            <div class="step iq" data-q="0"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>Tell me about an ML model you shipped on a device.</span></div>
+            <div class="step iq" data-q="1"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>How would you cut a model&rsquo;s latency in half?</span></div>
+            <div class="step iq" data-q="2"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>Walk me through a system you scaled.</span></div>
+            <div class="step iq" data-q="3"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>When did you disagree on an ML design?</span></div>
+            <div class="step iq" data-q="4"><span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>How do you test a model before launch?</span></div>
+            <div class="rev" id="td-ivdone">
+              <div class="okl"><svg class="i tds8" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Your report<span class="g">78/100</span></div>
+            </div>
+            <div class="samp">Sample interview.</div>
+          </div>
+        </div>
+
         <div class="ptr" id="td-ptr"><svg viewBox="0 0 24 24"><path d="M4 2l15 9.5-6.6 1.3L16 20l-3 1.4-3.6-7.2L4 18.5z" fill="#1E5BFF" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="lbl" id="td-plbl"></span></div>
       </div>
     </div></div>
@@ -276,6 +345,7 @@
         <div class="tab" id="td-tab0"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">Only jobs at employers that sponsor.</button></h3><div class="bd"><p>Pick your visa in Sponsors only. Open a job and see its visa record from government data, year by year.</p><a class="lm" href="help.html#jobs">Learn more</a></div></div>
         <div class="tab" id="td-tab1"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">A resume rebuilt for each posting.</button></h3><div class="bd"><p>Press Tailor and apply. Your resume is rewritten in the job’s own words: one page, ready to send.</p><a class="lm" href="help.html#resumes">Learn more</a></div></div>
         <div class="tab" id="td-tab2"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">It fills the application form.</button></h3><div class="bd"><p>Press Autofill this page. A blue pointer fills each field and stops at the one only you can answer.</p><a class="lm" href="help.html#apply">Learn more</a></div></div>
+        <div class="tab" id="td-tab3"><span class="prog"></span><h3><span class="sq"></span><button class="tx" type="button" role="tab" aria-selected="false" aria-controls="td-fit">Practice the interview first.</button></h3><div class="bd"><p>Paste the job. A mock interview asks questions from it, then scores you and says what to fix.</p><a class="lm" href="help.html#what-is-a-practice-interview">Learn more</a></div></div>
       </div>
       <div class="tdemo-after">
       <h2 id="product-h" class="vals-h"><span class="vals-big" id="live-roles">249,563</span> live roles at sponsoring employers.</h2>

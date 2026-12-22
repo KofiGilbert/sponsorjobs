@@ -1,5 +1,5 @@
 // The coded tour on the home page: a drawing of the real app in HTML (index.html #td-root) that
-// plays three short scenes, Jobs, a tailored resume and Autofill, under three tabs measured on
+// plays four short scenes, Jobs, a tailored resume, Autofill and a practice interview, under tabs measured on
 // intercom.com. On phones the tabs stack and the open one shows a square view that pans to the action.
 (function(){
 const $=id=>document.getElementById(id);
@@ -43,7 +43,8 @@ const size=()=>{if(phone){const w=fit.clientWidth,s=w/651;fit.style.height=w+'px
 const cam=(x,instant)=>{camX=Math.max(0,Math.min(1444-651,x));vis.style.transition=instant?'none':'transform .9s cubic-bezier(.45,.05,.25,1)';size()};
 const CAM=[[[0,500],[300,520],[2400,400],[3000,690],[4200,0],[5800,700]],
   [[0,0],[1700,560],[4950,60],[6000,793]],
-  [[0,0],[350,620],[1400,540],[11000,0]]];
+  [[0,0],[350,620],[1400,540],[11000,0]],
+  [[0,0],[300,520],[5900,0],[7900,560]]];
 const ro=new ResizeObserver(size);ro.observe(fit);size();
 
 const ptr=$('td-ptr');
@@ -99,11 +100,35 @@ const STEPS=[
      later(SCROLL[i]!==undefined?450:0,()=>{const el=fEl(i);label('Filling: '+f[0]);move(el,f[2]==='radio'?.06:.3,.6);
        later(380,()=>{QA('#td-s2 .in,#td-s2 .file,#td-s2 .radios').forEach(x=>x.classList.remove('on'));el.classList.add('on');setField(i,true)})})}]}),
   [10000,()=>{QA('#td-s2 .in,#td-s2 .file,#td-s2 .radios').forEach(x=>x.classList.remove('on'));$('td-why').classList.add('on');move($('td-why'),.2,.55);label('Only you can answer this');$('td-ring').classList.add('show');$('td-autob').textContent='Autofill this page';$('td-autob').classList.remove('busy');$('td-pill').textContent='Your turn';$('td-pill').classList.add('turn');$('td-yt').classList.add('show')}]]];
-const DUR=[8400,8400,12800];
+STEPS.push([[200,()=>$('td-c3').classList.add('show')],
+  [450,()=>{move($('td-ivrole'),.25,.5);label('The role you are interviewing for')}],
+  [1150,()=>{click();label();const r=$('td-ivrole');r.classList.add('on');r.classList.remove('ph');type(r,'Senior Staff Software Engineer, AI Edge',700)}],
+  [2150,()=>{move($('td-ivjd'),.2,.3);label('Paste the job description')}],
+  [2850,()=>{click();label();$('td-ivrole').classList.remove('on');$('td-ivjd').classList.add('on');ivJob()}],
+  ...[0,1,2,3,4].map(k=>[3100+k*170,()=>Q(`#td-c3 .iq[data-q="${k}"]`).classList.add('seen')]),
+  [4050,()=>{move($('td-ivatt'),.5,.55);label('Attach the resume you used')}],
+  [4750,()=>{click();label();press($('td-ivatt'));$('td-ivjd').classList.remove('on');const f=$('td-ivfile');f.textContent='John Doe Resume.pdf';f.classList.add('got')}],
+  [5250,()=>move($('td-ivgo'),.5,.55)],[5900,()=>{click();press($('td-ivgo'))}],
+  ...[0,1,2,3,4].map(k=>[6200+k*320,()=>Q(`#td-c3 .iq[data-q="${k}"]`).classList.add('done')]),
+  [7900,()=>ivReport(true)],
+  [9400,()=>{move($('td-ivfix'),.35,.4);later(700,()=>$('td-ivfix').classList.add('hl'))}]]);
+const IVJD="Senior Staff Software Engineer, AI Edge. Minimum qualifications: Bachelor's degree or equivalent practical experience. 8 years of experience designing, building, and operating large-scale distributed systems, with a focus on scalability, fault tolerance, and reliability. 7 years of experience leading technical project strategy, ML design and optimizing end-to-end Machine Learning. 5 years of experience with ML infrastructure. Preferred: experience with on-device Machine Learning, computer vision and Natural Language Processing.";
+const ivReset=()=>{const r=$('td-ivrole'),j=$('td-ivjd');$('td-ivset').classList.remove('off');$('td-ivrep').classList.remove('on');
+  r.textContent="Role you\u2019re interviewing for, e.g. Data Analyst";r.classList.add('ph');r.classList.remove('on');j.textContent='Paste the job description';j.classList.add('ph');j.classList.remove('on');
+  $('td-ivfile').textContent='PDF, DOCX, or an image. Optional, it sharpens the questions.';$('td-ivfile').classList.remove('got');
+  $('td-c3').classList.remove('show');$('td-ivwait').classList.remove('off');QA('#td-c3 .iq').forEach(q=>q.classList.remove('seen','done'));$('td-ivdone').classList.remove('show');
+  ['td-iv0','td-iv1','td-iv2','td-iv3'].forEach(id=>$(id).textContent='0');QA('#td-ivrep .a2bar b').forEach(b=>b.style.width='0');$('td-ivfix').classList.remove('hl')};
+const ivJob=()=>{const j=$('td-ivjd');j.textContent=IVJD;j.classList.remove('ph');$('td-ivwait').classList.add('off')};
+const ivReport=(anim)=>{$('td-ivset').classList.add('off');$('td-ivrep').classList.add('on');$('td-ivdone').classList.add('show');
+  [[0,78],[1,148],[2,2],[3,4]].forEach(([k,v])=>anim?countTo($('td-iv'+k),v,1200):$('td-iv'+k).textContent=String(v));
+  QA('#td-ivrep .a2bar b').forEach(b=>b.style.width=b.dataset.w+'%')};
+RESET.push(()=>{ivReset();label();jump(760,300)});
+const DUR=[8400,8400,12800,11800];
 
 function endState(i){
   if(i===0){$('td-chip').classList.add('show');$('td-clr').classList.add('show');$('td-ddn').textContent=' (1)';$('td-bx').classList.add('on');Q('#td-list .row[data-i="3"]').classList.add('gone');visaOn();$('td-n1').textContent='23,197';$('td-n2').textContent='1,612'}
   if(i===1){$('td-c1').classList.add('show');QA('#td-c1 .step').forEach(s=>s.classList.add('done'));$('td-addw').classList.add('show');QA('#td-s1 [data-b]').forEach(li=>li.textContent=BUL[li.dataset.b][1]);QA('#td-skl .skl').forEach(l=>l.classList.add('full'))}
+  if(i===3){$('td-c3').classList.add('show');const r=$('td-ivrole');r.textContent='Senior Staff Software Engineer, AI Edge';r.classList.remove('ph');ivJob();QA('#td-c3 .iq').forEach(q=>q.classList.add('seen','done'));ivReport(false)}
   if(i===2){$('td-c2').classList.add('show');FIELDS.forEach((f,k)=>setField(k,false));$('td-form').style.transform='translateY(-560px)';$('td-pill').textContent='Your turn';$('td-pill').classList.add('turn');$('td-yt').classList.add('show')}
   ptr.style.opacity=0;
 }
@@ -119,7 +144,7 @@ function play(i){
   const p=Q(`#td-tab${i} .prog`);void p.offsetWidth;p.style.transition=`width ${DUR[i]}ms linear`;p.style.width='100%';
   STEPS[i].forEach(([t,f])=>later(t,f));
   if(phone)CAM[i].slice(1).forEach(([t,x])=>later(t,()=>cam(x)));
-  later(DUR[i]+300,()=>play(phone?i:(i+1)%3));
+  later(DUR[i]+300,()=>play(phone?i:(i+1)%STEPS.length));
 }
 QA('.tab').forEach((t,k)=>t.addEventListener('click',e=>{if(!e.target.closest('a')){started=true;io.disconnect();play(k)}}));
 const setMode=()=>{phone=phq.matches;sec.classList.toggle('ph',phone);
