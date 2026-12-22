@@ -1,7 +1,7 @@
 /* Tilt-up: the tour opens the page leaning back like a half-closed laptop, with only its top
    showing under the download button. Over the first screen of scrolling it swings up flat and grows
    to the full width of the window, landing just under the sticky header; scrolling back up tilts it
-   back. The room it grows into is reserved from the start, so the page height never changes. The
+   back and pauses the tour (td-tilt); back at the very top it rewinds to the first tab (td-top). The room it grows into is reserved from the start, so the page height never changes. The
    first time it lands flat (the tab row below is sized to that full width) it marks itself (data-flat) so tour-demo.js starts playing, once. On
    phones it stays flat after that, because the tour then moves it between its tabs. The tab labels
    fade in as it lands, so the tilted panel never sits over them. Reduced motion shows it flat and
@@ -12,7 +12,7 @@
   const tabs = document.getElementById("td-tabs");
   const head = document.querySelector(".site-head");
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let span = 1, small = false, grow = 1, h = 0, ticking = false, flat = false;
+  let span = 1, small = false, grow = 1, h = 0, ticking = false, flat = false, top = true;
 
   const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
@@ -39,7 +39,7 @@
   }
 
   function apply(e) {
-    const tilt = (small ? 12 : 24) * (1 - e);
+    const tilt = (small ? 12 : 18) * (1 - e);
     const s = 1 + (grow - 1) * e;
     pane.style.transform = (tilt > 0.01 ? `perspective(1600px) rotateX(${tilt.toFixed(2)}deg) ` : "") + `scale(${s.toFixed(4)})`;
     if (tabs) {
@@ -54,11 +54,15 @@
     if (flat && small) { apply(1); return; }
     const p = still.matches ? 1 : Math.min(1, Math.max(0, window.scrollY / span));
     apply(ease(p));
+    const atTop = window.scrollY < 2;
+    if (atTop !== top) { top = atTop; if (top) window.dispatchEvent(new Event("td-top")); }
     const now = p >= 0.999;
     if (now === flat && pane.dataset.flat) return;
+    const was = pane.dataset.flat === "1";
     flat = now;
     pane.dataset.flat = flat ? "1" : "0";
     if (flat) window.dispatchEvent(new Event("td-flat"));
+    else if (was) window.dispatchEvent(new Event("td-tilt"));
   }
 
   const onScroll = () => { if (!(flat && small) && !ticking) { ticking = true; requestAnimationFrame(paint); } };

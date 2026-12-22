@@ -37,3 +37,28 @@ def test_tour_tilts_open_and_plays_once_flat():
     assert "prefers-reduced-motion: reduce" in FX
     # tour-demo.js waits for the flat mark; with no mark at all (no tilt script) it plays as before
     assert "pane.dataset.flat!=='0'" in TD and "addEventListener('td-flat',go)" in TD
+
+
+def test_hero_fills_the_first_screen_with_the_tour_peeking():
+    """(2026-12-22, Kofi) An Intercom-style first screen: the hero fills the window above a strip of
+    the tilted tour, with pictures on the edges, and Watch the tour lives in the header."""
+    css = (SITE / "styles.css").read_text(encoding="utf-8")
+    assert "--peek:" in css and "min-height: calc(100svh - 64px - var(--peek))" in css
+    hero = HTML[HTML.index('<section class="hero"'):HTML.index("</section>", HTML.index('<section class="hero"'))]
+    assert 'class="hero-art" aria-hidden="true"' in hero and hero.count('class="ha ha-') == 4
+    for src in re.findall(r'src="(img/hero-[^"]+)"', hero):
+        assert (SITE / src).exists(), src
+    assert "hero-tour" not in hero and "7-day free trial. No card." in hero
+
+
+def test_watch_the_tour_sits_in_the_header_on_every_page():
+    nav = (ROOT / "scripts" / "site_partials" / "nav.html").read_text(encoding="utf-8")
+    links = nav[nav.index('class="nav-links"'):]
+    assert links.index('href="pricing.html"') < links.index('class="hide-m nav-tour" href="index.html#tour"') < links.index('href="download.html"')
+    assert "#td-tour,.nav-tour" in TD and "location.hash==='#tour'" in TD
+
+
+def test_scrolling_back_up_pauses_and_the_top_rewinds():
+    assert '"td-tilt"' in FX and '"td-top"' in FX
+    assert "addEventListener('td-tilt',pause)" in TD and "addEventListener('td-top'" in TD
+    assert "rewind?0:cur" in TD
