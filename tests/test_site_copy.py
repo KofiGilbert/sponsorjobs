@@ -213,6 +213,8 @@ def _home_word_count() -> int:
     # (2026-12-22) the plan cards on Home are the pricing page's own cards (Kofi asked for them on Home);
     # they are counted with pricing.html, and test_home_plans_match_pricing keeps the two copies identical.
     html = re.sub(r'<section class="section home-plans".*?</section>', "", html, flags=re.S)
+    # (2026-12-22) reviews are the reviewers' own words, not our copy, so they sit outside the budget.
+    html = re.sub(r'<section class="section reviews".*?</section>', "", html, flags=re.S)
     p = _HomeWords()
     p.feed(html)
     return len(p.words)
@@ -377,3 +379,18 @@ def test_home_plans_match_pricing():
     assert "<table" not in sec, "the full comparison stays on the pricing page"
     order = [home.index(m) for m in ('id="product"', 'class="section home-plans"', 'id="check"')]
     assert order == sorted(order), "plans sit between the tour and the employer check"
+
+
+def test_home_reviews_are_real_and_honest():
+    # (2026-12-22) four real DePaul testers, their exact words, given by Kofi. No star ratings (none were
+    # given), no country (none was given), no made-up faces: the plain placeholder until each sends a photo.
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    sec = re.search(r'<section class="section reviews".*?</section>', html, re.S).group(0)
+    names = re.findall(r"<strong>([^<]+)</strong>", sec)
+    assert names[:4] == ["Kobe", "Luka", "Aravind", "AJ"]
+    assert set(names) == {"Kobe", "Luka", "Aravind", "AJ"}
+    assert "rv-stars" not in sec and "out of 5" not in sec and "<img" not in sec
+    # the first row's repeats and the whole second row are hidden from screen readers
+    first = re.search(r'<ul class="rv-row">(.*?)</ul>', sec, re.S).group(1)
+    assert first.count('<li class="rv">') == 4 and first.count('<li class="rv" aria-hidden="true">') == 4
+    assert html.index('id="product"') < html.index('class="section reviews"') < html.index('class="section home-plans"')
