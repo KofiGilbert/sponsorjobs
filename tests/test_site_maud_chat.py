@@ -22,7 +22,8 @@ except ImportError:                                   # run from the tests folde
     from test_form_widgets import _playwright_dir  # type: ignore
 
 # Page-aware opening lines (Kofi, 12-21, after Nielsen Norman Group): plans on pricing, jobs elsewhere.
-GREETINGS = ("Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?",)
+GREETINGS = ("Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?",
+             "Hi! I'm Maud.")   # the pop-out card: the same greeting, split over two lines
 # Starter questions by page (Kofi, 12-22, after Intercom's pricing-page chips).
 PAGE_CHIPS = {
     "index": ["Find jobs that sponsor visas", "Tailor my resume to a job", "What does the trial include?"],

@@ -321,6 +321,30 @@
   toast.appendChild(toastOpen); toast.appendChild(toastX);
   var live = el("p", "vh mc-live"); live.setAttribute("role", "status"); live.setAttribute("aria-live", "polite");
 
+  // the page's own questions, out above the button a few seconds after each page opens (Kofi 12-23,
+  // after Intercom's pricing page): the greeting as a card, the chips under it. A chip opens the chat
+  // and asks it; the card opens the chat; the cross puts it away for the rest of the visit. It stays
+  // away once the person has asked anything, while the chat or a team card is open, and while the
+  // footer's Maud is on screen. Tests set window.__maudPeekMs (a negative number turns it off).
+  var PEEK_MS = window.__maudPeekMs != null && !isNaN(Number(window.__maudPeekMs)) ? Number(window.__maudPeekMs) : 4000;
+  var peek = el("div", "mc-peek"); peek.hidden = true;
+  peek.setAttribute("role", "region"); peek.setAttribute("aria-label", "Questions for Maud");
+  var peekRow = el("div", "mc-peek-row");
+  var peekCard = el("button", "mc-peek-card"); peekCard.type = "button";
+  var peekAv = el("span", "mc-av"); peekAv.appendChild(maudImg());
+  var peekWords = el("span", "mc-peek-words");
+  peekWords.appendChild(el("span", "mc-peek-hi", "Hi! I'm Maud."));
+  peekWords.appendChild(el("span", "mc-peek-q", "How can I help you today?"));
+  peekCard.appendChild(peekAv); peekCard.appendChild(peekWords);
+  var peekX = el("button", "mc-peek-x"); peekX.type = "button"; peekX.setAttribute("aria-label", "Dismiss");
+  peekX.appendChild(icon(["M6 6l12 12", "M18 6L6 18"]));
+  peekRow.appendChild(peekCard); peekRow.appendChild(peekX); peek.appendChild(peekRow);
+  CHIPS.forEach(function (c) {
+    var b = el("button", "mc-pq", c); b.type = "button";
+    b.addEventListener("click", function () { hidePeek(); open(bubble); send(c); });
+    peek.appendChild(b);
+  });
+
   var panel = el("div", "mc-panel");
   panel.id = "maud-chat";
   panel.hidden = true;
@@ -690,10 +714,25 @@
     toastBy.textContent = who;
     toastText.textContent = firstLine(e.t);
     live.textContent = who + ": " + toastText.textContent;
+    hidePeek();
     toast.hidden = false;
     if (!reduced) { toast.classList.remove("is-in"); void toast.offsetWidth; toast.classList.add("is-in"); }
   }
   function hideToast() { toast.hidden = true; toast.classList.remove("is-in"); }
+  function asked() { return st.chipsGone || hist.some(function (e) { return e.k === "user"; }); }
+  function showPeek() {
+    if (isOpen || st.peekGone || asked() || withTeam() || !toast.hidden) return;
+    peek.hidden = false;
+    if (!reduced) { peek.classList.remove("is-in"); void peek.offsetWidth; peek.classList.add("is-in"); }
+  }
+  function hidePeek() { peek.hidden = true; peek.classList.remove("is-in"); }
+  peekCard.addEventListener("click", function () { hidePeek(); open(bubble); });
+  peekX.addEventListener("click", function () {
+    st.peekGone = true; save(); hidePeek();
+    var to = bubble.classList.contains("is-away") && footMaud ? footMaud : bubble;
+    to.focus({ preventScroll: true });
+  });
+  peek.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.preventDefault(); peekX.click(); } });
   toastOpen.addEventListener("click", function () { open(bubble); });
   toastX.addEventListener("click", function () {
     hideToast();
@@ -717,6 +756,7 @@
     tsLoad();
     event("open");
     hideToast();
+    hidePeek();
     if (st.unread) { st.unread = 0; save(); }
     showUnread();
     // a reply may already be waiting: look now, not at the next 30 s check
@@ -789,6 +829,7 @@
       new IntersectionObserver(function (ents) {
         var on = ents.some(function (x) { return x.isIntersecting; });
         bubble.classList.toggle("is-away", on);
+        peek.classList.toggle("is-away", on);
         if (on) bubble.setAttribute("tabindex", "-1"); else bubble.removeAttribute("tabindex");
       }, { threshold: 0 }).observe(footMaud);
     }
@@ -796,10 +837,12 @@
 
   document.body.appendChild(bubble);
   document.body.appendChild(toast);
+  document.body.appendChild(peek);
   document.body.appendChild(live);
   document.body.appendChild(panel);
 
   // a case with our team carries on across the pages of the site: keep listening, and show what came
   showUnread();
   if (withTeam() && !st.caseClosed) setTimeout(startPoll, 1500);
+  if (PEEK_MS >= 0) setTimeout(showPeek, PEEK_MS);
 })();
