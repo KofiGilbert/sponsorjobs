@@ -832,7 +832,13 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
                     used_labels.add(label)
                     made = True
                     break
-                spare.extend((t, th) for t in trial.terms)       # not a full line: put back
+                # Not a full line: put back, each term under its OWN theme. (2026-12-23) The
+                # neighbour fill above lets a trial take other themes' terms; tagging them with
+                # the trial's theme sent Forecasting back as "business" (then "people"), so the
+                # short Data line next to methods could no longer take it (a rebuild of Kofi's
+                # Mercy Health material kept a Data line at 64% with Forecasting unused).
+                spare.extend((t, skill_theme(t)) for t in trial.terms)
+                spare.sort(key=lambda x: prio(x[0]))
             if not made:
                 break
 

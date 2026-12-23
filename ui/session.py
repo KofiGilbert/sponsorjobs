@@ -4688,6 +4688,10 @@ class WebIntake:
         for p in (e.get("projects") or []):
             parts.append(str(p.get("org", "") or p.get("title", "")))
             parts += [str(b) for b in (p.get("bullets") or [])]
+            # (2026-12-23) The tools the person listed for their project are their own skills
+            # (``_own_work_skills`` draws on them): the validator dropped JavaScript, AI agents
+            # and LLMs from a selected block that the pool then had to put back.
+            parts += [str(p.get(k) or "") for k in ("tools", "tech", "stack") if p.get(k)]
         parts.append(str(e.get("interests") or ""))
         # Real (non-drafted) bullets that only exist on the built profile also count.
         for x in (self.profile.get("experience") or []):
