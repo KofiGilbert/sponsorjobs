@@ -6585,6 +6585,19 @@
   // the case's words belong in this chat: the assistant's, or any chat in help mode
   function supportHere() { return AGENT.on || !!(typeof MINI !== "undefined" && MINI && MINI.help); }
   function helpBusy() { return HELPQ.busy || SUPPORT.busy; }
+  // (2026-12-23) What Maud can see: the screen's visible buttons, links and headings
+  // (maud_screen.js), plus the job open on Jobs or the Tracker, so a how-to answer names the buttons
+  // the person really has and the engine can look up that job's resume. Text only; null on a failure.
+  function maudScreen() {
+    try {
+      if (!window.MaudScreen) return null;
+      const s = MaudScreen.describe(document, window);
+      const v = curViewName();
+      const job = v === "jobs" ? SELECTED_SID : v === "tracker" ? TRK_OPEN : null;
+      if (job) s.job_id = String(job);
+      return s;
+    } catch { return null; }
+  }
   // One help question: the help articles on the broker's purpose "help" (any account, no plan, 20 a
   // day). keep: the turns are kept with Maud's, so a case opened next carries them.
   async function helpAsk(val) {
@@ -6596,13 +6609,13 @@
     let r = null;
     try {
       const lang = window.I18N && I18N.getLang ? I18N.getLang() : "en";
-      r = await supportApi("/api/help/ask", { question: val, page: curViewName(), lang, history: HELPQ.history.slice(-6), keep: true });
+      r = await supportApi("/api/help/ask", { question: val, page: curViewName(), lang, history: HELPQ.history.slice(-6), keep: true, screen: maudScreen() });
     } finally { w.remove(); HELPQ.busy = false; }
     if (!r || !r.message) bubble("agent", chatText(agentT("help.fallback", "I couldn't answer that just now. Try asking again in a moment.")));
     else {
       HELPQ.history.push({ role: "user", text: val }, { role: "assistant", text: r.message });
       const handoff = r.escalate || r.reason === "help_daily_limit";
-      agentReply({ text: r.message, help_fixed: r.fixed, sources: r.sources, source_titles: r.source_titles, rate_id: r.rate_id,
+      agentReply({ text: r.message, help_fixed: r.fixed, sources: r.sources, source_titles: r.source_titles, rate_id: r.rate_id, go: r.go,
                    handoff: handoff && !supportAsking() && !supportTalking() ? { reason: r.escalate_reason || "human_requested" } : null }, val);
     }
     if (typeof orbPush === "function") orbPush();
@@ -6674,6 +6687,9 @@
     if (r.connect) agentConnectCard(r.connect);
     if (r.support) supportSet(r.support);             // a case already open: back to it
     if (r.handoff) supportConnectBtn(m, r.handoff.reason);   // "Connect me to an agent"
+    // (2026-12-23) the person asked Maud to open something: a page, a resume, an interview's setup.
+    // She does it at once, through the same steps as her other buttons (orbGo). Nothing is spent.
+    if (r.go && typeof r.go === "object") setTimeout(() => orbGo(r.go), 0);
     if (r.next === "go") { agentRun(); return; }      // carrying on by itself: no click, no turn
     const acts = (r.buttons || []).filter(b => b && b.id);
     if (!acts.length) return;
@@ -6893,7 +6909,7 @@
         const page = (document.querySelector(".view.is-active")?.id || "").replace(/^view-/, "");
         // (2026-12-17) the app's language: Maud answers help questions in it, with its own button names
         const lang = window.I18N && I18N.getLang ? I18N.getLang() : "en";
-        out = await api("/api/agent/ask", { text, change, page, lang, orb: !!(typeof ORB !== "undefined" && ORB.on) });
+        out = await api("/api/agent/ask", { text, change, page, lang, orb: !!(typeof ORB !== "undefined" && ORB.on), screen: maudScreen() });
         if (out.kind === "agent") agentReply(out, text);
       }, agentT("agent.thinking", "Thinking..."));
     } finally { AGENT.busy = false; orbPush(); }
@@ -23223,7 +23239,16 @@ async function tourPrep(d) {
     }
     if (act.do === "apply" && act.rid != null) { orbApplyRecord(act.rid); return; }
     if (act.do === "support") { supportOpen(); return; }          // the team replied: the chat, at it
-    if (act.do === "practice") { PREP_WANT_SID = act.sid || null; navTo("prep"); return; }
+    if (act.do === "practice") {
+      PREP_WANT_SID = act.sid || null; navTo("prep");
+      // (2026-12-23) Maud's "start a recorded interview for this job": that interview's setup, its
+      // role, job description and resume filled in from the job. The person presses Start interview.
+      if (["rec", "live", "full"].includes(act.mode)) {
+        if (!act.sid && PREP_APP && PREP_APP.typed) return openPrepSetup(act.mode);   // keep what they typed
+        PREP_APP = null; await openPrepSetup(act.mode);
+      }
+      return;
+    }
     if (act.nav === "profile") { openMemory({}); return; }
     if (act.nav === "jobs" && act.visa) { jobsShowVisa(act.visa); return; }   // "Show STEM OPT jobs"
     if (act.nav) { navTo(act.nav); return; }

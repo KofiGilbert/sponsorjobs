@@ -63,7 +63,7 @@ def test_the_question_carries_the_person_and_a_few_turns_before_it():
     assert msgs[0]["role"] == "user"                                    # never starts with Maud
     assert [m["content"] for m in msgs[:-1]] == ["a", "b", "c", "d"]
     assert msgs[-1] == {"role": "user", "content": "PERSON CONTEXT: On the free trial. Page open: Jobs.\n\n"
-                                                    "QUESTION: is there a trial?"}
+                                                    "QUESTION: is there a trial?\n\n" + H.REPLY_AS}
 
 
 # ----------------------------------------------------------------------------- the answer

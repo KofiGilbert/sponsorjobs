@@ -81,9 +81,9 @@ def test_the_app_language_rides_in_the_question_never_in_the_cached_prompt():
     assert H.person_context(None, "", "klingon") == "none"
     de = H.messages_for("Wie kündige ich?", ctx, None, "de")[-1]["content"]
     assert de.startswith("PERSON CONTEXT: On the free trial.") and "\n\nAPP WORDS (English = German): " in de
-    assert de.endswith("\n\nQUESTION: Wie kündige ich?") and "Manage plan = Plan verwalten" in de
+    assert de.endswith("\n\nQUESTION: Wie kündige ich?\n\n" + H.REPLY_AS) and "Manage plan = Plan verwalten" in de
     en = H.messages_for("How do I cancel?", "none", None, "en")[-1]["content"]
-    assert en == "PERSON CONTEXT: none\n\nQUESTION: How do I cancel?"
+    assert en == "PERSON CONTEXT: none\n\nQUESTION: How do I cancel?\n\n" + H.REPLY_AS
     assert "Manage plan = " not in H.system_prompt() and "German" not in H.system_prompt()
 
 

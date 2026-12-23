@@ -66,6 +66,10 @@ class CVRecords:
         ).fetchall()
         return [_clean(dict(r)) for r in rows]
 
+    def count(self) -> int:
+        """How many resumes there are (the Resumes page's list)."""
+        return int(self._conn.execute("SELECT COUNT(*) FROM cv_record").fetchone()[0])
+
     def get(self, record_id: int) -> dict | None:
         row = self._conn.execute(
             "SELECT * FROM cv_record WHERE id=?", (record_id,)

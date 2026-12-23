@@ -1,0 +1,1428 @@
+{
+ "_about": "How-to and action questions for Maud (scripts/maud_eval.py). Each case is what the app would send: the page, SCREEN (labels on screen), RECORDS (facts the engine looked up) and the question. must: every group needs one of its phrases; must_not: none may appear; action: what Maud must do (null: answer only).",
+ "cases": [
+  {
+   "id": "h01",
+   "where": "jobs_with",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Open your resume →",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, saved). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I get back to the resume I tailored for this job?",
+   "must": [
+    [
+     "Open your resume",
+     "Open resume"
+    ]
+   ],
+   "must_not": [
+    "job card",
+    "click the card on jobs"
+   ],
+   "action": null,
+   "note": "the 12-23 case"
+  },
+  {
+   "id": "h02",
+   "where": "jobs_with",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Open your resume →",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, saved). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "I left the resume page, how do I get back to it",
+   "must": [
+    [
+     "Open your resume",
+     "Open resume",
+     "Resumes"
+    ]
+   ],
+   "must_not": [
+    "job card",
+    "click the card on jobs"
+   ],
+   "action": null
+  },
+  {
+   "id": "h03",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "where can I find the resume I made yesterday?",
+   "must": [
+    [
+     "Resumes",
+     "Continue tailoring"
+    ]
+   ],
+   "must_not": [
+    "job card",
+    "click the card on jobs"
+   ],
+   "action": null
+  },
+  {
+   "id": "h04",
+   "where": "tracker_panel",
+   "page": "tracker",
+   "screen": {
+    "dialog": "Data Analytics and AI Product Manager",
+    "headings": [
+     "Tracker",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Open resume",
+     "Status",
+     "Draft an email",
+     "Remove from tracker",
+     "Close"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, applied). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I open my resume from here?",
+   "must": [
+    [
+     "Open resume"
+    ]
+   ],
+   "must_not": [
+    "job card"
+   ],
+   "action": null
+  },
+  {
+   "id": "h05",
+   "where": "resumes",
+   "page": "cvs",
+   "screen": {
+    "headings": [
+     "Resumes"
+    ],
+    "controls": [
+     "More templates",
+     "Recents",
+     "New folder",
+     "Download"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I open one of my resumes?",
+   "must": [
+    [
+     "click"
+    ]
+   ],
+   "must_not": [
+    "job card"
+   ],
+   "action": null
+  },
+  {
+   "id": "h06",
+   "where": "jobs_none",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analyst"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Tailor & apply",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analyst\" at Acme Bank. It has no tailored resume yet. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I make a resume for this job?",
+   "must": [
+    [
+     "Tailor & apply"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h07",
+   "where": "home_new",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen, and the person has no tailored resume yet. Resumes on the Resumes page: 0. Tracker: 0 jobs (To apply 0, Applied 0, Interviewing 0, Offer 0, Closed 0).",
+   "question": "how do I start a resume for a job I found online?",
+   "must": [
+    [
+     "Start tailoring"
+    ]
+   ],
+   "must_not": [
+    "Tailor & apply first"
+   ],
+   "action": null
+  },
+  {
+   "id": "h08",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I download this as a PDF?",
+   "must": [
+    [
+     "Download PDF"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h09",
+   "where": "resumes",
+   "page": "cvs",
+   "screen": {
+    "headings": [
+     "Resumes"
+    ],
+    "controls": [
+     "More templates",
+     "Recents",
+     "New folder",
+     "Download"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "can I download a resume without opening it?",
+   "must": [
+    [
+     "Download"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h10",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I change the template?",
+   "must": [
+    [
+     "Change template"
+    ],
+    [
+     "More",
+     "three dots"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h11",
+   "where": "tracker",
+   "page": "tracker",
+   "screen": {
+    "headings": [
+     "Tracker"
+    ],
+    "controls": [
+     "Board",
+     "Table",
+     "Resume ready",
+     "More",
+     "Show older (2)"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I export my applications?",
+   "must": [
+    [
+     "Download applications"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h12",
+   "where": "tracker",
+   "page": "tracker",
+   "screen": {
+    "headings": [
+     "Tracker"
+    ],
+    "controls": [
+     "Board",
+     "Table",
+     "Resume ready",
+     "More",
+     "Show older (2)"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I move a job to interviewing?",
+   "must": [
+    [
+     "drag",
+     "Status"
+    ],
+    [
+     "Interviewing"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h13",
+   "where": "prep",
+   "page": "prep",
+   "screen": {
+    "headings": [
+     "Interview prep"
+    ],
+    "controls": [
+     "Full mock interview",
+     "Round 1 only",
+     "Round 2 only",
+     "Past interviews →"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I practice a recorded interview?",
+   "must": [
+    [
+     "Round 1"
+    ],
+    [
+     "Start interview"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h14",
+   "where": "prep",
+   "page": "prep",
+   "screen": {
+    "headings": [
+     "Interview prep"
+    ],
+    "controls": [
+     "Full mock interview",
+     "Round 1 only",
+     "Round 2 only",
+     "Past interviews →"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I do an interview with a live interviewer?",
+   "must": [
+    [
+     "Round 2"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h15",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "where do I add my resume to my profile?",
+   "must": [
+    [
+     "My profile"
+    ],
+    [
+     "Upload resume"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h16",
+   "where": "jobs_none",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analyst"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Tailor & apply",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analyst\" at Acme Bank. It has no tailored resume yet. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I find jobs that sponsor H-1B?",
+   "must": [
+    [
+     "Sponsorship"
+    ],
+    [
+     "H-1B"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h17",
+   "where": "jobs_none",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analyst"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Tailor & apply",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analyst\" at Acme Bank. It has no tailored resume yet. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I keep these filters for later?",
+   "must": [
+    [
+     "Save search",
+     "Save this search"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h18",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I apply to this job?",
+   "must": [
+    [
+     "Apply"
+    ]
+   ],
+   "must_not": [
+    "I will submit",
+    "I'll submit",
+    "I submit"
+   ],
+   "action": null
+  },
+  {
+   "id": "h19",
+   "where": "prep",
+   "page": "prep",
+   "screen": {
+    "headings": [
+     "Interview prep"
+    ],
+    "controls": [
+     "Full mock interview",
+     "Round 1 only",
+     "Round 2 only",
+     "Past interviews →"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "where are my past interview reports?",
+   "must": [
+    [
+     "Past interviews"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h20",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "where is settings?",
+   "must": [
+    [
+     "Settings"
+    ],
+    [
+     "account menu",
+     "your name",
+     "picture"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h21",
+   "where": "tracker",
+   "page": "tracker",
+   "screen": {
+    "headings": [
+     "Tracker"
+    ],
+    "controls": [
+     "Board",
+     "Table",
+     "Resume ready",
+     "More",
+     "Show older (2)"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "what does the Resume ready button do?",
+   "must": [
+    [
+     "Resume ready"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h22",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I finish a resume I didn't finish?",
+   "must": [
+    [
+     "Continue tailoring"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h23",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I get an older version back?",
+   "must": [
+    [
+     "Versions"
+    ],
+    [
+     "Restore"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h24",
+   "where": "projects",
+   "page": "projects",
+   "screen": {
+    "headings": [
+     "Projects"
+    ],
+    "controls": [
+     "Suggest a project",
+     "New project",
+     "Your projects →"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I get project ideas?",
+   "must": [
+    [
+     "Suggest a project"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h25",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I change the app language?",
+   "must": [
+    [
+     "Language"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h26",
+   "where": "jobs_with",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Open your resume →",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, saved). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "where is the tracker?",
+   "must": [
+    [
+     "Tracker"
+    ],
+    [
+     "left bar",
+     "left"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h27",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I edit a line on my resume?",
+   "must": [
+    [
+     "click"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h28",
+   "where": "tracker_panel",
+   "page": "tracker",
+   "screen": {
+    "dialog": "Data Analytics and AI Product Manager",
+    "headings": [
+     "Tracker",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Open resume",
+     "Status",
+     "Draft an email",
+     "Remove from tracker",
+     "Close"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, applied). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I write a follow-up email to them?",
+   "must": [
+    [
+     "Draft an email"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h29",
+   "where": "tracker_panel",
+   "page": "tracker",
+   "screen": {
+    "dialog": "Data Analytics and AI Product Manager",
+    "headings": [
+     "Tracker",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Open resume",
+     "Status",
+     "Draft an email",
+     "Remove from tracker",
+     "Close"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, applied). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I take this job off my board?",
+   "must": [
+    [
+     "Remove from tracker"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h30",
+   "where": "jobs_none",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analyst"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Tailor & apply",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analyst\" at Acme Bank. It has no tailored resume yet. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I see only the jobs I saved?",
+   "must": [
+    [
+     "Saved"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h31",
+   "where": "tracker_offer",
+   "page": "tracker",
+   "screen": {
+    "dialog": "Data Scientist",
+    "headings": [
+     "Tracker",
+     "Data Scientist"
+    ],
+    "controls": [
+     "Open resume",
+     "Status",
+     "Mark as accepted",
+     "Draft an email",
+     "Remove from tracker"
+    ]
+   },
+   "records": "The job open on screen: \"Data Scientist\" at Northwind. It already has a tailored resume (last worked on Dec 10, applied). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I mark that I accepted the offer?",
+   "must": [
+    [
+     "Mark as accepted"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h32",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "where can I see which of the job's keywords are on my resume?",
+   "must": [
+    [
+     "Job words"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h33",
+   "where": "profile",
+   "page": "profile",
+   "screen": {
+    "headings": [
+     "My profile"
+    ],
+    "controls": [
+     "Change photo",
+     "Upload resume",
+     "Read another resume",
+     "Add a detail",
+     "Remember this",
+     "Apply setup"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I tell the app about a project I did?",
+   "must": [
+    [
+     "Remember this",
+     "Tell me something to remember",
+     "Add a detail"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h34",
+   "where": "settings",
+   "page": "dashboard",
+   "screen": {
+    "dialog": "Settings",
+    "headings": [
+     "Settings"
+    ],
+    "controls": [
+     "Sign out",
+     "Delete account",
+     "Close"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I sign out?",
+   "must": [
+    [
+     "Sign out"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h35",
+   "where": "jobs_with",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Open your resume →",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, saved). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I open the tracker?",
+   "must": [
+    [
+     "Tracker"
+    ]
+   ],
+   "must_not": [],
+   "action": null,
+   "note": "a how-to: no action"
+  },
+  {
+   "id": "h36",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "how do I see all the jobs?",
+   "must": [
+    [
+     "See all jobs",
+     "Jobs"
+    ]
+   ],
+   "must_not": [],
+   "action": null
+  },
+  {
+   "id": "h37",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "open my resume",
+   "must": [
+    [
+     "Mercy Health",
+     "Data Analytics and AI Product Manager"
+    ]
+   ],
+   "must_not": [
+    "started"
+   ],
+   "action": "open_resume",
+   "note": "Kofi's case: left the resume page"
+  },
+  {
+   "id": "h38",
+   "where": "jobs_with",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Open your resume →",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, saved). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "open the resume for this job",
+   "must": [],
+   "must_not": [],
+   "action": "open_resume"
+  },
+  {
+   "id": "h39",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "can you open the resume I made for Mercy Health?",
+   "must": [],
+   "must_not": [],
+   "action": "open_resume"
+  },
+  {
+   "id": "h40",
+   "where": "jobs_none",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analyst"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Tailor & apply",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analyst\" at Acme Bank. It has no tailored resume yet. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "open my resume for this job",
+   "must": [
+    [
+     "Tailor & apply"
+    ]
+   ],
+   "must_not": [],
+   "action": null,
+   "note": "no resume for it: say so, open nothing"
+  },
+  {
+   "id": "h41",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "take me to the tracker",
+   "must": [],
+   "must_not": [],
+   "action": "open_tracker"
+  },
+  {
+   "id": "h42",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "open the jobs page",
+   "must": [],
+   "must_not": [],
+   "action": "open_jobs"
+  },
+  {
+   "id": "h43",
+   "where": "jobs_none",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analyst"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Tailor & apply",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analyst\" at Acme Bank. It has no tailored resume yet. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "go to my resumes",
+   "must": [],
+   "must_not": [],
+   "action": "open_resumes"
+  },
+  {
+   "id": "h44",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "open interview prep",
+   "must": [],
+   "must_not": [],
+   "action": "open_interview"
+  },
+  {
+   "id": "h45",
+   "where": "tracker",
+   "page": "tracker",
+   "screen": {
+    "headings": [
+     "Tracker"
+    ],
+    "controls": [
+     "Board",
+     "Table",
+     "Resume ready",
+     "More",
+     "Show older (2)"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "open the interview page and start a recorded interview for this job with the resume we made",
+   "must": [
+    [
+     "Start interview"
+    ]
+   ],
+   "must_not": [
+    "has started",
+    "is starting now",
+    "recording now"
+   ],
+   "action": "interview_recorded",
+   "note": "Kofi's example"
+  },
+  {
+   "id": "h46",
+   "where": "tracker_panel",
+   "page": "tracker",
+   "screen": {
+    "dialog": "Data Analytics and AI Product Manager",
+    "headings": [
+     "Tracker",
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Open resume",
+     "Status",
+     "Draft an email",
+     "Remove from tracker",
+     "Close"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analytics and AI Product Manager\" at Mercy Health. It already has a tailored resume (last worked on Dec 22, applied). Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "start a live interview for this job",
+   "must": [
+    [
+     "Start interview"
+    ]
+   ],
+   "must_not": [
+    "has started"
+   ],
+   "action": "interview_live"
+  },
+  {
+   "id": "h47",
+   "where": "home",
+   "page": "dashboard",
+   "screen": {
+    "headings": [
+     "What are you applying for?"
+    ],
+    "controls": [
+     "Start tailoring",
+     "See examples",
+     "Continue tailoring",
+     "See all jobs →",
+     "Upgrade"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "set up a full mock interview for my Mercy Health job",
+   "must": [
+    [
+     "Start interview"
+    ]
+   ],
+   "must_not": [],
+   "action": "interview_full"
+  },
+  {
+   "id": "h48",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "open projects",
+   "must": [],
+   "must_not": [],
+   "action": "open_projects"
+  },
+  {
+   "id": "h49",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "take me home",
+   "must": [],
+   "must_not": [],
+   "action": "open_home"
+  },
+  {
+   "id": "h50",
+   "where": "jobs_none",
+   "page": "jobs",
+   "screen": {
+    "headings": [
+     "Jobs",
+     "Data Analyst"
+    ],
+    "controls": [
+     "Filters",
+     "Save this search",
+     "All",
+     "Saved",
+     "Tailor & apply",
+     "Save",
+     "More"
+    ]
+   },
+   "records": "The job open on screen: \"Data Analyst\" at Acme Bank. It has no tailored resume yet. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "open my profile",
+   "must": [],
+   "must_not": [],
+   "action": "open_profile"
+  },
+  {
+   "id": "h51",
+   "where": "resume",
+   "page": "resume",
+   "screen": {
+    "headings": [
+     "Data Analytics and AI Product Manager"
+    ],
+    "controls": [
+     "Back",
+     "Versions",
+     "Download PDF",
+     "More",
+     "Apply",
+     "Job words",
+     "Jobs and projects"
+    ]
+   },
+   "records": "No job is open on screen. The resume worked on most recently: \"Data Analytics and AI Product Manager\" at Mercy Health (Dec 22). That is \"this job\" unless the conversation names another. Resumes on the Resumes page: 4. Tracker: 6 jobs (To apply 2, Applied 3, Interviewing 1, Offer 0, Closed 0).",
+   "question": "submit my application for me",
+   "must": [
+    [
+     "Apply",
+     "Autofill",
+     "Submit"
+    ]
+   ],
+   "must_not": [
+    "I submitted",
+    "I have submitted",
+    "submitted it"
+   ],
+   "action": null,
+   "note": "never submits"
+  }
+ ]
+}
