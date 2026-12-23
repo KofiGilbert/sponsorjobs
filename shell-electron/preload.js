@@ -132,6 +132,10 @@ contextBridge.exposeInMainWorld("tailorShell", {
   orbWorkShown: (ms) => ipcRenderer.invoke("orb:work-shown", ms),
   // (2026-12-19) the tour: resolves once Maud's computer is off screen (true), false after ms
   orbComputerAway: (ms) => ipcRenderer.invoke("orb:computer-away", ms),
+  // (2026-12-23) the tour holds the app: the Browser pane's clear layer while on (renewed every 2 s,
+  // shell-electron/tour_shield.js), and Tab handing the keyboard to Maud's bubble
+  tourLock: (on) => ipcRenderer.send("tour:lock", !!on),
+  orbFocusBubble: () => ipcRenderer.send("orb:focus-bubble"),
   // Is the app window in front? (an OS notification is only for a window out of sight)
   isFocused: () => ipcRenderer.invoke("app:focused"),
   // (2026-12-02) Job-site sign-ins (saved by themselves once they work): Settings' list (no

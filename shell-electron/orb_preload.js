@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("orbShell", {
   // (2026-12-16) { x, y, w, h, ball: { x, y, w, h }, side, vert }: the view's bounds and the ball's box in
   // this page's CSS pixels, after each resize (orb_view.js viewInfo). The mini chat's zoom waits on it.
   onView: (cb) => ipcRenderer.on("orb:view", (_e, data) => cb(data)),
+  // (2026-12-23) the tour holds the app: the app page's Tab hands the keyboard to the bubble
+  onFocusBubble: (cb) => ipcRenderer.on("orb:focus-bubble", () => cb()),
   size: (w, h) => ipcRenderer.send("orb:size", { w, h }),
   drag: (dx, dy) => ipcRenderer.send("orb:drag", { dx, dy }),
   dragEnd: () => ipcRenderer.send("orb:drag-end"),
