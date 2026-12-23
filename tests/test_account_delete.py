@@ -120,7 +120,7 @@ def test_delete_popup_reuses_the_upgrade_confirms_parts():
     pop = _block('<div class="upg welcome-overlay cf-ov" id="delAcct"')
     for part in ('class="welcome-pass cf"', 'class="welcome-pass-x"', 'class="welcome-pass-h"', 'class="welcome-pass-sub"',
                  'class="cf-lines"', 'class="cf-agree"', 'class="cf-err"', 'class="cf-btns"',
-                 'class="btn btn-ghost cf-cancel"', 'class="btn btn-primary cf-go"', 'welcome-pass-foot cf-hint'):
+                 'class="btn btn-ghost cf-cancel"', 'class="btn btn-danger cf-go"', 'welcome-pass-foot cf-hint'):   # red, like GitHub's (12-23)
         assert part in pop, part
     assert 'id="delAcctLocal" checked' in pop                   # erase this computer: on by default
     assert "can't be recovered" in pop and "cancelled" in pop

@@ -425,6 +425,11 @@ body.tour-cut .view { transition: none !important; }
 /* Secondary: a quiet outline, no fill — reads as a button without spending the accent. */
 .btn-ghost { background: transparent; color: var(--ink-2); border-color: var(--border-strong); }
 .btn-ghost:hover { color: var(--ink); border-color: var(--faint); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+/* (2026-12-23, Kofi) A destructive action's button is red, as GitHub, Stripe and Slack do: the one
+   place the black-and-white look gives way. Used by Delete account. */
+.btn-danger { background: #cf222e; color: #fff; border-color: #cf222e; box-shadow: var(--shadow-sm); }
+.btn-danger:hover { background: #a40e26; border-color: #a40e26; }
+.btn-danger:disabled { background: #cf222e; border-color: #cf222e; color: #fff; opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .btn-danger-ghost { background: transparent; color: var(--muted); border-color: transparent; }
 .btn-danger-ghost:hover { color: #d98479; background: color-mix(in srgb, #d98479 10%, transparent); }
 .btn-send { padding: 9px 12px; }
