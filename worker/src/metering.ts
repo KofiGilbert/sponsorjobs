@@ -695,6 +695,12 @@ export const HELP_MAX_OUTPUT_TOKENS = 2_000;   // 2026-12-17: 800 cut off answer
  * free model for anything else. */
 export const HELP_MAX_INPUT_CHARS = 160_000;
 export const HELP_PURPOSE = "help";
+/** (security batch 2, 2026-12-22) The most input plus output tokens every account's help answers
+ * together may use in one Chicago day (help_pool, migration 0040), cache reads included; past it
+ * every help question gets the per-account limit's answer until the next day. HELP_POOL_DAILY_TOKENS
+ * overrides it. About 500 answers a day (each holds ~16k tokens of articles plus up to 2k out); on
+ * Claude Haiku 5.5 at most a few dollars a day, whoever is asking. */
+export const HELP_POOL_DAILY_TOKENS = 10_000_000;
 /** (2026-12-21) never names a count or a limit: past the day's answers the app brings in the team. */
 export const HELP_LIMIT_MESSAGE = "Let me bring in someone from our team so you get the right answer.";
 
