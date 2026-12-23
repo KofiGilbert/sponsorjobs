@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 from intake import doc_safety as D
+from tailoring.linefit import split_terms as _split_terms
 
 ID_RE = re.compile(r"^[a-f0-9]{16}$")
 NAME_MAX = 120
@@ -275,7 +276,7 @@ def _have_from_saved(saved: dict | None) -> dict:
                 roles.add(_k(e.get("org") or e.get("company"), r.get("title")))
     skills = set()
     for v in (prof.get("skills") or {}).values():
-        skills |= {D._norm(t) for t in str(v or "").split(",") if t.strip()}
+        skills |= {D._norm(t) for t in _split_terms(v) if t.strip()}
     skills |= {D._norm(t) for t in ess.get("skills_input") or []}
     return {"identity": dict(prof.get("identity") or {}), "roles": roles,
             "schools": {_k(d.get("school")) for d in prof.get("education") or [] if isinstance(d, dict)},
@@ -380,7 +381,7 @@ def _resume_items(parsed: dict, text: str, links: list, have: dict) -> tuple[lis
     terms = []
     sk = parsed.get("skills")
     for v in (sk.values() if isinstance(sk, dict) else sk if isinstance(sk, list) else []):
-        terms += [t.strip() for t in str(v or "").split(",") if t.strip()]
+        terms += _split_terms(v)          # "Python (pandas, NumPy)" stays one skill
     for t in dict.fromkeys(terms):
         if len(t) > 60 or not D.in_text(t, text):
             continue
@@ -566,7 +567,8 @@ def _apply(profile: dict, ess: dict, it: dict, ctx) -> bool:
         if not isinstance(sk, dict):
             sk = profile["skills"] = {}
         label = next(reversed(sk), "Skills") if sk else "Skills"
-        cur = [t.strip() for t in str(sk.get(label) or "").split(",") if t.strip()]
+        from tailoring.linefit import split_terms
+        cur = split_terms(sk.get(label) or "")
         sk[label] = ", ".join(cur + [d["term"]])
         si = ess.setdefault("skills_input", [])
         if D._norm(d["term"]) not in {D._norm(x) for x in si}:

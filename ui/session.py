@@ -25,6 +25,8 @@ from ui import activity as _activity
 from tailoring.assembler import assemble_cv, normalize_profile
 from tailoring.assembler import ranked_roles as _ranked
 from tailoring.conform import date_lacks_month, is_full_address
+from tailoring.linefit import join_paren_fragments as _join_paren_fragments
+from tailoring.linefit import split_outside_parens as _split_outside_parens
 
 
 # Boilerplate a job-board paste sweeps in, "Company logo", "Apply now", a URL, etc.
@@ -277,7 +279,12 @@ def _essentials_from(saved_ess: dict, profile: dict) -> dict:
             # The person's own stated skills/certs are DATA, not gate state: without
             # them _validate_skills has nothing to validate stated skills against on a
             # reloaded session, and the whole skills block starves to 1-2 terms.
-            "skills_input": [str(s) for s in (saved_ess.get("skills_input") or [])],
+            # An older parser split "Python (pandas, NumPy)" into two; mend it on load.
+            "skills_input": _join_paren_fragments(saved_ess.get("skills_input") or []),
+            # Skills a page left off for want of room: still the person's (never lost), but
+            # never counted as STATED (_skill_stated): a thin term the model read out of a
+            # bullet once must not later hold its place like a skill the person gave.
+            "skills_left_off": [str(s) for s in (saved_ess.get("skills_left_off") or [])],
             "certifications": [str(c) for c in (saved_ess.get("certifications") or [])],
             # JD skills already asked about (the full-width line rule, tailoring/linefit.py)
             # and the ones the person said they don't have: never asked twice.
@@ -1443,7 +1450,7 @@ class WebIntake:
             elif isinstance(sk, list):
                 own |= {str(t).strip().lower() for t in sk}
         e = self.essentials or {}
-        for k in ("skills_input", "certifications"):
+        for k in ("skills_input", "skills_left_off", "certifications"):
             own |= {str(t).strip().lower() for t in e.get(k) or [] if str(t).strip()}
         own |= {str(a.get("term") or "").strip().lower() for a in getattr(self, "keyword_actions", None) or []
                 if a.get("kind") == "skill"}
@@ -4653,8 +4660,11 @@ class WebIntake:
                     # A skills line often reads "Group: a, b, c" -- drop the group label,
                     # keep the individual comma/pipe-separated terms.
                     body = ln.split(":", 1)[1] if ":" in ln else ln
-                    for part in re.split(r"[,;|•·/]", body):
-                        t = part.strip(" \t-, .()").strip()
+                    # never inside brackets: "Python (pandas, NumPy)" is one skill
+                    for part in _split_outside_parens(body, r"[,;|•·/]"):
+                        t = part.strip(" \t-, .").strip()
+                        if t.count("(") != t.count(")"):
+                            t = t.strip("()").strip()
                         if 1 < len(t) <= 40 and not t.endswith(".") and len(t.split()) <= 5:
                             collected.append(t)
                     i += 1
@@ -4676,6 +4686,7 @@ class WebIntake:
         e = self.essentials
         parts: list[str] = []
         parts += [str(s) for s in (e.get("skills_input") or [])]
+        parts += [str(s) for s in (e.get("skills_left_off") or [])]
         parts += [str(c) for c in (e.get("certifications") or [])]
         for j in (e.get("experience") or []):
             parts.append(str(j.get("org", "")))
@@ -4709,10 +4720,11 @@ class WebIntake:
         if not skills:
             return
         from tailoring.keywords import term_present
+        from tailoring.linefit import split_terms
         src = self._skill_source_text()
         cleaned: dict[str, str] = {}
         for label, value in skills.items():
-            kept = [t.strip() for t in str(value).split(",")
+            kept = [t.strip() for t in split_terms(value)
                     if t.strip() and term_present(t.strip(), src)]
             if kept:
                 cleaned[label] = ", ".join(dict.fromkeys(kept))
@@ -5974,7 +5986,8 @@ class WebIntake:
         if not m:
             return
         raw = next((g for g in m.groups() if g), "")
-        terms = [t.strip(" .") for t in re.split(r",|;|/|\band\b", raw) if t.strip(" .")]
+        terms = [t.strip(" .") for t in _split_outside_parens(raw, r",|;|/|\band\b")
+                 if t.strip(" .")]
         # Keep short, skill-like phrases (1-4 words), never a whole clause.
         terms = [t for t in terms if 1 <= len(t.split()) <= 4 and 2 <= len(t) <= 40]
         if not terms:
@@ -7299,6 +7312,7 @@ class WebIntake:
                 keep=self.kept_trims, material=self._fit_material(),
                 fit_lines=True, skill_pool=self._skill_pool(),
                 skill_cap=self._skill_cap(), skill_keep=self._skill_keep(),
+                skill_stated=self._skill_stated(),
                 role_terms=self._role_terms(), facts=self._fact_anchor())
             self._terms_after_build()
             self._last_reverted = list(getattr(self.assembled, "reverted", None) or [])
@@ -7584,7 +7598,8 @@ class WebIntake:
             return
         from tailoring.linefit import pack_skills
         packed = pack_skills(skills, self._skill_pool(), jd_text=self.jd,
-                             max_lines=self._skill_cap(), keep=self._skill_keep()).skills
+                             max_lines=self._skill_cap(), keep=self._skill_keep(),
+                             stated=self._skill_stated()).skills
         self._keep_dropped_skills(skills, packed)
         self.profile["skills"] = packed
 
@@ -7592,6 +7607,18 @@ class WebIntake:
         """The most lines this template's Skills block may hold (5 unless its manifest says)."""
         from intake.template_manifest import max_skill_lines
         return max_skill_lines(self.manifest or {})
+
+    def _skill_stated(self) -> list[str]:
+        """The skills the person STATED themselves: their stated skills (typed, answered, read from
+        their resume's Skills section) and the skills they told the brain. On a crowded block
+        these hold their place over terms the model read out of their bullets
+        (tailoring/linefit.term_priority): Kofi's own "Python (pandas, NumPy)" was left off for
+        "churn classifier" and "retrieval" (2026-12-23). The saved Skills block is not read here:
+        each build saves the terms it placed there, so it would soon count every one as stated.
+        Nor are the skills a page left off (``skills_left_off``): kept, but never stated."""
+        out = _join_paren_fragments(self.essentials.get("skills_input") or [])
+        out += _join_paren_fragments(self._brain_skills())
+        return list(dict.fromkeys(str(t).strip() for t in out if str(t).strip()))
 
     def _skill_keep(self) -> list[str]:
         """Skills the person ADDed from a job's keywords that hold a place on THIS page: the ones
@@ -7686,20 +7713,30 @@ class WebIntake:
         self.profile["skills"] = block
 
     def _keep_dropped_skills(self, before: dict, after: dict) -> None:
-        """A skill the capped Skills block no longer shows stays the person's own: it goes to
-        their stated skills (which every later build reads), never lost."""
-        from tailoring.keywords import is_requirement
+        """A skill the capped Skills block no longer shows stays the person's own, never lost:
+        it goes to ``skills_left_off``, which every later build reads (``_skill_pool``), never
+        to their stated skills (2026-12-23: a thin term a page left off must not later rank as
+        a skill they gave)."""
         from tailoring.linefit import split_terms, _tkey
         if not isinstance(before, dict) or not isinstance(after, dict):
             return
         shown = {_tkey(t) for v in after.values() for t in split_terms(v)}
-        si = self.essentials.setdefault("skills_input", [])
-        have = {str(x).lower() for x in si}
-        for v in before.values():
-            for t in split_terms(v):
-                if _tkey(t) not in shown and t.lower() not in have and not is_requirement(t):
-                    si.append(t)
-                    have.add(t.lower())
+        self._save_left_off(t for v in before.values() for t in split_terms(v)
+                            if _tkey(t) not in shown)
+
+    def _save_left_off(self, terms) -> None:
+        """Keep skills a page gave up in ``skills_left_off`` (not the stated skills); a term the
+        person stated is already kept there."""
+        from tailoring.keywords import is_requirement
+        e = self.essentials
+        have = {str(x).lower() for x in (e.get("skills_input") or [])}
+        lo = e.setdefault("skills_left_off", [])
+        have |= {str(x).lower() for x in lo}
+        for t in terms:
+            t = str(t).strip()
+            if t and t.lower() not in have and not is_requirement(t):
+                lo.append(t)
+                have.add(t.lower())
 
     def _brain_skills(self) -> list[str]:
         """Skills the person told the brain they have (key ``skill``, active)."""
@@ -7765,8 +7802,9 @@ class WebIntake:
         from tailoring.linefit import split_terms
         genuine = self._genuine_text()
         cands = list(supported_skills(self.jd, self.profile))
-        cands += [str(x) for x in (self.essentials.get("skills_input") or [])]
-        cands += self._brain_skills()
+        cands += _join_paren_fragments(self.essentials.get("skills_input") or [])
+        cands += _join_paren_fragments(self._brain_skills())
+        cands += [str(x) for x in (self.essentials.get("skills_left_off") or [])]
         sk = (self.saved_profile or {}).get("skills")
         if isinstance(sk, dict):
             for v in sk.values():
@@ -7990,7 +8028,7 @@ class WebIntake:
         from tailoring.keywords import SKILL_CATEGORIES, classify_skill
 
         def _merge(existing: str, items: list[str]) -> str:
-            have = [x.strip() for x in str(existing or "").split(",") if x.strip()]
+            have = _split_outside_parens(existing)
             for it in items:
                 if it and it.lower() not in {h.lower() for h in have}:
                     have.append(it)
@@ -7998,7 +8036,7 @@ class WebIntake:
 
         skills = dict(self.profile.get("skills") or {})
         present = {t.strip().lower() for v in skills.values()
-                   for t in str(v).split(",") if t.strip()}
+                   for t in _split_outside_parens(v) if t.strip()}
         fresh = [s for s in user_sk if s.lower() not in present]   # not already on a draft line
         if fresh:
             # Merge each stated skill into its own category. Splitting into just two rows
@@ -8656,6 +8694,7 @@ class WebIntake:
             # own edit never writes behind their back.
             fill_writes=fit_lines,
             skill_cap=self._skill_cap(), skill_keep=self._skill_keep(),
+            skill_stated=self._skill_stated(),
             role_terms=self._role_terms() if fit_lines else None,
             facts=self._fact_anchor(),
         )
@@ -10240,10 +10279,7 @@ class WebIntake:
             return self._keyword_result(
                 term, False, f"No room on the page for {term}. It is saved to your profile.")
         # Terms the line gave up to stay one line remain the person's own skills.
-        si = self.essentials.setdefault("skills_input", [])
-        for t in pl.shed:
-            if t.lower() not in {str(x).lower() for x in si}:
-                si.append(t)
+        self._save_left_off(pl.shed)
         self.keyword_actions.append({"term": term, "kind": "skill", "label": pl.label,
                                      "before": "", "after": term, "shed": list(pl.shed),
                                      "saved": saved})
@@ -10314,13 +10350,8 @@ class WebIntake:
         ok_all = (not show) or self._planned_rebuild(
             lambda: self.profile.__setitem__("skills", skills), show, before)
         if ok_all:
-            si = e.setdefault("skills_input", [])
-            have = {str(x).lower() for x in si}
+            self._save_left_off(x for _t, pl in places for x in pl.shed if x.lower() not in seen)
             for t, pl in places:
-                for x in pl.shed:
-                    if x.lower() not in have and x.lower() not in seen:
-                        si.append(x)
-                        have.add(x.lower())
                 if t in show:
                     self.keyword_actions.append({"term": t, "kind": "skill", "label": pl.label,
                                                  "before": "", "after": t, "shed": list(pl.shed),
@@ -10567,13 +10598,14 @@ class WebIntake:
                 pass
         snapshot = (self.assembled, _copy.deepcopy(self.profile), list(self.inferred_terms or []),
                     _copy.deepcopy(self.essentials.get("skills_input") or []), list(self._written),
-                    self._pdf_v)
+                    self._pdf_v, _copy.deepcopy(self.essentials.get("skills_left_off") or []))
         shape0 = self._page_shape()
 
         def roll_back():
             (self.assembled, self.profile, self.inferred_terms, si, self._written,
-             self._pdf_v) = snapshot
+             self._pdf_v, left_off) = snapshot
             self.essentials["skills_input"] = si
+            self.essentials["skills_left_off"] = left_off
             for f, data in files.items():
                 try:
                     f.write_bytes(data)

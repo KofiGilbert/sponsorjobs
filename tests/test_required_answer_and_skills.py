@@ -457,7 +457,8 @@ def test_the_skills_block_is_selected_for_this_job_not_carried_from_the_last(tem
         assert len(split_terms(v)) == len(set(t.lower() for t in split_terms(v)))
     # A term the block left off is still the person's own.
     for t in _terms(D365_BLOCK):
-        assert t in terms or t.lower() in {x.lower() for x in s.essentials["skills_input"]}, t
+        assert t in terms or t.lower() in {x.lower() for x in s.essentials["skills_input"]
+                                           + (s.essentials.get("skills_left_off") or [])}, t
 
 
 def test_the_same_pool_leads_with_the_d365_stack_on_the_d365_job(template_source, workdir):

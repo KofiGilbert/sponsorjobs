@@ -10089,7 +10089,11 @@ def _ob_background(b: dict) -> dict:
         schools.append({"school": school, "degree": degree, "date": _ob_month(r.get("date")),
                         "location": txt(r.get("location"), 80), "courses": txt(r.get("courses"), 300)})
     raw = b.get("skills")
-    raw = raw if isinstance(raw, list) else re.split(r"[,;\n]", str(raw or ""))
+    from tailoring.linefit import join_paren_fragments, split_outside_parens
+    # never split inside brackets ("Python (pandas, NumPy)" is one skill), and mend a list an
+    # older screen split there
+    raw = (join_paren_fragments(raw) if isinstance(raw, list)
+           else split_outside_parens(str(raw or ""), r"[,;\n]"))
     skills = list(dict.fromkeys(t for t in (txt(x, 60) for x in raw) if t))[:60]
     return {"experience": jobs, "education": schools, "skills": skills}
 

@@ -218,10 +218,11 @@ def test_the_cap_holds_across_a_build_two_adds_and_a_template_switch(template_so
     assert s.assembled.ok and len(shown) <= 5
     assert _jd_terms(D365) <= set(_terms(shown))
     assert "SSRS" in _terms(shown)                                    # the job's ADD stays on the page
-    assert "Firebase" in _terms(shown) or "Firebase" in (s.essentials.get("skills_input") or [])
-    # What the page left off stays the person's own skill.
+    kept = set(s.essentials.get("skills_input") or []) | set(s.essentials.get("skills_left_off") or [])
+    assert "Firebase" in _terms(shown) or "Firebase" in kept
+    # What the page left off stays the person's own skill (kept, not counted as stated).
     dropped = set(_terms(D365)) - set(_terms(shown))
-    assert dropped and dropped <= set(s.essentials.get("skills_input") or [])
+    assert dropped and dropped <= kept
     for term in ("Terraform", "Kubernetes"):
         out = s.keyword_add(term)
         assert out["ok"], out.get("reason")

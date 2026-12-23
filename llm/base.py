@@ -328,7 +328,8 @@ def _profile_skill_phrases(profile: dict) -> list[str]:
     out: list[str] = []
     if isinstance(skills, dict):
         for line in skills.values():
-            out.extend(t.strip() for t in str(line).split(",") if t.strip())
+            from tailoring.linefit import split_terms
+            out.extend(split_terms(line))
     elif isinstance(skills, (list, tuple)):
         out.extend(str(s).strip() for s in skills if str(s).strip())
     return out
@@ -2337,7 +2338,10 @@ class FakeLLM:
         ms = re.search(r"(?:skills?\s*(?:are|:|include)|i (?:know|use|work with))\s+([^.]+)",
                        msg, re.I)
         if ms:
-            got = [s.strip(" .") for s in re.split(r",|;|/|\band\b", ms.group(1)) if s.strip(" .")]
+            from tailoring.linefit import split_outside_parens
+            # never inside brackets: "Python (pandas, NumPy)" is one skill
+            got = [s.strip(" .") for s in split_outside_parens(ms.group(1), r",|;|/|\band\b")
+                   if s.strip(" .")]
             if got:
                 e.setdefault("skills_input", [])
                 for s in got:

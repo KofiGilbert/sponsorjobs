@@ -170,7 +170,8 @@ def _profile_items(profile: dict) -> list[tuple[str, str, object, str]]:
     names: list = []
     if isinstance(skills, dict):
         for v in skills.values():
-            names += [x.strip() for x in str(v or "").split(",")]
+            from tailoring.linefit import split_terms
+            names += split_terms(v)
     elif isinstance(skills, list):
         names = [str(x or "").strip() for x in skills]
     seen = set()

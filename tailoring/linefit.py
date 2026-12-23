@@ -352,6 +352,54 @@ def split_terms(value) -> list[str]:
     return out
 
 
+def split_outside_parens(text, pattern: str = r",") -> list[str]:
+    """Split ``text`` at each match of ``pattern`` that is NOT inside brackets, so a stated skill
+    keeps its own list: "SQL; Python (pandas, NumPy) and R" with ``r",|;|\band\b"`` ->
+    ["SQL", "Python (pandas, NumPy)", "R"]. (2026-12-23) Every skills-list parser split on the
+    comma inside "Python (pandas, NumPy)" and saved "Python (pandas" and "NumPy)" as two skills,
+    which the packer then could not place at all. Pieces come back stripped, empty ones dropped."""
+    s = str(text or "")
+    depth, at = [], 0
+    for ch in s:                       # bracket depth before each character
+        depth.append(at)
+        if ch in "([{":
+            at += 1
+        elif ch in ")]}" and at:
+            at -= 1
+    out, start = [], 0
+    for m in re.finditer(pattern, s):
+        if m.start() < len(depth) and depth[m.start()] == 0 and m.end() > m.start():
+            out.append(s[start:m.start()])
+            start = m.end()
+    out.append(s[start:])
+    return [t.strip() for t in out if t.strip()]
+
+
+def join_paren_fragments(items) -> list[str]:
+    """Mend a skills list an older parser split inside brackets: ["SQL", "Python (pandas",
+    "NumPy)", "Tableau"] -> ["SQL", "Python (pandas, NumPy)", "Tableau"]. A fragment that never
+    closes is kept as it was written."""
+    out: list[str] = []
+    buf: list[str] = []
+    for x in items or ():
+        x = str(x).strip()
+        if not x:
+            continue
+        if buf:
+            buf.append(x)
+            joined = ", ".join(buf)
+            if joined.count("(") <= joined.count(")"):
+                out.append(joined)
+                buf = []
+            continue
+        if x.count("(") > x.count(")"):
+            buf = [x]
+        else:
+            out.append(x)
+    out += buf
+    return out
+
+
 def _tkey(term: str) -> str:
     return re.sub(r"\s*\(.*\)$", "", str(term)).strip().lower()
 
@@ -559,15 +607,36 @@ def is_vague_skill(term: str) -> bool:
     return words[-1].lower() in _VAGUE_HEADS
 
 
-def term_priority(term: str, rel: Callable[[str], bool], keep: set) -> int:
+# A thin term: concrete, but neither stated by the person nor a core skill of the curated
+# vocabulary (a term the model read out of a bullet: "churn classifier", "retrieval").
+THIN = 2.5
+
+
+def is_core_skill(term: str) -> bool:
+    """A general skill of the curated vocabulary (Python, SQL, Tableau, Excel, Git), whatever the
+    detail in brackets ("Python (pandas, NumPy)")."""
+    from .keywords import _SKILL_DISPLAY
+    return _tkey(term) in _SKILL_DISPLAY
+
+
+def term_priority(term: str, rel: Callable[[str], bool], keep: set, stated=frozenset()) -> float:
     """How strongly a term holds its place on a crowded Skills block, lower holds longer: a job
-    term the person supports (0), a term they ADDed themselves (1, their own assertion), a
-    concrete tool or method (2), a vague phrase (3). Ties keep the block's own order."""
+    term the person supports (0), a term they ADDed themselves (1, their own assertion), a skill
+    they STATED in their own profile or resume, or a core tool or method of the curated
+    vocabulary (2), any other concrete term (``THIN``, 2.5: one the model read out of their
+    bullets), a vague phrase (3). Ties keep the block's own order. (2026-12-23) Kofi's stated
+    "Python (pandas, NumPy)" was left off his Mercy Health page while "churn classifier",
+    "retrieval" and "Electron" stayed: every concrete term held its place equally."""
     if rel(term):
         return 0
-    if _tkey(term) in keep:
+    k = _tkey(term)
+    if k in keep:
         return 1
-    return 3 if is_vague_skill(term) else 2
+    if k in stated:
+        return 2
+    if is_vague_skill(term):
+        return 3
+    return 2 if is_core_skill(term) else THIN
 
 
 def _theme_gap(a: set, b: set) -> int:
@@ -618,7 +687,7 @@ def _cap_lines(lines: list, cap: int, width_fn, avail: float, prio) -> list[str]
                 lost = [t for t in shed if prio(t) > 1]
                 lost += _rescue(trial, must, width_fn, avail, prio) if must else []
                 n = lambda k: sum(1 for t in lost if prio(t) == k)
-                cost = (n(0), n(1), gap, n(2), n(3), -width_fn(lab, terms))
+                cost = (n(0), n(1), gap, n(2), n(THIN), n(3), -width_fn(lab, terms))
                 if best is None or cost < best[0]:
                     best = (cost, trial, lost)
         _c, trial, lost = best
@@ -669,7 +738,7 @@ def _rescue(lines: list, terms: list[str], width_fn, avail: float, prio) -> list
 
 def cap_skill_block(skills: dict, max_lines: int = SKILL_LINES_MAX, *, jd_text: str = "",
                     keep=(), width_fn: Callable[[str, list[str]], float] = estimate_width,
-                    avail: float | None = None) -> dict:
+                    avail: float | None = None, stated=()) -> dict:
     """The Skills block at most ``max_lines`` lines (a Certifications line counts), with nothing
     else changed when it already is. Over the cap, lines closest in meaning merge into one
     heading; what no longer fits goes in priority order (``term_priority``): vague phrases and
@@ -681,7 +750,7 @@ def cap_skill_block(skills: dict, max_lines: int = SKILL_LINES_MAX, *, jd_text: 
     # from wrapping on the real page (the fit loop later packs them to the edge).
     return pack_skills(skills, (), width_fn=width_fn, avail=avail, jd_text=jd_text,
                        min_lines=0, max_lines=max_lines, allow_new_lines=False, keep=keep,
-                       tidy=False, merge_margin=CAP_ESTIMATE_MARGIN).skills
+                       tidy=False, merge_margin=CAP_ESTIMATE_MARGIN, stated=stated).skills
 
 
 REPACK_SHED = 2     # pack_skills 4b: vague phrases a repack may leave off
@@ -692,7 +761,7 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
                 avail: float | None = None, jd_text: str = "", target: float = SKILL_LINE_TARGET,
                 min_lines: int = SKILL_LINES_MIN, max_lines: int = SKILL_LINES_MAX,
                 allow_new_lines: bool = True, keep=(), tidy: bool = True,
-                merge_margin: float = 1.0) -> SkillPack:
+                merge_margin: float = 1.0, stated=()) -> SkillPack:
     """Arrange the person's skills into at least ``min_lines`` one-line categories and at most
     ``max_lines`` lines in all (a Certifications line counts), each packed as close to the right
     margin as their real terms allow.
@@ -714,6 +783,12 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
     A job term or a term in ``keep`` (the person ADDed it) that was on the block is put back on
     some line (``_rescue``), so the page's keyword match never falls. ``tidy`` False only caps:
     no filling from the pool and no merging of short lines (a rebuild after the person's edit).
+
+    ``stated`` are the skills the person stated themselves (their stated skills, their saved
+    Skills block, their brain facts). With core tools of the curated vocabulary they hold their
+    place over thin terms the model read out of their bullets, and one left off for want of
+    room takes a thin term's place (``_promote``), on a line of its own kind first, in a
+    shorter form ("Python" for "Python (pandas, NumPy)") when the full one cannot fit.
     """
     from .keywords import term_present
     from .textwidth import TEXTWIDTH_PT
@@ -722,7 +797,8 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
     jd = str(jd_text or "")
     rel = (lambda t: term_present(_tkey(t) or t, jd)) if jd else (lambda t: False)
     keep_keys = {_tkey(k) for k in keep or () if _tkey(k)}
-    prio = lambda t: term_priority(t, rel, keep_keys)
+    stated_keys = {_tkey(k) for k in stated or () if _tkey(k)}
+    prio = lambda t: term_priority(t, rel, keep_keys, stated_keys)
 
     lines: list[_Line] = []
     seen: set[str] = set()
@@ -952,10 +1028,27 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
     rescue()
     # A concrete term the block lost goes back in place of vague phrases, never of anything else.
     if any(prio(t) == 3 for ln in cat_lines() for t in ln.terms):
-        swap = [t for t, _th in spare if prio(t) == 2 and _tkey(t) in was_on]
+        swap = [t for t, _th in spare if 2 <= prio(t) < 3 and _tkey(t) in was_on]
         if swap:
             spare = [(t, th) for t, th in spare if t not in swap]
             spare.extend((t, skill_theme(t)) for t in _rescue(lines, swap, width_fn, avail, prio))
+
+    # 5b. (2026-12-23) A skill the person stated, or a core tool, that found no room takes the
+    # place of thin terms (concrete terms nobody stated, vague phrases), never of a job term, an
+    # ADDed term, another stated or core skill. Lines it shortened are filled again after.
+    if tidy:
+        promoted = False
+        for t in [t for t, _th in spare
+                  if prio(t) <= 2 and (_tkey(t) in stated_keys or is_core_skill(t))]:
+            placed, shed = _promote(cat_lines(), t, width_fn, avail, prio)
+            if placed is None:
+                continue
+            promoted = True
+            spare = [(x, th) for x, th in spare if x != t]
+            spare.extend((x, skill_theme(x)) for x in shed)
+        if promoted:
+            spare.sort(key=lambda x: prio(x[0]))
+            fill(cat_lines(), neighbors=True)
 
     # 6. Order: the lines the job asks most about first, fixed lines (certifications) last.
     order = sorted(range(len(lines)), key=lambda i: (lines[i].fixed,
@@ -965,6 +1058,52 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
     short = [{"label": ln.label, "themes": sorted(ln.themes), "fill": round(w(ln) / avail, 3)}
              for ln in cat_lines() if w(ln) < goal]
     return SkillPack(skills=out, short=short, lines=len(cat_lines()), spare=[t for t, _c in spare])
+
+
+def _short_form(term: str) -> str:
+    """"Python (pandas, NumPy)" -> "Python": the term without the detail in brackets."""
+    return re.sub(r"\s*\(.*\)$", "", str(term)).strip()
+
+
+def _promote(lines: list, term: str, width_fn, avail: float, prio) -> tuple:
+    """Put a stated or core ``term`` on a line in place of thin terms (priority above
+    ``max(prio(term), 2)``: concrete terms nobody stated, vague phrases), shedding the weakest
+    first. A line of its own kind (its theme, a neighbouring theme, or its product family) is
+    tried before any other, the full form before the short one ("Python"), and on each the line
+    that sheds the fewest concrete terms, then the fewest terms, then ends fullest. Returns
+    (the form placed, the terms shed) or (None, [])."""
+    theme = skill_theme(term)
+    floor = max(prio(term), 2)
+    forms = [term] + ([_short_form(term)] if _short_form(term) not in ("", term) else [])
+
+    def kin(ln) -> bool:
+        return (theme in ln.themes or bool(ln.themes & _NEIGHBORS.get(theme, set()))
+                or _family_affinity(term, ln.label, ln.terms) > 0)
+    for want_kin in (True, False):
+        for form in forms:
+            best = None
+            for ln in lines:
+                if kin(ln) != want_kin:
+                    continue
+                new = sorted(ln.terms + [form], key=prio)
+                shed: list[str] = []
+                while width_fn(ln.label, new) > avail:
+                    low = [x for x in new if x != form and prio(x) > floor]
+                    if not low:
+                        break
+                    drop = max(low, key=lambda x: (prio(x), new.index(x)))
+                    new.remove(drop)
+                    shed.insert(0, drop)
+                if width_fn(ln.label, new) > avail or len(new) > SKILL_LINE_TERMS:
+                    continue
+                cost = (sum(1 for x in shed if prio(x) < 3), len(shed), -width_fn(ln.label, new))
+                if best is None or cost < best[0]:
+                    best = (cost, ln, new, shed)
+            if best is not None:
+                _c, ln, new, shed = best
+                ln.terms = new
+                return form, shed
+    return None, []
 
 
 @dataclass
@@ -1321,7 +1460,7 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
               rounds: int = FIT_ROUNDS, fit_bullets: bool = True,
               jobname: str = "cv", trimmed: dict | None = None,
               fill_goal: float | None = None, skill_cap: int = SKILL_LINES_MAX,
-              skill_keep=()) -> FitOutcome:
+              skill_keep=(), skill_stated=()) -> FitOutcome:
     """Measure the compiled page and fix the lines that stop short, for up to ``rounds``
     rounds. Each round: repack the Skills block with widths calibrated to the real page, and
     ask the model to fill or trim each short bullet to a measured character window; compile;
@@ -1339,7 +1478,8 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
     a word onto a new line is FILLED to run that line out, never trimmed back (a trim takes a
     line off a page that is already short; white space is never acceptable).
     ``skill_cap``: the most lines the Skills block may hold (a Certifications line counts);
-    ``skill_keep``: terms the person ADDed, which a repack never sheds while another can go.
+    ``skill_keep``: terms the person ADDed, which a repack never sheds while another can go;
+    ``skill_stated``: the skills the person stated, held over thin terms (``pack_skills``).
     """
     from .fact_gate import gate_rewrite
     from .fact_gate import known_material
@@ -1386,7 +1526,7 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
             pack = pack_skills(cand["skills"], pool,
                                width_fn=lambda lab, terms: k * estimate_width(lab, terms),
                                avail=best_rep.width - 1.5, jd_text=jd_text,
-                               max_lines=skill_cap, keep=skill_keep)
+                               max_lines=skill_cap, keep=skill_keep, stated=skill_stated)
             if pack.skills != cand["skills"]:
                 round_changes.append({"kind": "skills", "label": "Skills",
                                       "before": dict(cand["skills"]), "after": dict(pack.skills)})
@@ -1479,7 +1619,7 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
                 p2 = pack_skills(best_p["skills"], pool,
                                  width_fn=lambda lab, terms: k * estimate_width(lab, terms),
                                  avail=best_rep.width - 1.5, jd_text=jd_text,
-                                 allow_new_lines=False, keep=skill_keep,
+                                 allow_new_lines=False, keep=skill_keep, stated=skill_stated,
                                  min_lines=0,
                                  max_lines=min(skill_cap, max(1, len(best_p["skills"]))))
                 safe["skills"] = p2.skills
