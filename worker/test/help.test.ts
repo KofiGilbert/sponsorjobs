@@ -1,8 +1,9 @@
 // Maud's help answers (purpose "help", 2026-12-16): any account, whatever its plan or trial state,
 // up to 20 a Chicago day, on Claude Haiku 5.5 (TAILOR_HELP_MODEL overrides it), at low effort, with
-// no temperature and the cached system blocks passed through. Anthropic is stubbed.
+// no temperature and the server's cached help prompt. Anthropic is stubbed.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_MODEL } from "../src/metering";
+import { HELP_SYSTEM_PROMPT } from "../src/help_prompt";
 import { call, env, givePass, newAccount, okReply, previewAccount, startTrial, stubAnthropic } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -117,7 +118,8 @@ describe("help answers", () => {
     expect(body.model).toBe("claude-haiku-5-5");
     expect(body.output_config).toEqual({ effort: "low" });
     expect(body.max_tokens).toBe(2000);
-    expect(body.system).toEqual(SYSTEM);
+    // The server's copy of the help prompt, whatever the client sends (security batch 2).
+    expect(body.system).toEqual([{ type: "text", text: HELP_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }]);
     expect(body.messages).toEqual([{ role: "user", content: "QUESTION: is there a free trial?" }]);
   });
 

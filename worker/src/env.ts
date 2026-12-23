@@ -17,6 +17,8 @@ export interface Env {
   HELP_UNLIMITED_ACCOUNTS?: string;
   /** Help questions per account per Chicago day; unset means HELP_DAILY_LIMIT (20). Raised only for an eval run. */
   HELP_DAILY_LIMIT?: string;
+  /** Help tokens all accounts together may use per Chicago day; unset means HELP_POOL_DAILY_TOKENS (10M). */
+  HELP_POOL_DAILY_TOKENS?: string;
   // Files in Maud's chat (src/documents.ts): the most document text one call and one account's
   // day may carry, in characters. Plain vars; the defaults are in src/documents.ts.
   DOC_MAX_CHARS?: string;

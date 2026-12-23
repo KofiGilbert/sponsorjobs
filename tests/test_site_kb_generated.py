@@ -65,3 +65,15 @@ def test_generated_file_holds_the_prompt_as_one_string():
     m = re.search(r"export const SITE_SYSTEM_PROMPT: string = (\".*\");\n", text)
     assert m and json.loads(m.group(1)) == _build().site_prompt()
     assert "who-is-sponsorjobs-for" in text and "check-an-employer" in text
+
+
+def test_app_help_prompt_is_the_site_prompt_cut_at_the_website_section():
+    """The broker pins Maud's help answers to the app's help prompt by cutting the website prompt at
+    its WEBSITE section (worker/src/help_prompt.ts, security batch 2): that cut must be the app's
+    prompt byte for byte, and the marker must appear once."""
+    from orb import help as h
+    prompt = _build().site_prompt()
+    mark = "\n\nWEBSITE (this section comes last"
+    assert prompt.count(mark) == 1
+    assert prompt.split(mark)[0] == h.system_prompt()
+    assert f'WEBSITE_MARK = {json.dumps(mark)};' in (ROOT / "worker" / "src" / "help_prompt.ts").read_text(encoding="utf-8")

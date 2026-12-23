@@ -20,6 +20,8 @@ import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
 import { addSpend } from "./ai_credit";
 import { BadRequest, type ToolArgs, toolArgs } from "./tools";
+import { checkMessages, estimateTokens, type Message, messagesChars, messagesTokens } from "./messages";
+import { HELP_SYSTEM_PROMPT } from "./help_prompt";
 import { aiStatus, describeAi, recordOk, recordOutage } from "./outage";
 import {
   returnUrl, type Billing, billingFor, billingFrom, creditCheckoutUrl, creditPrice, grantFor, offeredCreditPacks, offeredPacks,
@@ -36,7 +38,7 @@ import {
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   trialCallSafety, trialCaps, trialInterviewGiveBack, trialInterviewsUsed, trialView, recordedAllowance,
-  chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_PURPOSE, helpModel,
+  chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_POOL_DAILY_TOKENS, HELP_PURPOSE, helpModel,
 } from "./metering";
 import {
   addCreditLotOnce, addCreditOnce, avatarBalance, type AvatarHold, avatarSessionOwner, chargeableSeconds, consumeAvatar,
@@ -44,7 +46,7 @@ import {
   grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionTrial, setLotPayment,
   loadState, latestTrialSession, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
   returnBuild, spendCredit, takeBuild, takeFinish, takeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
-  addHelpTokens, returnHelp, takeHelp,
+  addHelpTokens, reserveHelpPool, returnHelp, settleHelpPool, takeHelp,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
 import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
@@ -189,6 +191,15 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   const period = periodOf(nowMs);
   const day = dayOf(nowMs);
   const b = await body(req);
+  // (security batch 2) Only the content blocks the app sends (src/messages.ts): an image or document
+  // block, above all one with a URL source, is billed upstream far past what is measured here.
+  let messages: Message[] | null;
+  try {
+    messages = checkMessages(b.messages);
+  } catch (e) {
+    if (e instanceof BadRequest) return json({ error: e.message }, 400);
+    throw e;
+  }
   // (2026-12-17) A file attached in Maud's chat (src/documents.ts): size per call and per day, never
   // with tools, never on help answers. Checked before anything else is counted or sent.
   const purposeIn = String(b.purpose ?? "").trim().toLowerCase();
@@ -196,9 +207,8 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     help: purposeIn === HELP_PURPOSE, tools: Array.isArray(b.tools) && b.tools.length > 0, purpose: purposeIn });
   if (docRefusal) return json(docRefusal.body, docRefusal.status);
   // Maud's help answers: free for every account, counted per Chicago day, never metered here.
-  if (purposeIn === HELP_PURPOSE) return helpComplete(env, user, b, now, nowMs);
+  if (purposeIn === HELP_PURPOSE) return helpComplete(env, user, b, messages, now, nowMs);
   const prompt = b.prompt == null ? "" : String(b.prompt);
-  const messages = Array.isArray(b.messages) ? b.messages : null;
   // Tool use (src/tools.ts): the app's own tools, a tool_choice and a system prompt as cached
   // text blocks. Checked before anything is metered or sent; a caller that sends none of them
   // gets exactly the old request and the old answer.
@@ -210,18 +220,12 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     throw e;
   }
   const system = ta.system;
-  // Estimate the input up front (~1 token / 4 chars) so one oversized prompt or history cannot
-  // blow past a capped plan on the company key; the plain check only sees usage AFTER the spend.
-  // The tool definitions are input too, so they count.
-  let estChars = prompt.length + ta.chars;
-  if (messages) {
-    for (const m of messages) {
-      if (m && typeof m === "object" && !Array.isArray(m)) {
-        const c = (m as Record<string, unknown>).content;
-        estChars += typeof c === "string" ? c.length : c == null ? 0 : JSON.stringify(c).length;
-      }
-    }
-  }
+  // Estimate the input up front so one oversized prompt or history cannot blow past a capped plan
+  // on the company key; the plain check only sees usage AFTER the spend. The tool definitions are
+  // input too, so they count. ~4 ASCII characters a token, but one token for any other character
+  // (src/messages.ts estimateTokens), so a Chinese or Japanese prompt is not held at a quarter of
+  // what it costs.
+  const estTokens = estimateTokens(prompt) + ta.tokens + messagesTokens(messages);
   const { state, freePoolTokens, freePoolCap } = await loadState(env.DB, user, period, day, now);
   // The app names what a call is for in `purpose`; anything else is tailoring. The apply agent is
   // paid only. Maud (the Orb chat), Autofill and assisted apply come with a paid plan or a RUNNING
@@ -247,7 +251,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     return json({ error: "max_tokens must be a whole number" }, 400);
   }
   wantOut = Math.max(1, Math.min(wantOut, maxOutputTokens(purpose)));
-  const estIn = Math.max(1, Math.floor(estChars / 4));
+  const estIn = Math.max(1, Math.floor(estTokens));
   // A call with no known purpose is tailoring as far as the label goes; the trial's reserve rule
   // then decides from the server's record of a resume being made (requireLlm), so a label cannot
   // move a call off the chat's share of the trial.
@@ -279,10 +283,10 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   // and paid users are untouched. Keeps a script of anonymous accounts from running up the bill.
   // The admin dashboard can lower, raise or pause (0) it without a deploy (admin_settings). Calls
   // paid from credit are paid for, so the pool neither stops nor counts them.
-  if (trialPays && freePoolTokens >= (freePoolCap ?? intVar(env.FREE_POOL_DAILY_TOKENS, 5_000_000))) {
-    return json({ error: "the free AI is very busy today; try again tomorrow, or get a plan",
-                  reason: "free_busy", tier: tierFor(state, now) }, 503);
-  }
+  const poolCap = freePoolCap ?? intVar(env.FREE_POOL_DAILY_TOKENS, 5_000_000);
+  const busy = () => json({ error: "the free AI is very busy today; try again tomorrow, or get a plan",
+                            reason: "free_busy", tier: tierFor(state, now) }, 503);
+  if (trialPays && freePoolTokens >= poolCap) return busy();
   // Credit buys the Standard model, whatever the plan or trial underneath (2026-12-09).
   const model = funding === "credit" ? (env.TAILOR_PASS_MODEL || PASS_MODEL) : modelFor(plan, env);
   if (!env.ANTHROPIC_API_KEY) {
@@ -292,10 +296,13 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   }
   // Hold the most this call can cost against what pays for it, in one guarded statement, so calls
   // running at the same moment cannot together spend past the balance. Settled to the real usage
-  // after the call (and given back in full when it fails).
+  // after the call (and given back in full when it fails). A trial's hold is also guarded by the
+  // free pool in the same atomic step (the check above only answers early from a value read before).
   const hold = estIn + maxOut;
   const poolDay = trialPays ? day : null;
-  if (!(await reserveLlm(env.DB, user, funding, period, poolDay, hold, room.cap))) {
+  const held = await reserveLlm(env.DB, user, funding, period, poolDay, hold, room.cap, trialPays ? poolCap : null);
+  if (held === "pool") return busy();
+  if (held !== "ok") {
     return quota(funding === "credit" ? new QuotaExceeded(CREDIT_TOKENS_USED_MESSAGE, "credit_tokens_used")
       : new QuotaExceeded(funding === "trial" ? "Your free trial's AI limit is reached. Choose a plan to keep going."
                           : "This month's AI limit is reached. It starts again next month.", "token_cap"));
@@ -359,8 +366,8 @@ async function upstreamFailure(env: Env, err: unknown, model: string, now: numbe
  * and never a temperature (Claude Haiku 5.5 and Sonnet 5.5 refuse one). The answer names the model
  * that wrote it, and a refusal comes back as stop_reason "refusal" with no text (Haiku 5.5 has no
  * fallback model) for the app to answer in its own words. */
-async function helpComplete(env: Env, user: string, b: Record<string, unknown>, now: number,
-                            nowMs: number): Promise<Response> {
+async function helpComplete(env: Env, user: string, b: Record<string, unknown>, messages: Message[] | null,
+                            now: number, nowMs: number): Promise<Response> {
   let ta: ToolArgs;
   try {
     ta = toolArgs(b);
@@ -369,13 +376,18 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
     throw e;
   }
   if (ta.tools) return json({ error: "help answers take no tools" }, 400);
+  const unlimited = (env.HELP_UNLIMITED_ACCOUNTS ?? "").split(",").map((x) => x.trim()).includes(user);
+  // (security batch 2) The system prompt is the server's copy of the app's help prompt (every help
+  // article; src/help_prompt.ts), whatever the client sends, so the free route answers questions
+  // about SponsorJobs and is not a general model on the company key. The app's own prompt is built
+  // from the same files and is never personal, so current apps get the same answers. Only an
+  // account in HELP_UNLIMITED_ACCOUNTS (the owner's eval account) may send its own, to grade a
+  // draft prompt before it ships.
+  const system = unlimited && (Array.isArray(ta.system) ? ta.system.length : ta.system) ? ta.system
+    : [{ type: "text" as const, text: HELP_SYSTEM_PROMPT, cache_control: { type: "ephemeral" as const } }];
+  const sysText = typeof system === "string" ? system : system.map((x) => x.text).join("");
   const prompt = b.prompt == null ? "" : String(b.prompt);
-  const messages = Array.isArray(b.messages) ? b.messages : null;
-  let chars = prompt.length + ta.chars;
-  for (const m of messages ?? []) {
-    const c = m && typeof m === "object" && !Array.isArray(m) ? (m as Record<string, unknown>).content : null;
-    chars += typeof c === "string" ? c.length : c == null ? 0 : JSON.stringify(c).length;
-  }
+  const chars = prompt.length + sysText.length + messagesChars(messages);
   if (!prompt.trim() && !(messages && messages.length)) return json({ error: "ask a question" }, 400);
   if (chars > HELP_MAX_INPUT_CHARS) return json({ error: "the help question is too long" }, 413);
   let wantOut: number;
@@ -387,7 +399,6 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
   wantOut = Math.max(1, Math.min(wantOut, HELP_MAX_OUTPUT_TOKENS));
   if (!env.ANTHROPIC_API_KEY) return json({ error: "the AI service is not configured" }, 503);
   const day = chicagoDayOf(nowMs);
-  const unlimited = (env.HELP_UNLIMITED_ACCOUNTS ?? "").split(",").map((x) => x.trim()).includes(user);
   // (2026-12-21) paying accounts (a plan or pay-as-you-go credit) get HELP_DAILY_LIMIT_PAID a day.
   // HELP_DAILY_LIMIT (an eval run) overrides both.
   let paid = false;
@@ -402,15 +413,26 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
     return json({ error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit, used: limit,
                   left: 0 }, 429);
   }
+  // (security batch 2) Every account's help answers together have a daily ceiling on the company key
+  // (HELP_POOL_DAILY_TOKENS): the most this call can use is held first, in one guarded statement,
+  // and settled to the real use after. Accounts in HELP_UNLIMITED_ACCOUNTS count too. Past the
+  // ceiling the answer is the per-account limit's, word for word.
+  const hold = Math.max(1, Math.floor(estimateTokens(prompt) + estimateTokens(sysText) + messagesTokens(messages))) + wantOut;
+  if (!(await reserveHelpPool(env.DB, day, hold, intVar(env.HELP_POOL_DAILY_TOKENS, HELP_POOL_DAILY_TOKENS)))) {
+    await returnHelp(env.DB, user, day);
+    return json({ error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit, used: limit, left: 0 }, 429);
+  }
   const model = helpModel(env);
   let out;
   try {
-    out = await complete(env.ANTHROPIC_API_KEY, { model, prompt, system: ta.system, messages, maxTokens: wantOut,
-                                                   effort: "low" });
+    out = await complete(env.ANTHROPIC_API_KEY, { model, prompt, system, messages,
+                                                   maxTokens: wantOut, effort: "low" });
   } catch (err) {
     await returnHelp(env.DB, user, day);
+    await settleHelpPool(env.DB, day, hold, 0);
     return upstreamFailure(env, err, model, now);
   }
+  await settleHelpPool(env.DB, day, hold, out.input_tokens + out.output_tokens);
   await recordOk(env, now);
   await addSpend(env, out.cost_micro, now);
   await addHelpTokens(env.DB, user, day, out.input_tokens, out.output_tokens);
