@@ -614,7 +614,10 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
    SponsorJobs is the product; BlackOrigin the company. The maker line reads as a small signature
    (after devin.ai's "built by the team at Cognition") and turns the logo blue on hover. */
 .foot-end { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; margin-top: 56px; }
-.foot-maker { display: flex; flex-direction: column; gap: 14px; }
+.foot-maker { display: flex; flex-direction: column; gap: 20px; }
+/* the legal links: one row above the maker, as most product sites keep them (12-23) */
+.footer .foot-legal { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; }
+.footer .foot-legal li { margin: 0; }
 .footer .built { display: inline-flex; align-items: center; gap: 14px; font-size: 13px; line-height: 1.4; letter-spacing: .02em; color: var(--foot-muted); }
 .footer .built .bo-mark { width: 55px; height: 55px; flex: none; }
 .footer .built .bo-mark path { fill: currentColor; }
