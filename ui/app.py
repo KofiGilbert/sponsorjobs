@@ -902,6 +902,9 @@ def _saved_jobs_view():
                   pay=a.get("pay", 0), sort=a.get("sort", ""), sponsored=a.get("sponsored", ""))
     filtered = apply_facets(jobs, **facets)
     page_jobs, count, page, per_page = paginate(filtered, a.get("page", 1), a.get("per_page", 30))
+    # (2026-12-23) the same marks and resume sessions as the All list: a saved role with a resume
+    # says "Open resume", never "Tailor & apply" (a second tailoring would spend another resume)
+    page_jobs = _jobs_with_sessions(_jobs_mark([dict(j) for j in page_jobs]))
     return jsonify({"jobs": page_jobs, "count": count, "total": len(jobs), "page": page,
                     "per_page": per_page, "source": "saved", "saved_view": True})
 
@@ -23698,12 +23701,27 @@ def _job_sessions_info(sids) -> dict[str, dict]:
 
 def _jobs_with_sessions(page_rows: list[dict]) -> list[dict]:
     """One Jobs page with ``my_session`` on each role that has a resume session (the detail pane's
-    "Open your resume" and the list card's "Your resume · 96%")."""
+    "Open resume" and the list card's "Your resume · 96%")."""
     info = _job_sessions_info([j.get("source_id") for j in page_rows])
     for j in page_rows:
         if j.get("source_id") in info:
             j["my_session"] = info[j["source_id"]]
     return page_rows
+
+
+@app.post("/api/jobs/sessions")
+@_guard
+def jobs_sessions():
+    """{ids: [job id, ...]} -> {sessions: {job id: its resume session as the Jobs page shows it}}.
+    (2026-12-23) The Jobs page asks this for a role it holds outside the list it last loaded (a role
+    opened from a Home card, pinned at the top) and for the role a resume was just built for, so its
+    button says "Open resume" at once and after every way back, never "Tailor & apply"."""
+    ids = (request.json or {}).get("ids") or []
+    ids = [str(x) for x in ids if isinstance(x, (str, int)) and str(x).strip()][:200]
+    live = _SESSION.get("s")
+    if live is not None:
+        _save_live_session(live)
+    return jsonify({"sessions": _job_sessions_info(ids)})
 
 
 @app.get("/api/tracker/continue")

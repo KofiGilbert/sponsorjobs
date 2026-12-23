@@ -542,7 +542,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   Home, Jobs, Resumes and Tracker open the same job workspace (the builder with that session restored).
   Tracker has an optional "In progress" column between Saved and Ready to apply; a card with a session
   reads "Resume 96% · page 95%" and "Chat · 2h ago" and opens the workspace; a closed posting goes to
-  Closed as "Posting closed Nov 9", never Rejected. Jobs: "Open your resume →" plus one --good-dot line
+  Closed as "Posting closed Nov 9", never Rejected. Jobs: "Open resume" (2026-12-23, shown whenever the resume exists) plus one --good-dot line
   ("You tailored a resume for this role 2h ago · 96% keyword match · not sent yet") and a "Your resume ·
   96%" chip on the card. Resumes: a row opens its workspace; Download is a hover action; a chat glyph
   marks rows with a session. Home: "Continue tailoring · 2" beside See examples (pairs with Start
@@ -1020,7 +1020,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   background: the bubble over Maud is the build's one line (the step with an inline spinner; a waiting
   question's own sentence with Answer, plus one look and one chime; "Your resume for X is ready." with
   Open and Not now), and the job's own button says the same (Writing your resume..., Answer Maud's
-  question, Open your resume). Done while still on that page: the resume page opens. Moved on: never
+  question, Open resume). Done while still on that page: the resume page opens. Moved on: never
   pulled away, the bubble offers Open. The bubble steps aside while the small chat or the resume page is
   on screen. Maud's chat has the old chat screen's upload (Scout's left icon in the input pill, same
   file types, same route, drop on the panel too). Without Maud the building page shows the build as before.
@@ -1029,7 +1029,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   profile (Kofi: the button should say Tailoring, and a real question is asked in the bubble with a place
   to answer). The click on Tailor & apply IS the "build it from my profile" answer, so a saved profile
   builds at once (the old "anything new, or should I tailor what I have?" opener is skipped). The job's
-  button only ever says "Tailoring..." (spinner) until "Open your resume", including the moment the page
+  button only ever says "Tailoring..." (spinner) until "Open resume", including the moment the page
   is opening. A real question (someone new with nothing saved, or a template section the profile lacks)
   stops the step updates: the bubble shows Maud's own sentences (whole sentences, never a cut word), a
   "Type your answer" box with Send, "Leave it off" for a missing section, "Upload a resume" only for
