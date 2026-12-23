@@ -2,7 +2,7 @@
    showing under the download button. Over the first screen of scrolling it swings up flat and grows
    to the full width of the window, landing just under the sticky header; scrolling back up tilts it
    back and pauses the tour (td-tilt); back at the very top it rewinds to the first tab (td-top). The room it grows into is reserved from the start, so the page height never changes. The
-   first time it lands flat (the tab row below is sized to that full width) it marks itself (data-flat) so tour-demo.js starts playing, once. On
+   first time it lands flat (the tab row below is sized to that full width) it marks itself (data-flat). tour-demo.js plays on visibility, not on this. On
    phones it stays flat after that, because the tour then moves it between its tabs. The tab labels
    fade in as it lands, so the tilted panel never sits over them. Reduced motion shows it flat and
    full size from the start. */

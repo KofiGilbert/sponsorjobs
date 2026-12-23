@@ -151,16 +151,13 @@ const setMode=()=>{phone=phq.matches;sec.classList.toggle('ph',phone);
   if(!phone){$('td-tabs').before(pane);camX=0;vis.style.transition='none'}size()};
 setMode();phq.addEventListener('change',()=>{setMode();if(started)play(cur)});
 let started=false;
-// it plays once it is on screen and flat: scroll-fx.js tilts it open and sets data-flat (no data-flat: no tilt, play)
-let seen=false;const go=()=>{if(!started&&seen&&pane.dataset.flat!=='0'){io.disconnect();started=true;play(0)}};
-/* desktop scroll-up: tilting back pauses it where it is; flat again picks up the same tab, or the first one after the very top */
-let paused=false,rewind=false;
+/* (2026-12-23, Kofi) it plays once about half of it is on screen, tilted or not, and keeps playing until
+   less than a fifth shows; then it pauses and picks up the same tab when it comes back. No exact scroll spot. */
+let paused=false;
 const pause=()=>{if(!started||paused)return;paused=true;run++;timers.forEach(clearTimeout);timers=[];
   const p=Q(`#td-tab${cur} .prog`);if(p){const w=getComputedStyle(p).width;p.style.transition='none';p.style.width=w}};
-addEventListener('td-tilt',pause);
-addEventListener('td-top',()=>{if(started){pause();rewind=true}});
-addEventListener('td-flat',()=>{if(started&&paused){paused=false;const k=rewind?0:cur;rewind=false;play(k)}});
-const io=new IntersectionObserver(es=>{seen=es.some(e=>e.isIntersecting);go()},{threshold:.3});io.observe(fit);addEventListener('td-flat',go);
+const go=()=>{if(!started){started=true;play(0)}else if(paused){paused=false;play(cur)}};
+const io=new IntersectionObserver(es=>{const r=es[es.length-1].intersectionRatio;if(r>=.5)go();else if(r<.2)pause()},{threshold:[0,.2,.5]});io.observe(fit);
 
 /* Watch the tour: Maud's narrated tour in a pop-up, with sound, captions and the player's own controls. */
 const tourBtns=[...document.querySelectorAll('#td-tour,.nav-tour')],dlg=document.getElementById('td-dlg'),tv=document.getElementById('tvVideo');

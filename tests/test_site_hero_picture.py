@@ -58,12 +58,13 @@ def test_live_roles_count_heads_check_an_employer():
     assert 'class="vals-big"' in h and "at sponsoring employers." in h
 
 
-def test_tour_tilts_open_and_plays_once_flat():
+def test_tour_tilts_open_and_plays_once_half_on_screen():
+    """(2026-12-23, Kofi) The tilt is a look only: the tour plays once about half of it shows, tilted or
+    not, and pauses only when less than a fifth shows, so nobody has to stop at one exact scroll spot."""
     assert 'getElementById("td-pane")' in FX and "rotateX(" in FX
-    assert "dataset.flat" in FX and '"td-flat"' in FX
     assert "prefers-reduced-motion: reduce" in FX
-    # tour-demo.js waits for the flat mark; with no mark at all (no tilt script) it plays as before
-    assert "pane.dataset.flat!=='0'" in TD and "addEventListener('td-flat',go)" in TD
+    assert "threshold:[0,.2,.5]" in TD and "if(r>=.5)go();else if(r<.2)pause()" in TD
+    assert "dataset.flat!=='0'" not in TD and "'td-tilt'" not in TD
 
 
 def test_hero_fills_the_first_screen_with_the_tour_peeking():
@@ -83,12 +84,6 @@ def test_watch_the_tour_sits_in_the_header_on_every_page():
     links = nav[nav.index('class="nav-links"'):]
     assert links.index('href="pricing.html"') < links.index('class="hide-m nav-tour" href="index.html#tour"') < links.index('href="download.html"')
     assert "#td-tour,.nav-tour" in TD and "location.hash==='#tour'" in TD
-
-
-def test_scrolling_back_up_pauses_and_the_top_rewinds():
-    assert '"td-tilt"' in FX and '"td-top"' in FX
-    assert "addEventListener('td-tilt',pause)" in TD and "addEventListener('td-top'" in TD
-    assert "rewind?0:cur" in TD
 
 
 def test_live_count_rolls_up_once_and_respects_reduced_motion():
