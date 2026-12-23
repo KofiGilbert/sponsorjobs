@@ -112,7 +112,9 @@ def test_tracker_stages_after_applying_leave_home_and_only_sent_ones_are_tagged(
 
 def test_the_jobs_card_shows_the_tag_and_home_asks_the_filtered_list():
     row = APP_JS.split("list.innerHTML = jobs.map(", 1)[1].split("pagerHtml()", 1)[0]
-    assert "j.my_applied" in row and 'jobs.appliedTag' in row                # the list card says Applied
+    assert "feedRowMark(j)" in row                                           # the list card's mark
+    mark = APP_JS[APP_JS.index("function feedRowMark(j)"):][:900]
+    assert "j.my_applied" in mark and 'jobs.appliedTag' in mark              # says Applied
     seg = APP_JS[APP_JS.index("async function loadHomeToday"):]
     assert 'api("/api/jobs?home=1&per_page=60")' in seg[:400] and ".slice(0, 12)" in seg[:3000]
     for code in ("en", "de", "es", "fr", "pt"):

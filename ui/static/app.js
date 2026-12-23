@@ -3801,11 +3801,7 @@
       const place = [placeText(j), workplaceLabel(j)].filter(Boolean).join(" · ");
       const when = [f.cls === "hot" ? `<span class="fr-new">${esc(sjT("jobs.newShort", "New"))}</span>` : "", posted ? esc(posted) : ""].filter(Boolean).join(" ");
       const facts = [(j.salary || "").trim() ? esc(j.salary.trim()) : "", when].filter(Boolean).join(" · ");
-      const mark = j.closed && !j.my_applied ? `<span class="fr-mark fr-mark-never">${esc(sjT("jobs.closedTag", "Closed"))}</span>`
-        : j.my_applied ? `<span class="fr-mark">${esc(sjT("jobs.appliedTag", "Applied"))}</span>`
-        : j.excluded ? `<span class="fr-mark fr-mark-never" title="${esc(I18N.t("jobs.neverTip", "On your Never apply to list. Tailor & queue skips it."))}">${esc(I18N.t("jobs.never", "Never apply"))}</span>`
-        : j.my_session && j.my_session.keywords != null ? `<span class="fr-mark">${esc(sjT("jobs.mineChip", "Your resume · {n}%").replace("{n}", j.my_session.keywords))}</span>`
-        : j.priority ? `<span class="fr-mark">${esc(I18N.t("aa.priority", "Priority"))}</span>` : "";
+      const mark = feedRowMark(j);
       return `<button class="feed-row${j.source_id === SELECTED_SID ? " is-active" : ""}${j.saved ? " is-saved" : ""}${j.excluded ? " is-excluded" : ""}" data-sid="${esc(j.source_id)}" type="button">
         ${j.saved ? `<span class="fr-saved" title="Saved" aria-label="Saved">${bmIcon(true)}</span>` : ""}
         ${companyAvatar(j)}
@@ -3835,6 +3831,70 @@
     if (JOB_FOCUS) list.querySelector(".feed-row.is-active")?.scrollIntoView({ block: "nearest" });
   }
 
+  // The small mark on a list card's company line: Closed, Applied, Never apply, "Your resume ·
+  // 96%" or Priority (one at most).
+  function feedRowMark(j) {
+    return j.closed && !j.my_applied ? `<span class="fr-mark fr-mark-never">${esc(sjT("jobs.closedTag", "Closed"))}</span>`
+      : j.my_applied ? `<span class="fr-mark">${esc(sjT("jobs.appliedTag", "Applied"))}</span>`
+      : j.excluded ? `<span class="fr-mark fr-mark-never" title="${esc(I18N.t("jobs.neverTip", "On your Never apply to list. Tailor & queue skips it."))}">${esc(I18N.t("jobs.never", "Never apply"))}</span>`
+      : j.my_session && j.my_session.keywords != null ? `<span class="fr-mark">${esc(sjT("jobs.mineChip", "Your resume · {n}%").replace("{n}", j.my_session.keywords))}</span>`
+      : j.priority ? `<span class="fr-mark">${esc(I18N.t("aa.priority", "Priority"))}</span>` : "";
+  }
+
+  // (2026-12-23, the owner: after building a resume from Jobs and pressing Back, the job still
+  // said "Tailor & apply", so a click could spend a second resume) The resume sessions this page
+  // learned itself: {job id: {sess, at}}. A role's row learns its session the moment a resume is
+  // started or built for it, and keeps it through every way back: the pinned role from a Home card
+  // (JOB_FOCUS, never in the reloaded list), the Saved list, and a list still reloading.
+  var JOB_SESS = {};
+  function noteJobSession(sid, sess) {
+    sid = String(sid || "");
+    if (!sid || !sess) return;
+    JOB_SESS[sid] = { sess, at: Date.now() };
+    for (const j of [...(LAST_JOBS || []), JOB_FOCUS].filter(Boolean)) {
+      if (String(j.source_id) === sid) j.my_session = Object.assign({}, j.my_session || {}, sess);
+    }
+    repaintJobSession(sid);
+  }
+  // The session(s) as the engine holds them now (keyword match, PDF, dates), for these roles.
+  async function syncJobSessions(ids) {
+    ids = [...new Set((ids || []).map(String).filter(Boolean))];
+    if (!ids.length) return;
+    let r = null;
+    try { r = await api("/api/jobs/sessions", { ids }); } catch { return; }
+    const got = (r && r.sessions) || {};
+    ids.forEach((sid) => { if (got[sid]) noteJobSession(sid, got[sid]); });
+  }
+  // One role's card mark and, when it is the open role, its main button and "Tailored ..." line,
+  // redrawn in place (never the whole list: the person may be reading another role).
+  function repaintJobSession(sid) {
+    sid = String(sid || "");
+    const j = [...(LAST_JOBS || []), JOB_FOCUS].filter(Boolean).find((x) => String(x.source_id) === sid);
+    if (!j) return;
+    const row = [...document.querySelectorAll("#feedList .feed-row")].find((r) => r.dataset.sid === sid);
+    const top = row && row.querySelector(".fr-top");
+    if (top) {
+      top.querySelector(".fr-mark")?.remove();
+      const mark = feedRowMark(j);
+      if (mark) top.insertAdjacentHTML("beforeend", mark);
+    }
+    const det = $("#feedDetail");
+    if (!det || String(SELECTED_SID) !== sid) return;
+    const btn = det.querySelector(".pz-acts .pz-go");
+    if (btn) {
+      btn.insertAdjacentHTML("afterend", fdMainBtn(j));
+      const nb = btn.nextElementSibling;
+      btn.remove();
+      if (nb) wireFdBtn(nb);
+    }
+    const meta = det.querySelector(".pz-meta");
+    if (meta) {
+      meta.querySelector(".fd-mine")?.remove();
+      const line = fdMineLine(j);
+      if (line) { meta.insertAdjacentHTML("beforeend", line); meta.querySelectorAll(".fd-mine [data-fd-open]").forEach(wireFdBtn); }
+    }
+    bgJobBtns();
+  }
   // A role you already tailored a resume for opens that resume (its workspace); the rest tailor.
   // A posting the engine just found closed: its row and its open card read Closed in place.
   function markJobClosed(sid) {
@@ -3860,7 +3920,7 @@
     // (2026-12-12) a posting found closed stays on the list, marked, with nothing to start
     if (j.closed && !j.my_session) return `<button class="${cls}" type="button" disabled>${esc(sjT("jobs.closedBtn", "Job closed"))}</button>`;
     return j.my_session && !building
-      ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
+      ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open resume"))}</button>`
       : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply</button>`;
   }
   // When something happened, in the person's language: "2 hours ago", "yesterday", "2 days ago",
@@ -3918,14 +3978,18 @@
     det.scrollTop = 0;
     const data = DETAIL_CACHE[sid] || null;
     JobPane.render(det, paneJob(j, data), { onAct: (act, btn) => paneAct(act, btn, j), tab: $("#glanceTab") });
-    det.querySelectorAll("[data-fd-tailor]").forEach(b => b.addEventListener("click", e => tailorJob(e.currentTarget.dataset.fdTailor)));
-    det.querySelectorAll("[data-fd-signup]").forEach(b => b.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct()))));
-    det.querySelectorAll("[data-fd-open]").forEach(b => b.addEventListener("click", async e => {
-      const s = e.currentTarget.dataset.fdOpen;
-      if (!(await openJobWorkspace(s))) tailorJob(s);
-    }));
+    det.querySelectorAll("[data-fd-tailor], [data-fd-signup], [data-fd-open]").forEach(wireFdBtn);
     bgJobBtns();
     loadJobDetail(sid);
+  }
+  // The pane's Tailor & apply, Sign up and Open resume buttons (selectJob, repaintJobSession).
+  function wireFdBtn(b) {
+    if (b.dataset.fdTailor != null) b.addEventListener("click", e => tailorJob(e.currentTarget.dataset.fdTailor));
+    else if (b.dataset.fdSignup != null) b.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct())));
+    else if (b.dataset.fdOpen != null) b.addEventListener("click", async e => {
+      const s = e.currentTarget.dataset.fdOpen;
+      if (!(await openJobWorkspace(s))) tailorJob(s);
+    });
   }
 
   // What the pane draws for a row: the row, its detail (null while it loads) and the employer's
@@ -4234,6 +4298,7 @@
   async function loadPage(page) {
     JOBS_PAGE = Math.max(1, page || 1);
     const my = ++FEED_REQ;
+    const asked = Date.now();
     if (LAST_SEARCH_READY) lastSearchSave();
     try {
       const city = cityWait();
@@ -4291,6 +4356,8 @@
       FEED_SEARCH_NOTE = r.note ? I18N.t("jobs.offlineSlice", r.note) : "";
       if (r.count_pending) setTimeout(() => { if (my === FEED_REQ) loadPage(JOBS_PAGE); }, 1500);
       LAST_JOBS = r.jobs || [];
+      // a session learned after this list was asked for (a build that ended while it loaded)
+      LAST_JOBS.forEach((j) => { const k = JOB_SESS[j.source_id]; if (k && k.at > asked && !j.my_session) j.my_session = k.sess; });
       FEED_LOADED = true;
       if (!r.degraded) FEED_OK = true;             // we have a trustworthy board to fall back on
       // First-open crawl: the store was empty, the engine is filling it in the background. Re-poll
@@ -4299,7 +4366,11 @@
       FEED_CRAWL_ERROR = (!r.crawling && !FEED_TOTAL && r.crawl_error) ? String(r.crawl_error) : "";
       if (FEED_CRAWL_TIMER) { clearTimeout(FEED_CRAWL_TIMER); FEED_CRAWL_TIMER = null; }
       if (FEED_CRAWLING) FEED_CRAWL_TIMER = setTimeout(() => { FEED_CRAWL_TIMER = null; loadPage(JOBS_PAGE); }, 15000);
+      // the role pinned from a Home card is not in this list (paintFeed puts it on top): its
+      // session comes on its own
+      const pinned = JOB_FOCUS && !LAST_JOBS.some((j) => j.source_id === JOB_FOCUS.source_id) ? JOB_FOCUS.source_id : "";
       paintFeed();
+      if (pinned) syncJobSessions([pinned]);
     } catch {
       if (my !== FEED_REQ) return;
       // Transient fetch failure (engine busy, brief drop). Keep the last good board if we have one;
@@ -4559,6 +4630,8 @@
   // job's Tailor and a pasted link, a second of each other) showed two openings in one chat, the
   // first job's header over the second's, and the first's "build it for me" built the other.
   let START_GEN = 0;
+  // {resume session id: {sid: its job, pdf: the last PDF its row was refreshed for}}
+  var TAILOR_JOBS = {};
   async function tailorJob(sid) {
     // the first-run tour's own press of Tailor & apply: the tour shows what happens, nothing is
     // tailored, no model is asked and no credit is spent (tourTailorApply)
@@ -4590,6 +4663,12 @@
         st = await api("/api/session/start_job", { source_id: sid, page });
       }
       wk.remove();
+      // the job has its resume session from this first step (the engine keeps it): its row and
+      // pane know it now, so no way back shows "Tailor & apply" for it again
+      if (st && st.session_id) {
+        TAILOR_JOBS[String(st.session_id)] = { sid: String(sid), pdf: "" };
+        noteJobSession(sid, { id: String(st.session_id), status: "in_progress", keywords: null, updated_at: Date.now() / 1000 });
+      }
       if (gen !== START_GEN) return;          // a newer start took the builder: never two openings in one chat
       applyState(st);
       if (bgAfterStart(st)) return;
@@ -5651,6 +5730,11 @@
   let CHAT_SID = "";       // the session the resume chat shows now (miniTitle)
   function applyState(st) {
     if (st && st.session_id && !AGENT.on) CHAT_SID = String(st.session_id);
+    // a resume built for a job from Jobs: its row and pane take the session's new keyword match
+    // (a turn's state carries no id: it is the chat's own session, CHAT_SID)
+    const tsid = st && st.pdf && !AGENT.on ? String(st.session_id || CHAT_SID || "") : "";
+    const tj = tsid && TAILOR_JOBS ? TAILOR_JOBS[tsid] : null;
+    if (tj && tj.pdf !== st.pdf) { tj.pdf = st.pdf; syncJobSessions([tj.sid]); }
     if (st && BG_BUILD && "wants_resume" in st) BG_BUILD.wantsResume = !!st.wants_resume;
     if (st && st.session_id && !AGENT.on && (st.role || st.company)) {
       LAST_WORK = { id: st.session_id, role: String(st.role || ""), company: String(st.company || ""), at: Date.now() };
@@ -22949,8 +23033,12 @@ async function tourPrep(d) {
   }
   function bgEnd() {
     if (!BG_BUILD) return;
+    const job = BG_BUILD.job;
     BG_BUILD = null;
     bgJobBtns();
+    // the build is over: the job's own button becomes "Open resume" (it kept Tailor & apply,
+    // painted "Tailoring...", only while Maud wrote)
+    if (job && typeof repaintJobSession === "function") repaintJobSession(job);
     const box = $("#orbMsg");
     if (box && box.dataset.bg) { box.hidden = true; box.textContent = ""; delete box.dataset.bg; }
     if (typeof orbPush === "function") orbPush();
@@ -23074,7 +23162,7 @@ async function tourPrep(d) {
       const mine = BG_BUILD && BG_BUILD.job === b.dataset.fdTailor;
       const st = mine ? (BG_BUILD.state || "busy") : "";
       const working = st === "busy" || st === "ask";
-      const label = st === "ready" ? OT("orb.bg.btnOpen", "Open your resume \u2192")
+      const label = st === "ready" ? OT("orb.bg.btnOpen", "Open resume")
         : working ? OT("orb.bg.btnBusy", "Tailoring...") : b.dataset.label;
       const html = (working ? '<span class="act-spin" aria-hidden="true"></span>' : "") + esc(label);
       if (b.dataset.k !== html) { b.dataset.k = html; b.innerHTML = html; }
