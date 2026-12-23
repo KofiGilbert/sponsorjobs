@@ -99,6 +99,9 @@ export async function crashReport(req: Request, env: Env, nowMs: number): Promis
   } catch {
     return json({ error: "send the report as JSON" }, 400);
   }
+  // the app always names its version: a body without one is not a crash report (an empty POST
+  // stored a blank row in the admin list, 2026-12-23)
+  if (!cleanReport(b, now).app_version) return json({ error: "not a crash report", reason: "no_version" }, 400);
   const user = await identify(req, env);
   if (user) {
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM crash_reports WHERE account_id = ? AND created_at > ?")
