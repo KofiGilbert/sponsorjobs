@@ -134,7 +134,16 @@ async function wire(ctx, media) {
     await shot(p4, "alive-phone");
     await until(p4, () => window.__maudAlive().cur === "sleep", null, 12000);
     // tap plain text, well clear of any link (a tap near one follows it and leaves the page)
-    const t4 = await p4.evaluate(() => { const r = document.querySelector(".foot-story").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    const t4 = await p4.evaluate(() => {
+      // the spot in the footer farthest from every link
+      const f = document.querySelector(".footer").getBoundingClientRect(), links = [...document.querySelectorAll(".footer a")].map((a) => a.getBoundingClientRect());
+      let best = [0, 0], bestD = -1;
+      for (let y = Math.max(f.top, 0) + 10; y < Math.min(f.bottom, innerHeight) - 10; y += 8) for (let x = 10; x < innerWidth - 10; x += 8) {
+        const d = Math.min(...links.map((r) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom))));
+        if (d > bestD) { bestD = d; best = [x, y]; }
+      }
+      return best;
+    });
     await p4.touchscreen.tap(t4[0], t4[1]);
     await until(p4, () => ["wake", "rest"].includes(window.__maudAlive().cur), null, 3000);
     assert((await state(p4)).looking === null, "phone: no gaze to follow");
