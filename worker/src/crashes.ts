@@ -6,13 +6,13 @@
 // send them to their own collector. Here the app asks at the next launch ("Send a report so we can
 // fix it?") and only "Send report" calls:
 //
-//   POST /crash  {kind, reason, app_version, os, os_version, arch, crashed_at, log, dump_b64?, dump_bytes?}
+//   POST /crash  {kind, reason, app_version, os, os_version, arch, crashed_at, log, dump_b64?, dump_encoding?, dump_bytes?}
 //
 // With the account's bearer token when the app has one; a report with no token (or one the broker
 // does not know) is taken too, so an install that never got an account can still report. Limits:
 // CRASH_ACCOUNT_DAILY reports an account a UTC day, CRASH_NETWORK_DAILY a network a day without an
 // account; past either the answer is 429 crash_limit and nothing is kept. A body over MAX_BODY_BYTES
-// is refused (413). A minidump over MAX_DUMP_BYTES is dropped; one under it is kept in CRASH_BUCKET
+// is refused (413). The app sends the minidump gzipped (dump_encoding "gzip"); one over MAX_DUMP_BYTES as sent is dropped; one under it is kept in CRASH_BUCKET
 // (a PRIVATE R2 bucket, never the public feed bucket) when that is bound, else dropped. The log is
 // cut to MAX_LOG_CHARS and e-mail addresses in it are blanked again here (the app already does).
 // Rows older than KEEP_DAYS go, with their dumps, whenever a new report is kept.
@@ -41,8 +41,12 @@ const line = (v: unknown, max: number): string => {
 };
 /** The log: lines kept, other control characters out, e-mails blanked, the newest MAX_LOG_CHARS. */
 export function cleanLog(v: unknown): string {
-  let s = String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ")
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]");
+  // Cut to the newest characters first, and bound the address parts, so a
+  // long run of letters cannot make the address pattern backtrack for seconds.
+  let s = String(v ?? "");
+  if (s.length > MAX_LOG_CHARS) s = s.slice(s.length - MAX_LOG_CHARS);
+  s = s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ")
+    .replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/g, "[email]");
   if (s.length > MAX_LOG_CHARS) s = s.slice(s.length - MAX_LOG_CHARS);
   return s;
 }
@@ -110,7 +114,8 @@ export async function crashReport(req: Request, env: Env, nowMs: number): Promis
   const dump = env.CRASH_BUCKET ? decodeDump(b.dump_b64) : null;
   let dumpKey: string | null = null;
   if (dump && env.CRASH_BUCKET) {
-    dumpKey = `crash/${new Date(now * 1000).toISOString().slice(0, 10)}/${crypto.randomUUID()}.dmp`;
+    const gz = b.dump_encoding === "gzip";
+    dumpKey = `crash/${new Date(now * 1000).toISOString().slice(0, 10)}/${crypto.randomUUID()}.dmp${gz ? ".gz" : ""}`;
     try {
       await env.CRASH_BUCKET.put(dumpKey, dump, { httpMetadata: { contentType: "application/octet-stream" } });
     } catch (err) {
@@ -121,7 +126,8 @@ export async function crashReport(req: Request, env: Env, nowMs: number): Promis
   const row = await env.DB.prepare(
     "INSERT INTO crash_reports(created_at, crashed_at, account_id, kind, reason, app_version, os, os_version, arch, log, dump_key, dump_bytes) " +
     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
-    .bind(now, r.crashed_at, user, r.kind, r.reason, r.app_version, r.os, r.os_version, r.arch, r.log, dumpKey, dumpKey ? dump!.length : 0)
+    .bind(now, r.crashed_at, user, r.kind, r.reason, r.app_version, r.os, r.os_version, r.arch, r.log, dumpKey,
+          dumpKey ? Math.max(dump!.length, Math.min(Math.floor(Number(b.dump_bytes) || 0), 256 * 1024 * 1024)) : 0)
     .first<{ id: number }>();
   await prune(env, now);
   return json({ ok: true, id: row?.id ?? null, dump_kept: !!dumpKey });

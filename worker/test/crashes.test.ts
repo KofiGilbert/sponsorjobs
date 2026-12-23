@@ -114,6 +114,12 @@ describe("POST /crash", () => {
     expect(row.dump_key).toMatch(/^crash\/\d{4}-\d\d-\d\d\/[0-9a-f-]{36}\.dmp$/);
     const obj = await env.CRASH_BUCKET!.get(row.dump_key);
     expect((await obj!.arrayBuffer()).byteLength).toBe(3000);
+    // gzipped, as the app sends it: kept as .dmp.gz, the size before gzip recorded
+    const gz = await send({ ...REPORT, dump_b64: dumpB64(500), dump_encoding: "gzip", dump_bytes: 40_000 });
+    expect(gz.data.dump_kept).toBe(true);
+    const g = (await rows()).at(-1);
+    expect(g.dump_key).toMatch(/\.dmp\.gz$/);
+    expect(g.dump_bytes).toBe(40_000);
     // over 1 MB: the report is kept, the dump is not
     const big = await send({ ...REPORT, dump_b64: dumpB64(1024 * 1024 + 1) });
     expect(big.status).toBe(200);

@@ -19,7 +19,7 @@ import ui.app as app
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = {"kind": "engine", "reason": "exit 1", "app_version": "0.1.5", "os": "windows", "os_version": "10.0.22631",
-          "arch": "x64", "crashed_at": 1766500000, "log": "--- app ---\nline", "dump_b64": "AAAA", "dump_bytes": 3,
+          "arch": "x64", "crashed_at": 1766500000, "log": "--- app ---\nline", "dump_b64": "AAAA", "dump_encoding": "gzip", "dump_bytes": 3,
           "extra": "dropped"}
 
 
@@ -62,7 +62,7 @@ def test_the_report_goes_to_the_broker_with_the_saved_token(eng, monkeypatch):
     [s] = eng.sent
     assert s["url"] == f"{app.BROKER_URL}/crash"
     assert s["headers"]["Authorization"] == "Bearer saved-token"
-    assert "extra" not in s["json"] and s["json"]["kind"] == "engine" and s["json"]["dump_b64"] == "AAAA"
+    assert "extra" not in s["json"] and s["json"]["kind"] == "engine" and s["json"]["dump_b64"] == "AAAA" and s["json"]["dump_encoding"] == "gzip"
     assert eng.registered == []
 
 

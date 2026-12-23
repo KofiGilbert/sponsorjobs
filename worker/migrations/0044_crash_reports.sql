@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS crash_reports (
   arch         TEXT NOT NULL DEFAULT '',
   log          TEXT NOT NULL DEFAULT '',      -- at most 64,000 characters
   dump_key     TEXT,                          -- the minidump's key in CRASH_BUCKET, when kept
-  dump_bytes   INTEGER NOT NULL DEFAULT 0
+  dump_bytes   INTEGER NOT NULL DEFAULT 0     -- the minidump's size before gzip
 );
 CREATE INDEX IF NOT EXISTS crash_reports_created ON crash_reports(created_at);
 CREATE INDEX IF NOT EXISTS crash_reports_account ON crash_reports(account_id, created_at);

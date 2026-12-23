@@ -26,9 +26,12 @@ const HOME_RE = HOME && HOME.length > 3 ? new RegExp(esc(HOME), "gi") : null;
 // the same folder written with the other slash (Windows logs mix them)
 const HOME_RE2 = HOME && HOME.length > 3 ? new RegExp(esc(HOME.replace(/\\/g, "/")), "gi") : null;
 
+// Terminal colour codes (the engine's web server colours its request lines).
+const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
+
 const RULES = [
   // e-mail addresses
-  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
+  [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/g, "[email]"],
   // Authorization headers, bearer tokens
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [redacted]"],
   // key=value and "key": "value" pairs whose name says secret
@@ -51,7 +54,9 @@ const RULES = [
 /** One log line, cleaned: no e-mails, tokens, keys, passwords, address queries or home folder name,
  * no control characters, at most MAX_LINE characters. */
 function redact(line) {
-  let s = String(line == null ? "" : line).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ");
+  // Only the first MAX_LINE characters are kept, so cut a very long line before the
+  // patterns run (with room so a secret near the cut is still matched whole).
+  let s = String(line == null ? "" : line).slice(0, MAX_LINE * 4).replace(ANSI, "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ");
   if (HOME_RE) s = s.replace(HOME_RE, "~");
   if (HOME_RE2) s = s.replace(HOME_RE2, "~");
   // a user folder named in a path that is not this account's (another account, a test runner)
@@ -66,7 +71,7 @@ function redact(line) {
 // The engine's web server logs one line per request ("127.0.0.1 - - [date] "GET /api/x HTTP/1.1"
 // 200 -"). The successful ones say nothing about a crash and would push everything else out.
 const ACCESS_OK = /"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) [^"]* HTTP\/[\d.]+" (?:[23]\d\d)\b/;
-const isRoutineLine = (line) => ACCESS_OK.test(line);
+const isRoutineLine = (line) => ACCESS_OK.test(String(line).replace(ANSI, ""));
 
 /** A log file of at most maxBytes, with one older copy (name.1). Writes are synchronous and small;
  * a write that fails (a full disk, a locked file) is dropped, never thrown. */
@@ -120,7 +125,7 @@ function lineSplitter(log, prefix = "") {
  * redacted again here, so a file from an older version is safe to send too. */
 function tailLines(file, n = 200) {
   const read = (f) => { try { return fs.readFileSync(f, "utf8"); } catch (e) { return ""; } };
-  const all = (read(file + ".1") + read(file)).split(/\r?\n/).filter((l) => l.trim());
+  const all = (read(file + ".1") + read(file)).split(/\r?\n/).filter((l) => l.trim() && !isRoutineLine(l));
   return all.slice(-n).map(redact);
 }
 

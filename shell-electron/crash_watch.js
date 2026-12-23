@@ -14,7 +14,7 @@
  *
  * What a report holds (buildReport): the app version, the system (os, version, architecture), what
  * crashed (main, renderer, engine), when, why (the exit reason), the last lines of the app's two
- * logs (crash_log.js cleans every line), and the minidump when it is at most MAX_DUMP_BYTES.
+ * logs (crash_log.js cleans every line), and the minidump, gzipped, when that is at most MAX_DUMP_BYTES.
  *
  * Electron is passed in (create({app, crashReporter})), so tests can drive this with stand-ins.
  */
@@ -22,9 +22,11 @@ const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const zlib = require("zlib");
 const { RotatingLog, lineSplitter, redact, tailLines } = require("./crash_log");
 
-const MAX_DUMP_BYTES = 1024 * 1024;   // a bigger minidump is left out of the report
+const MAX_DUMP_BYTES = 1024 * 1024;   // the minidump is sent gzipped; bigger than this gzipped, it is left out
+const MAX_RAW_DUMP_BYTES = 32 * 1024 * 1024;   // never read more than this into memory
 const LOG_LINES = 200;                 // lines of log a report carries (both logs together)
 const MAX_LOG_CHARS = 60_000;          // and never more text than this
 const KINDS = ["main", "renderer", "engine", "other"];
@@ -185,8 +187,13 @@ function create({ app, crashReporter, env = process.env, platform = process.plat
       os_version: sysVersion(), arch: process.arch, crashed_at: cur.crashed_at || 0, log: String(cur.log || ""),
     };
     const dump = pickDump({ since: Number(cur.since) || 0, until: (Number(cur.crashed_at) || 0) * 1000 });
-    if (dump && dump.size > 0 && dump.size <= MAX_DUMP_BYTES && cur.kind !== "engine") {
-      try { body.dump_b64 = fs.readFileSync(dump.file).toString("base64"); body.dump_bytes = dump.size; } catch (e) { /* skip it */ }
+    if (dump && dump.size > 0 && dump.size <= MAX_RAW_DUMP_BYTES && cur.kind !== "engine") {
+      try {
+        const gz = zlib.gzipSync(fs.readFileSync(dump.file), { level: 9 });
+        if (gz.length <= MAX_DUMP_BYTES) {
+          body.dump_b64 = gz.toString("base64"); body.dump_encoding = "gzip"; body.dump_bytes = dump.size;
+        }
+      } catch (e) { /* sent without it */ }
     }
     return body;
   }

@@ -6,7 +6,7 @@
 //                                so the sidebar's number is the reports that came in since.
 //   GET /crashes/<id>            one report: when, what crashed and why, the version and the system, the
 //                                person (or "No account"), and the log lines the app sent
-//   GET /crashes/<id>/dump       the minidump, as a download, when one was kept
+//   GET /crashes/<id>/dump       the minidump, as a download, when one was kept (.dmp.gz as the app sends it)
 //
 // Read-only: no actions, so nothing is written to admin_actions. The log lines were cleaned by the app
 // before they were written (shell-electron/crash_log.js) and are shown escaped.
@@ -39,7 +39,7 @@ export function crashesPage(o: { rows: CrashRow[]; versions: VersionCount[]; tot
     `<a class="mono" href="${crashHref(r.id)}">#${r.id}</a>${r.id > o.seenBefore ? ` ${badge("New", "ok")}` : ""}`,
     esc(when(r.created_at, o.now)),
     kindBadge(r.kind),
-    `<span class="wrapc">${esc(r.reason || "")}</span>`,
+    esc(r.reason || ""),
     `<span class="mono">${esc(r.app_version || "unknown")}</span>`,
     esc(system(r)),
     person(r),
@@ -55,8 +55,8 @@ export function crashesPage(o: { rows: CrashRow[]; versions: VersionCount[]; tot
     kpi("People, 30 Days", num(o.totals.people), { tone: "b" }) +
     card(o.version === null ? "Reports" : `Reports, version ${o.version || "unknown"}`,
       table(["Report", "Received", "What crashed", "Why", "Version", "System", "Person"], rows, "No crash reports yet"),
-      { span: 3, aside: `<span class="muted small">Newest first, sent from the app's "Send report"</span>` }) +
-    card("By version, 30 days", table(["Version", "Reports", "Last"], byVersion, "None yet"), { span: 1 });
+      { span: 4, aside: `<span class="muted small">Newest first, sent from the app's "Send report"</span>` }) +
+    card("By version, 30 days", table(["Version", "Reports", "Last"], byVersion, "None yet"), { span: 2 });
 }
 
 export function crashDetailPage(c: CrashDetail, now: number): string {
@@ -72,8 +72,8 @@ export function crashDetailPage(c: CrashDetail, now: number): string {
       ["System", esc(system(c) || "unknown")],
       ["Person", person(c)],
       ["Minidump", dump],
-    ]), { span: 1 }) +
-    card("Log", log, { span: 3, aside: `<span class="muted small">The last lines of the app's logs, cleaned on the person's computer</span>` });
+    ]), { span: 4 }) +
+    card("Log", log, { span: 4, aside: `<span class="muted small">The last lines of the app's logs, cleaned on the person's computer</span>` });
 }
 
 export type CrashResult =
@@ -98,7 +98,7 @@ export async function handleCrashes(env: Env, url: URL, path: string, admin: str
     const obj = c.dump_key && env.CRASH_BUCKET ? await env.CRASH_BUCKET.get(c.dump_key) : null;
     if (!obj) return { response: new Response("Not kept", { status: 404, headers: { "content-type": "text/plain" } }) };
     return { response: new Response(obj.body, { headers: {
-      "content-type": "application/octet-stream", "content-disposition": `attachment; filename="sponsorjobs-crash-${c.id}.dmp"`,
+      "content-type": "application/octet-stream", "content-disposition": `attachment; filename="sponsorjobs-crash-${c.id}.dmp${c.dump_key!.endsWith(".gz") ? ".gz" : ""}"`,
       "cache-control": "private, no-store", "x-content-type-options": "nosniff" } }) };
   }
   return { title: `Crash #${c.id}`, body: crashDetailPage(c, now), crumbs: [{ label: "Crashes", href: "/crashes" }] };

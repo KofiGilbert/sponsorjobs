@@ -40,6 +40,8 @@ assert.ok(long.length <= MAX_LINE + 6 && long.endsWith("[cut]"), long.length);
 // routine request lines are not logged; failures are
 assert.ok(isRoutineLine('127.0.0.1 - - [23/Dec/2026 10:00:00] "GET /api/health HTTP/1.1" 200 -'));
 assert.ok(!isRoutineLine('127.0.0.1 - - [23/Dec/2026 10:00:00] "POST /api/build HTTP/1.1" 500 -'));
+assert.ok(isRoutineLine('127.0.0.1 - - [23/Dec/2026 13:36:21] "\u001b[35m\u001b[1mGET /static/x.mp3 HTTP/1.1\u001b[0m" 206 -'));
+assert.strictEqual(redact("\u001b[31mERROR\u001b[0m boom"), "ERROR boom");
 
 // ---- RotatingLog: two small files, never more ----------------------------------------------------
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sj-crash-test-"));
@@ -95,10 +97,11 @@ assert.strictEqual(rep.reason, "crashed");
 assert.strictEqual(rep.app_version, "0.1.5");
 assert.ok(["macos", "windows", "linux"].includes(rep.os) && rep.arch && rep.os_version);
 assert.strictEqual(rep.dump_bytes, 2048);
-assert.strictEqual(Buffer.from(rep.dump_b64, "base64").length, 2048);
+assert.strictEqual(rep.dump_encoding, "gzip");
+assert.strictEqual(require("zlib").gunzipSync(Buffer.from(rep.dump_b64, "base64")).length, 2048);
 assert.ok(rep.log.includes("something broke for [email]") && !rep.log.includes("a.person@"), rep.log);
-// a dump over 1 MB is left out
-fs.writeFileSync(path.join(base, "crashDumps", "completed", "big.dmp"), Buffer.alloc(crashWatch.MAX_DUMP_BYTES + 1));
+// a dump still over 1 MB gzipped is left out (random bytes do not shrink)
+fs.writeFileSync(path.join(base, "crashDumps", "completed", "big.dmp"), require("crypto").randomBytes(crashWatch.MAX_DUMP_BYTES + 1));
 assert.strictEqual(w3.buildReport().dump_b64, undefined);
 fs.rmSync(path.join(base, "crashDumps", "completed", "big.dmp"));
 // "Send report" or "Not now": the report and the old dumps are gone

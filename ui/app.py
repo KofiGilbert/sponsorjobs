@@ -14711,7 +14711,7 @@ def _broker_post(path: str, body: dict):
 
 
 CRASH_FIELDS = ("kind", "reason", "app_version", "os", "os_version", "arch", "crashed_at", "log",
-                "dump_b64", "dump_bytes")
+                "dump_b64", "dump_encoding", "dump_bytes")
 CRASH_MAX_BYTES = 2 * 1024 * 1024
 
 
