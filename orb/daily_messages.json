@@ -125,11 +125,11 @@
     "kind": "tip",
     "when": "rejection",
     "text": {
-      "en": "That one is closed, and others are still open. Pick one card in To apply on your Tracker and move it forward today.",
-      "de": "Diese Stelle ist zu, andere sind noch offen. Nimm dir in der Übersicht eine Karte unter Zu bewerben vor und bring sie heute weiter.",
-      "es": "Esa ya cerró, pero otras siguen abiertas. Elige una tarjeta en Por postular en tu Seguimiento y avánzala hoy.",
-      "fr": "Celle-ci est close, d'autres restent ouvertes. Choisissez une carte dans À postuler de votre Suivi et faites-la avancer aujourd'hui.",
-      "pt": "Essa fechou, mas outras continuam abertas. Escolha um cartão em Para candidatar no seu Acompanhamento e avance com ele hoje."
+      "en": "That one is closed, but others are still open. On your Tracker, pick one job you haven't applied to yet and move it forward today.",
+      "de": "Diese Stelle ist zu, andere sind noch offen. Wähle in deiner Übersicht eine Stelle, auf die du dich noch nicht beworben hast, und bring sie heute voran.",
+      "es": "Esa ya cerró, pero otras siguen abiertas. En tu Seguimiento, elige un empleo al que aún no te hayas postulado y avanza con él hoy.",
+      "fr": "Celle-ci est fermée, mais d'autres restent ouvertes. Dans votre Suivi, choisissez une offre où vous n'avez pas encore postulé et avancez-la aujourd'hui.",
+      "pt": "Essa vaga fechou, mas outras continuam abertas. No seu Acompanhamento, escolha uma vaga em que você ainda não se candidatou e avance com ela hoje."
     },
     "action": {
       "go": "tracker",
@@ -668,11 +668,11 @@
     "kind": "tip",
     "when": "progress",
     "text": {
-      "en": "Send resumes while the postings are fresh. Open Resume ready on your Tracker to see what you can apply to now.",
-      "de": "Schick Lebensläufe ab, solange die Anzeigen frisch sind. Öffne Resume ready im Tracker, um zu sehen, wo du dich jetzt bewerben kannst.",
-      "es": "Envía los CV mientras los anuncios son recientes. Abre Resume ready en tu Tracker para ver a qué puedes postular ahora.",
-      "fr": "Envoyez vos CV tant que les annonces sont récentes. Ouvrez Resume ready dans votre Tracker pour voir où postuler maintenant.",
-      "pt": "Envie os currículos enquanto os anúncios são recentes. Abra Resume ready no seu Tracker para ver onde você pode se candidatar agora."
+      "en": "Send resumes while the postings are fresh. Your Tracker shows which jobs already have a resume ready, so you can apply now.",
+      "de": "Bewirb dich, solange die Anzeigen frisch sind. Deine Übersicht zeigt, für welche Stellen schon ein Lebenslauf bereit ist.",
+      "es": "Envía tus currículums mientras las ofertas son recientes. Tu Seguimiento muestra qué empleos ya tienen un currículum listo.",
+      "fr": "Envoyez vos CV tant que les offres sont récentes. Votre Suivi montre les offres pour lesquelles un CV est déjà prêt.",
+      "pt": "Envie currículos enquanto as vagas são recentes. Seu Acompanhamento mostra quais vagas já têm um currículo pronto."
     },
     "action": {
       "go": "tracker",
@@ -891,11 +891,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Open a resume and check Job words. It shows which of the posting's key terms are already on your page, and lets you add one.",
-      "de": "Öffne einen Lebenslauf und schau in Job-Begriffe. Dort siehst du, welche Schlüsselbegriffe der Anzeige schon drinstehen, und kannst einen ergänzen.",
-      "es": "Abre un CV y revisa Palabras del empleo. Muestra qué términos clave de la oferta ya están en tu página y te deja añadir uno.",
-      "fr": "Ouvrez un CV et regardez Mots de l'offre. Vous y voyez quels mots-clés de l'annonce figurent déjà sur votre page, et pouvez en ajouter un.",
-      "pt": "Abra um currículo e confira Palavras da vaga. Mostra quais termos-chave do anúncio já estão na sua página e permite adicionar um."
+      "en": "Open a resume to see which key words from the job post are already on it. You can add a missing one if it's true for you.",
+      "de": "Öffne einen Lebenslauf und sieh, welche Schlüsselwörter der Anzeige schon darin stehen. Ein fehlendes kannst du ergänzen, wenn es stimmt.",
+      "es": "Abre un currículum para ver qué palabras clave del anuncio ya aparecen. Puedes añadir una que falte si es cierta para ti.",
+      "fr": "Ouvrez un CV pour voir quels mots clés de l'offre y figurent déjà. Vous pouvez en ajouter un qui manque s'il est vrai pour vous.",
+      "pt": "Abra um currículo para ver quais palavras-chave da vaga já estão nele. Você pode adicionar uma que falta, se for verdade para você."
     },
     "action": {
       "go": "resumes",
@@ -1137,11 +1137,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Applied about a week ago? One short, polite follow-up is normal. The Tracker marks it Follow up due and can draft it for you.",
-      "de": "Vor etwa einer Woche beworben? Eine kurze, höfliche Nachfrage ist normal. Die Übersicht zeigt Nachfassen fällig und hilft dir beim Entwurf.",
-      "es": "¿Postulaste hace una semana? Un seguimiento breve y amable es normal. El Seguimiento lo marca como pendiente y te ayuda a redactarlo.",
-      "fr": "Candidature envoyée il y a une semaine ? Une relance courte et polie est normale. Le Suivi affiche Relance à faire et vous aide à la rédiger.",
-      "pt": "Candidatou-se há cerca de uma semana? Um acompanhamento curto e educado é normal. O Acompanhamento avisa quando chega a hora e ajuda a escrever."
+      "en": "Applied about a week ago? One short, polite follow-up is normal. Your Tracker shows when one is due and can write it for you.",
+      "de": "Vor etwa einer Woche beworben? Eine kurze, höfliche Nachfrage ist normal. Deine Übersicht zeigt, wann sie fällig ist, und kann sie für dich schreiben.",
+      "es": "¿Te postulaste hace una semana? Un seguimiento breve y amable es normal. Tu Seguimiento te avisa cuándo toca y puede escribirlo por ti.",
+      "fr": "Vous avez postulé il y a une semaine ? Une relance courte et polie est normale. Votre Suivi indique quand la faire et peut la rédiger pour vous.",
+      "pt": "Candidatou-se há uma semana? Um acompanhamento curto e educado é normal. Seu Acompanhamento mostra quando enviar e pode escrevê-lo por você."
     },
     "action": {
       "go": "tracker",
@@ -1261,11 +1261,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Only show projects you can explain in an interview. To practice, open Projects and press Defend it to answer questions about your code.",
-      "de": "Zeig nur Projekte, die du im Interview erklären kannst. Zum Üben öffne Projekte und klick auf Verteidigen, um Fragen zu deinem Code zu beantworten.",
-      "es": "Muestra solo proyectos que puedas explicar en una entrevista. Para practicar, abre Proyectos y pulsa Defiéndelo para responder preguntas sobre tu código.",
-      "fr": "Ne montrez que des projets que vous savez expliquer en entretien. Pour vous entraîner, ouvrez Projets et cliquez sur Défendre pour répondre à des questions sur votre code.",
-      "pt": "Mostre só projetos que você consegue explicar numa entrevista. Para treinar, abra Projetos e clique em Defenda para responder perguntas sobre seu código."
+      "en": "Only show projects you can explain in an interview. To practice, take the quiz on your project in Projects. It asks about your own code.",
+      "de": "Zeig nur Projekte, die du im Interview erklären kannst. Zum Üben mach in Projekte das Quiz zu deinem Projekt. Es fragt nach deinem eigenen Code.",
+      "es": "Muestra solo proyectos que puedas explicar en una entrevista. Para practicar, haz el cuestionario de tu proyecto en Proyectos. Pregunta sobre tu propio código.",
+      "fr": "Ne montrez que des projets que vous savez expliquer en entretien. Pour vous entraîner, faites le quiz de votre projet dans Projets. Il porte sur votre propre code.",
+      "pt": "Mostre só projetos que você sabe explicar numa entrevista. Para praticar, faça o quiz do seu projeto em Projetos. Ele pergunta sobre o seu próprio código."
     },
     "action": {
       "go": "projects",
@@ -1378,11 +1378,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "After a practice round, open See a stronger version for one answer. Then say it again in your own words, out loud.",
-      "de": "Öffne nach einer Übungsrunde bei einer Antwort Eine stärkere Version ansehen. Sag sie dann noch einmal laut, in deinen eigenen Worten.",
-      "es": "Tras una ronda de práctica, abre Ver una versión más sólida en una respuesta. Luego dila otra vez en voz alta, con tus palabras.",
-      "fr": "Après un entraînement, ouvrez Voir une version plus forte pour une réponse. Puis redites-la à voix haute, avec vos mots.",
-      "pt": "Depois de uma rodada de treino, abra Ver uma versão mais forte em uma resposta. Depois repita em voz alta, com suas palavras."
+      "en": "After a practice round, read the stronger version of one answer in your report. Then say it again out loud, in your own words.",
+      "de": "Lies nach einer Übungsrunde in deinem Bericht die stärkere Version einer Antwort. Sag sie dann laut in deinen eigenen Worten.",
+      "es": "Después de una ronda de práctica, lee en tu informe la versión mejorada de una respuesta. Luego dila en voz alta, con tus propias palabras.",
+      "fr": "Après un entraînement, lisez dans votre rapport la version améliorée d'une réponse. Puis redites-la à voix haute, avec vos propres mots.",
+      "pt": "Depois de uma rodada de treino, leia no seu relatório a versão melhorada de uma resposta. Depois diga em voz alta, com suas palavras."
     },
     "action": {
       "go": "prep",
@@ -1544,11 +1544,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "After tailoring, read Gaps to consider. Add a skill only if it's true; if not, it's a good thing to learn or build next.",
-      "de": "Lies nach dem Anpassen Lücken zum Bedenken. Ergänze eine Fähigkeit nur, wenn sie stimmt; sonst ist sie ein gutes nächstes Lern- oder Projektziel.",
-      "es": "Tras adaptar, lee Carencias a considerar. Añade una habilidad solo si es cierta; si no, es algo bueno para aprender o construir después.",
-      "fr": "Après l'adaptation, lisez Manques à considérer. N'ajoutez une compétence que si elle est vraie ; sinon, c'est une bonne piste à apprendre ou à construire.",
-      "pt": "Depois de adaptar, leia Lacunas a considerar. Só adicione uma habilidade se for verdade; se não, é algo bom para aprender ou construir depois."
+      "en": "After tailoring, check which skills the job wants that your resume doesn't show. Add one only if it's true. If not, learn it next.",
+      "de": "Prüfe nach dem Anpassen, welche gewünschten Fähigkeiten dein Lebenslauf nicht zeigt. Füge eine nur hinzu, wenn sie stimmt. Sonst lerne sie als Nächstes.",
+      "es": "Después de adaptar, revisa qué habilidades pide el empleo que tu currículum no muestra. Añade una solo si es cierta. Si no, apréndela.",
+      "fr": "Après l'adaptation, voyez quelles compétences demandées votre CV ne montre pas. N'en ajoutez une que si elle est vraie. Sinon, apprenez-la.",
+      "pt": "Depois de adaptar, veja quais habilidades a vaga pede que seu currículo não mostra. Adicione só se for verdade. Se não, aprenda-a."
     },
     "action": {
       "go": "resumes",
@@ -1642,11 +1642,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Spend most of your time on employers with a record of sponsoring. Sponsors only on Jobs puts them in front of you.",
-      "de": "Verbring die meiste Zeit mit Arbeitgebern, die schon Visa gesponsert haben. Nur Sponsoren auf Jobs zeigt dir genau diese.",
-      "es": "Dedica la mayor parte de tu tiempo a empresas con historial de patrocinio. Solo patrocinadores en Empleos te las muestra.",
-      "fr": "Consacrez l'essentiel de votre temps aux employeurs qui ont déjà parrainé des visas. Sponsors uniquement, dans Emplois, vous les montre.",
-      "pt": "Dedique a maior parte do tempo a empresas com histórico de patrocínio. Só patrocinadores em Vagas mostra essas empresas."
+      "en": "Spend most of your time on employers that have sponsored visas before. On Jobs, you can choose to see only those employers.",
+      "de": "Verbringe die meiste Zeit mit Arbeitgebern, die schon Visa gesponsert haben. Unter Jobs kannst du nur diese Arbeitgeber anzeigen.",
+      "es": "Dedica la mayor parte de tu tiempo a empleadores que ya han patrocinado visas. En Empleos puedes ver solo esos empleadores.",
+      "fr": "Consacrez l'essentiel de votre temps aux employeurs qui ont déjà parrainé des visas. Dans Emplois, vous pouvez n'afficher que ceux-là.",
+      "pt": "Dedique a maior parte do tempo a empregadores que já patrocinaram vistos. Em Vagas, você pode ver só esses empregadores."
     },
     "action": {
       "go": "jobs_sponsors",
@@ -1814,11 +1814,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "See whether an employer has sponsored before: open a job's Visa record, or search the free USCIS H-1B Employer Data Hub.",
-      "de": "Prüf, ob ein Arbeitgeber schon gesponsert hat: Öffne die Visumsdaten eines Jobs oder such im kostenlosen USCIS H-1B Employer Data Hub.",
-      "es": "Comprueba si una empresa ya patrocinó: abre los datos de visa de un empleo o busca en el H-1B Employer Data Hub gratuito de USCIS.",
-      "fr": "Vérifiez si un employeur a déjà parrainé : ouvrez les données visa d'une offre, ou cherchez dans le H-1B Employer Data Hub gratuit de l'USCIS.",
-      "pt": "Veja se uma empresa já patrocinou: abra os dados de visto de uma vaga ou pesquise no H-1B Employer Data Hub gratuito do USCIS."
+      "en": "To see if an employer has sponsored before, check the visa record on the job's page, or search the free USCIS H-1B Employer Data Hub.",
+      "de": "Ob ein Arbeitgeber schon gesponsert hat, zeigt der Visa-Verlauf auf der Seite der Stelle oder der kostenlose USCIS H-1B Employer Data Hub.",
+      "es": "Para saber si un empleador ya patrocinó, mira el historial de visas en la página del empleo o busca en el USCIS H-1B Employer Data Hub, que es gratis.",
+      "fr": "Pour savoir si un employeur a déjà parrainé, regardez l'historique des visas sur la page de l'offre, ou cherchez dans le USCIS H-1B Employer Data Hub, gratuit.",
+      "pt": "Para saber se um empregador já patrocinou, veja o histórico de vistos na página da vaga ou pesquise no USCIS H-1B Employer Data Hub, que é gratuito."
     },
     "action": {
       "go": "jobs_sponsors",
@@ -1942,11 +1942,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Just graduated or about to? Turn on Entry-level under Filters on Jobs to see junior, new-grad and internship roles.",
-      "de": "Frisch vom Studium oder bald fertig? Schalte auf Jobs unter Filter Berufseinstieg ein, dann siehst du Junior-, Absolventen- und Praktikumsstellen.",
-      "es": "¿Te acabas de graduar o estás por hacerlo? En Empleos, activa Nivel inicial en Filtros para ver puestos junior, para recién graduados y prácticas.",
-      "fr": "Vous sortez d'études ou presque ? Dans Emplois, activez Débutant sous Filtres pour voir les postes junior, jeunes diplômés et stages.",
-      "pt": "Acabou de se formar ou está quase? Em Vagas, ative Nível inicial em Filtros para ver vagas júnior, para recém-formados e estágios."
+      "en": "Just graduated or about to? On Jobs, filter for entry-level to see junior, new-grad and internship roles.",
+      "de": "Gerade fertig oder bald? Filtere unter Jobs nach Einstiegsstellen, um Junior-, Absolventen- und Praktikumsstellen zu sehen.",
+      "es": "¿Te acabas de graduar o estás por hacerlo? En Empleos, filtra por nivel inicial para ver puestos junior, para recién graduados y prácticas.",
+      "fr": "Diplômé ou presque ? Dans Emplois, filtrez sur les postes débutants pour voir les offres junior, jeunes diplômés et stages.",
+      "pt": "Acabou de se formar ou está quase? Em Vagas, filtre por nível inicial para ver vagas júnior, para recém-formados e estágios."
     },
     "action": {
       "go": "jobs",
@@ -2033,11 +2033,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Your practice report lists Fix these first. Work on only those before your next round, not everything at once.",
-      "de": "Dein Übungsbericht listet Zuerst verbessern. Arbeite vor der nächsten Runde nur daran, nicht an allem gleichzeitig.",
-      "es": "Tu informe de práctica incluye Corrige esto primero. Trabaja solo en eso antes de la próxima ronda, no en todo a la vez.",
-      "fr": "Votre rapport d'entraînement contient À corriger d'abord. Travaillez seulement ces points avant la prochaine séance, pas tout à la fois.",
-      "pt": "Seu relatório de treino traz Corrija isto primeiro. Trabalhe só nisso antes da próxima rodada, não em tudo de uma vez."
+      "en": "Your practice report lists the areas to polish in your delivery or presentation. Focus on those before your next round, not everything at once.",
+      "de": "Dein Übungsbericht zeigt, was du an Auftreten und Vortrag noch verbessern kannst. Konzentriere dich vor der nächsten Runde darauf, nicht auf alles gleichzeitig.",
+      "es": "Tu informe de práctica muestra lo que debes pulir en tu forma de hablar o de presentarte. Céntrate en eso antes de la próxima ronda, no en todo a la vez.",
+      "fr": "Votre rapport d'entraînement liste les points à travailler dans votre élocution ou votre présentation. Concentrez-vous sur eux avant la prochaine séance, pas sur tout à la fois.",
+      "pt": "Seu relatório de treino mostra o que melhorar na sua fala ou apresentação. Foque nisso antes da próxima rodada, não em tudo de uma vez."
     },
     "action": {
       "go": "prep",
