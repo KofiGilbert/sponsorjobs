@@ -48,3 +48,7 @@ ALTER TABLE credit_lots ADD COLUMN step TEXT NOT NULL DEFAULT '';
 -- usage.build_returns: project builds given back this month (/projects/build/return). The server
 -- cannot see whether a build failed, so give-backs are capped (store.BUILD_RETURNS_PER_MONTH).
 ALTER TABLE usage ADD COLUMN build_returns INTEGER NOT NULL DEFAULT 0;
+
+-- A dispute already open before this migration keeps its hold: mark it open (held_* stay 0, so a
+-- win after the deploy gives back nothing it did not record taking).
+UPDATE paid_grants SET dispute_status = 'open' WHERE dispute_ppm > 0 AND dispute_status IS NULL;
