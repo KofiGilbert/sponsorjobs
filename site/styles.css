@@ -719,6 +719,31 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 .mc-toast-x:hover { color: var(--mc-ink); background: var(--bg-soft); }
 .mc-toast-open:focus-visible, .mc-toast-x:focus-visible { outline: 2px solid #1E5BFF; outline-offset: -2px; }
 
+/* the page's questions above the button (12-23, after Intercom): the team card's look, the panel's chips */
+.mc-peek { position: fixed; right: 24px; bottom: 100px; z-index: 40; display: flex; flex-direction: column; align-items: flex-end;
+  gap: 8px; width: 320px; max-width: calc(100vw - 32px); }
+.mc-peek[hidden], .mc-peek.is-away, .mc-open .mc-peek { display: none; }
+.mc-peek.is-in > * { animation: mc-in .26s var(--ease) both; transform-origin: 100% 100%; }
+.mc-peek.is-in > :nth-child(2) { animation-delay: .06s; }
+.mc-peek.is-in > :nth-child(3) { animation-delay: .12s; }
+.mc-peek.is-in > :nth-child(4) { animation-delay: .18s; }
+.mc-peek-row { position: relative; width: 100%; background: #FFFFFF; color: var(--mc-ink); border-radius: 16px;
+  box-shadow: 0 1px 15px 2px rgba(0, 0, 0, .14), 0 18px 40px -20px rgba(17, 18, 22, .3); }
+.mc-peek-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 44px 14px 14px; border: 0;
+  background: none; color: inherit; text-align: left; cursor: pointer; border-radius: 16px; }
+.mc-peek-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mc-peek-hi { font: 600 15px/1.3 var(--sans); }
+.mc-peek-q { font: 400 14px/1.4 var(--sans); color: var(--mc-ink); }
+.mc-peek-x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: 10px; background: none; color: var(--mc-muted); cursor: pointer; }
+.mc-peek-x svg { width: 16px; height: 16px; }
+.mc-peek-x:hover { color: var(--mc-ink); background: var(--bg-soft); }
+.mc-peek-card:focus-visible, .mc-peek-x:focus-visible { outline: 2px solid #1E5BFF; outline-offset: -2px; }
+.mc-pq { box-shadow: 0 1px 12px 1px rgba(0, 0, 0, .10); text-align: right; }
+.mc-pq:focus-visible { outline: 2px solid #1E5BFF; outline-offset: 2px; }
+/* a phone: the card alone, so the questions never cover the page; they are inside the chat */
+@media (max-width: 640px) { .mc-peek .mc-pq { display: none; } }
+
 .mc-panel { position: fixed; right: 24px; bottom: 24px; z-index: 41; display: flex; flex-direction: column;
   width: 384px; height: min(640px, calc(100dvh - 48px)); background: #FFFFFF; color: var(--mc-ink);
   border-radius: 24px; box-shadow: 0 1px 15px 2px rgba(0, 0, 0, .16), 0 24px 60px -24px rgba(17, 18, 22, .3);
@@ -783,14 +808,14 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 
 /* under an answer: Start free trial (Maud's blue) and Talk to a person (a white pill) */
 .mc-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.mc-cta, .mc-pill, .mc-chip, .mc-go { display: inline-flex; align-items: center; justify-content: center; min-height: 38px;
+.mc-cta, .mc-pill, .mc-chip, .mc-pq, .mc-go { display: inline-flex; align-items: center; justify-content: center; min-height: 38px;
   padding: 8px 16px; border-radius: 999px; font: 500 14px/18px var(--sans); text-decoration: none; cursor: pointer;
   transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), transform var(--press) ease-out; }
 .mc-cta, .mc-go { background: #1E5BFF; color: #FFFFFF; border: 1px solid #1E5BFF; }
 .mc-cta:hover, .mc-go:hover { background: #1749D6; border-color: #1749D6; }
-.mc-pill, .mc-chip { background: #FFFFFF; color: var(--mc-ink); border: 1px solid var(--mc-pill-line); font-weight: 400; text-align: left; }
-.mc-pill:hover, .mc-chip:hover { border-color: #1E5BFF; background: color-mix(in srgb, #1E5BFF 6%, #FFFFFF); }
-.mc-cta:active, .mc-pill:active, .mc-chip:active, .mc-go:active { transform: scale(.97); }
+.mc-pill, .mc-chip, .mc-pq { background: #FFFFFF; color: var(--mc-ink); border: 1px solid var(--mc-pill-line); font-weight: 400; text-align: left; }
+.mc-pill:hover, .mc-chip:hover, .mc-pq:hover { border-color: #1E5BFF; background: color-mix(in srgb, #1E5BFF 6%, #FFFFFF); }
+.mc-cta:active, .mc-pill:active, .mc-chip:active, .mc-pq:active, .mc-go:active { transform: scale(.97); }
 .mc-go:disabled { opacity: .5; cursor: default; }
 
 .mc-chips { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 4px 18px 4px; }

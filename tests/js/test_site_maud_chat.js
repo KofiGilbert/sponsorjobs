@@ -58,6 +58,7 @@ async function wire(ctx, fake, seen) {
     route.fulfill({ status, headers: { ...CORS, "Content-Type": "application/json" }, body: JSON.stringify(json) });
   });
   await ctx.addInitScript(() => {
+    window.__maudPeekMs = -1;   // the pop-out questions stay off unless a test turns them on
     window.__csp = [];
     document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));
   });
@@ -419,6 +420,71 @@ async function sendText(page, text) {
     const csp3 = await p3.evaluate(() => window.__csp);
     assert(!csp3.length, "CSP violations on the phone: " + csp3.join(", "));
     await ctx3.close();
+
+    // ---- the page's questions pop out above the button (Kofi 12-23, after Intercom) --------------------
+    const ctxP = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const fakeP = createFake();
+    await wire(ctxP, fakeP, {});
+    await ctxP.addInitScript(() => { window.__maudPeekMs = 300; });
+    const pp = await ctxP.newPage();
+    await pp.goto(BASE + "/pricing.html");
+    await pp.waitForSelector(".mc-peek:not([hidden])", { timeout: 4000 });
+    assert(JSON.stringify(await pp.locator(".mc-pq").allTextContents()) === JSON.stringify(CHIPS_PRICING), "the pricing questions pop out");
+    assert((await pp.textContent(".mc-peek-card")).includes("How can I help you today?"), "the greeting card");
+    const pbox = await pp.evaluate(() => { const r = document.querySelector(".mc-peek").getBoundingClientRect(), b = document.querySelector(".mc-bubble").getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth, r.top >= 0, r.bottom <= b.top]; });
+    assert(pbox.every(Boolean), "on screen, above the button: " + pbox);
+    await pp.waitForTimeout(400);
+    await shot(pp, "07-peek-pricing");
+    await pp.goto(BASE + "/index.html");
+    await pp.waitForSelector(".mc-peek:not([hidden])", { timeout: 4000 });
+    assert(JSON.stringify(await pp.locator(".mc-pq").allTextContents()) === JSON.stringify(CHIPS), "the next page has its own questions");
+    // the footer's Maud on screen: the questions step aside with the button, and come back
+    await pp.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await pp.waitForFunction(() => document.querySelector(".mc-peek").classList.contains("is-away"));
+    assert(await pp.isHidden(".mc-peek"), "hidden while the footer's Maud shows");
+    await pp.evaluate(() => window.scrollTo(0, 0));
+    await pp.waitForSelector(".mc-peek:not(.is-away)", { state: "visible" });
+    await pp.click(".mc-pq >> text=What does the trial include?");
+    await pp.waitForSelector("#maud-chat:not([hidden])");
+    await pp.waitForFunction(() => document.querySelectorAll(".mc-msg.is-user").length === 1 && !document.querySelector(".mc-list .is-typing"));
+    assert(await pp.isHidden(".mc-peek"), "the questions go when the chat opens");
+    assert(chats(fakeP).length === 1 && chats(fakeP)[0].body.message === "What does the trial include?", "the tapped question is asked");
+    await pp.keyboard.press("Escape");
+    await pp.goto(BASE + "/pricing.html");
+    await pp.waitForTimeout(900);
+    assert(await pp.isHidden(".mc-peek"), "once something is asked they stay away");
+    await ctxP.close();
+    // the cross puts them away for the rest of the visit; the card opens the chat
+    const ctxQ = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await wire(ctxQ, createFake(), {});
+    await ctxQ.addInitScript(() => { window.__maudPeekMs = 200; });
+    const pq = await ctxQ.newPage();
+    await pq.goto(BASE + "/download.html");
+    await pq.waitForSelector(".mc-peek:not([hidden])", { timeout: 4000 });
+    await pq.click(".mc-peek-card");
+    await pq.waitForSelector("#maud-chat:not([hidden])");
+    assert(await pq.isHidden(".mc-peek"), "the card opens the chat");
+    await pq.keyboard.press("Escape");
+    await pq.goto(BASE + "/index.html");
+    await pq.waitForSelector(".mc-peek:not([hidden])", { timeout: 4000 });
+    await pq.click(".mc-peek-x");
+    assert(await pq.isHidden(".mc-peek"), "the cross hides them");
+    await pq.goto(BASE + "/pricing.html");
+    await pq.waitForTimeout(700);
+    assert(await pq.isHidden(".mc-peek"), "and they stay away on the next page");
+    await ctxQ.close();
+    // a phone: they fit the screen
+    const ctxR = await browser.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await wire(ctxR, createFake(), {});
+    await ctxR.addInitScript(() => { window.__maudPeekMs = 200; });
+    const pr = await ctxR.newPage();
+    await pr.goto(BASE + "/index.html");
+    await pr.waitForSelector(".mc-peek:not([hidden])", { timeout: 4000 });
+    await pr.waitForTimeout(400);
+    const rbox = await pr.evaluate(() => { const r = document.querySelector(".mc-peek").getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth, r.top >= 0, document.documentElement.scrollWidth <= innerWidth]; });
+    assert(rbox.every(Boolean), "fits a 360 px phone: " + rbox);
+    await shot(pr, "08-peek-phone");
+    await ctxR.close();
 
     // ---- reduced motion: the panel shows with no animation ----------------------------------------------
     const ctx4 = await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion: "reduce" });
