@@ -2,7 +2,8 @@
 // into what an account may use, plus cancel, resume, the billing portal and renewal reminders.
 //
 // Entitlement: an account is on its plan until the end of the period it has PAID for. Each paid
-// invoice (invoice.paid) starts a period with fresh allowances, once per invoice id
+// invoice for a whole period (invoice.paid; an upgrade's prorated invoice is not one) starts a
+// period with fresh allowances, once per invoice id
 // (store.grantSubscriptionPeriodOnce), and access runs to that invoice's period end. Nothing else
 // extends access: a failed renewal (invoice.payment_failed) just marks the plan so the app can
 // say so, and access ends when the paid period does unless a retry succeeds. A subscription that
@@ -24,12 +25,11 @@
 import { wasDeleted } from "./account_delete";
 import { emailOf } from "./accounts";
 import { emailHtml } from "./email_layout";
-import { type Billing, planForPrice, stripeCall } from "./billing";
+import { type Billing, billingFor, planForPrice, stripeCall } from "./billing";
 import type { Env } from "./env";
 import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { PLANS, priceCents, SUBSCRIPTION_PLANS, subscriptionPlan } from "./metering";
 import { studentEligible, studentRow } from "./student";
-import { periodGrant, recordGrant } from "./refunds";
 import { endSubscriptionAccess, grantSubscriptionPeriodOnce } from "./store";
 
 /** Statuses in which a subscription is still running (it may renew, or end at its period end). */
@@ -100,17 +100,26 @@ export function subPlan(sub: Record<string, any>, b: Billing): string | null {
   return null;
 }
 
-/** The subscription an invoice belongs to, its metadata, its paid period end and its price. */
+/** Whether an invoice line is a proration (a mid-period plan change), in both API shapes. */
+export const isProration = (l: Record<string, any>): boolean =>
+  l.proration === true || obj(obj(l.parent).subscription_item_details).proration === true;
+
+/** The subscription an invoice belongs to, its metadata, its paid period end and its price.
+ * `fullPeriodEnd` is the end of the period its whole-period lines pay for, 0 when every line is a
+ * proration: an upgrade's prorated charge pays for the rest of the period already running
+ * (switchPlan adds that share), never for a fresh period. */
 export function invoiceParts(inv: Record<string, any>) {
   const parent = obj(obj(inv.parent).subscription_details);
   const sub = idOf(inv.subscription) || idOf(parent.subscription);
   const meta = { ...obj(parent.metadata), ...obj(obj(inv.subscription_details).metadata) };
   const lines = Array.isArray(obj(inv.lines).data) ? obj(inv.lines).data.map(obj) : [];
   const periodEnd = lines.reduce((m: number, l: Record<string, any>) => Math.max(m, num(obj(l.period).end)), 0);
+  const fullPeriodEnd = lines.filter((l: Record<string, any>) => !isProration(l))
+    .reduce((m: number, l: Record<string, any>) => Math.max(m, num(obj(l.period).end)), 0);
   const periodStarts = lines.map((l: Record<string, any>) => num(obj(l.period).start)).filter((x: number) => x > 0);
   const periodStart = periodStarts.length ? Math.min(...periodStarts) : 0;
   const price = lines.map(priceOfItem).find((p: string) => p) ?? "";
-  return { sub, meta, periodEnd, periodStart, price };
+  return { sub, meta, periodEnd, fullPeriodEnd, periodStart, price };
 }
 
 // ---- the table ------------------------------------------------------------------------------- //
@@ -238,11 +247,21 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
     if (type === "invoice.paid") {
       const invId = idOf(o);
       if (!invId || inv.periodEnd <= 0) return;
-      await grantSubscriptionPeriodOnce(db, `invoice:${invId}`, user, plan, inv.periodEnd, now);
-      // The payment, when the invoice names it (older API versions), so a refund finds this period
-      // at once; otherwise src/refunds.ts asks Stripe which invoice a refunded payment paid.
+      // Test mode: a plan paid with Stripe's test card is honoured only for an account that is a
+      // named tester NOW (STRIPE_TEST_ACCOUNTS); one taken off the list gets no further period.
+      if (!billingFor(env, user)) {
+        console.log(`subscription ${inv.sub}: test-mode renewal for an account that is not a named tester; not granted`);
+        return;
+      }
+      // Only an invoice that pays for a whole period starts one. An upgrade's prorated invoice
+      // (every line a proration) pays for the rest of the period already running, which
+      // switchPlan added when the switch was made: it grants nothing, moves no period end and
+      // does not mark an unpaid renewal paid.
+      if (inv.fullPeriodEnd <= 0) return;
+      // Recorded with the grant under the payment when the invoice names it (older API versions),
+      // else under the invoice, which src/refunds.ts asks Stripe for.
       const pi = idOf(o.payment_intent);
-      if (pi) await recordGrant(db, periodGrant(pi, user, plan, inv.periodEnd), now);
+      await grantSubscriptionPeriodOnce(db, `invoice:${invId}`, user, plan, inv.fullPeriodEnd, now, pi || `invoice:${invId}`);
       await db.prepare(
         `INSERT INTO subscriptions(id, user, customer, plan, status, current_period_end, created_at, event_at)
          VALUES(?1, ?2, ?3, ?4, 'active', ?5, ?6, 0)
@@ -250,11 +269,11 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
            current_period_end = MAX(subscriptions.current_period_end, excluded.current_period_end),
            status = CASE WHEN subscriptions.status IN ('past_due', 'incomplete') THEN 'active' ELSE subscriptions.status END,
            payment_failed_at = NULL`,
-      ).bind(inv.sub, user, idOf(o.customer) || null, plan, inv.periodEnd, now).run();
+      ).bind(inv.sub, user, idOf(o.customer) || null, plan, inv.fullPeriodEnd, now).run();
       // The period is paid for at the price it was charged. If the student check has run out by
       // its end, the next one is charged at the Standard price (when invoice.upcoming did not
       // already move it). A Stripe failure throws, so the event is delivered again.
-      await endLapsedStudentPrice(env, b, await subById(db, inv.sub), user, plan, inv.periodEnd, now);
+      await endLapsedStudentPrice(env, b, await subById(db, inv.sub), user, plan, inv.fullPeriodEnd, now);
       return;
     }
     if (type === "invoice.payment_failed") {
@@ -285,8 +304,13 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
   }
   if (await wasDeleted(db, user)) return;                      // the account was deleted (src/account_delete.ts)
   const status = type === "customer.subscription.deleted" ? "canceled" : String(o.status ?? "active");
-  await upsertFromSub(db, { ...o, status }, user, plan, eventAt, now);
+  const after = await upsertFromSub(db, { ...o, status }, user, plan, eventAt, now);
   if (ENDED_STATUSES.has(status)) await endSubscriptionAccess(db, user, subId, now);
+  // A cancellation undone (the portal's renew button): the renewal it brings back must pass the
+  // student check like any other, so a lapsed student price moves to Standard now.
+  if (row?.cancel_at_period_end && after && !after.cancel_at_period_end) {
+    await endLapsedStudentPrice(env, b, after, user, after.plan, after.current_period_end || now, now);
+  }
 }
 
 /** The reminder e-mail before a renewal, at most once per subscription and period. */
