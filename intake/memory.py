@@ -76,7 +76,113 @@ class ConversationMemory:
             )
             """
         )
+        # (2026-12-23) The knowledge base: what each resume built added beyond the person's own
+        # material (tailoring/knowledge.py), one row per bullet or skill, kept as it grows.
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS resume_knowledge (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL,
+                kind        TEXT NOT NULL,
+                role_key    TEXT NOT NULL DEFAULT '',
+                org         TEXT,
+                title       TEXT,
+                text        TEXT NOT NULL,
+                source      TEXT,
+                job         TEXT,
+                job_words   TEXT,
+                seen        INTEGER DEFAULT 1,
+                created_at  TEXT,
+                updated_at  TEXT
+            )
+            """
+        )
         self._conn.commit()
+
+    # ---------------------------------------------------------------- knowledge base
+    _KB_COLS = ("id", "kind", "role_key", "org", "title", "text", "source", "job", "job_words",
+                "seen", "created_at", "updated_at")
+
+    def kb_items(self, name: str = "default", kind: str | None = None) -> list[dict]:
+        """The knowledge base's rows for a person, oldest first."""
+        q = f"SELECT {', '.join(self._KB_COLS)} FROM resume_knowledge WHERE name=?"
+        args: list = [name]
+        if kind:
+            q += " AND kind=?"
+            args.append(kind)
+        with self._lock:
+            rows = self._conn.execute(q + " ORDER BY id", args).fetchall()
+        out = []
+        for r in rows:
+            d = dict(zip(self._KB_COLS, r))
+            try:
+                d["job_words"] = json.loads(d["job_words"] or "[]")
+            except ValueError:
+                d["job_words"] = []
+            out.append(d)
+        return out
+
+    def kb_add(self, name: str, items: list[dict]) -> int:
+        """Add what a resume built to the knowledge base. A bullet that says what a bullet kept
+        for the same role already says (``near_duplicate``), or a skill already kept, is not
+        added again: the kept one is marked seen once more (and a person's own copy wins over
+        a built one). Returns the rows added."""
+        from tailoring.filler import near_duplicate
+        added = 0
+        now = _now_iso()
+        with self._lock:
+            have = self.kb_items(name)
+            for it in items or []:
+                kind = str(it.get("kind") or "")
+                text = str(it.get("text") or "").strip()
+                if kind not in ("bullet", "skill") or not text:
+                    continue
+                rk = str(it.get("role_key") or "")
+                if kind == "skill":
+                    same = next((h for h in have if h["kind"] == "skill"
+                                 and h["text"].lower() == text.lower()), None)
+                else:
+                    same = next((h for h in have if h["kind"] == "bullet" and h["role_key"] == rk
+                                 and (h["text"] == text or near_duplicate(h["text"], text))), None)
+                if same is not None:
+                    src = "you" if "you" in (same.get("source"), it.get("source")) else same["source"]
+                    self._conn.execute(
+                        "UPDATE resume_knowledge SET seen=seen+1, source=?, updated_at=? WHERE id=?",
+                        (src, now, same["id"]))
+                    same["source"] = src
+                    continue
+                cur = self._conn.execute(
+                    "INSERT INTO resume_knowledge(name, kind, role_key, org, title, text, source, "
+                    "job, job_words, seen, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)",
+                    (name, kind, rk, str(it.get("org") or ""), str(it.get("title") or ""), text,
+                     str(it.get("source") or "build"), str(it.get("job") or ""),
+                     json.dumps(list(it.get("job_words") or [])), now, now))
+                have.append({"id": cur.lastrowid, "kind": kind, "role_key": rk, "text": text,
+                             "source": str(it.get("source") or "build")})
+                added += 1
+            self._conn.commit()
+        return added
+
+    def past_pages(self) -> list[dict]:
+        """The resume pages built before the knowledge base existed (the ``builder_sessions``
+        table in this file, when it is there): [{jd, profile, role, company}], oldest first. Read
+        once, to seed the knowledge base."""
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT role, company, data FROM builder_sessions ORDER BY created_at").fetchall()
+            except sqlite3.Error:
+                return []
+        out = []
+        for role, company, data in rows:
+            try:
+                d = json.loads(data or "{}")
+            except ValueError:
+                continue
+            if isinstance(d.get("profile"), dict) and str(d.get("jd") or "").strip():
+                out.append({"jd": d["jd"], "profile": d["profile"], "role": role or "",
+                            "company": company or ""})
+        return out
 
     def exists(self, name: str = "default") -> bool:
         with self._lock:
@@ -102,6 +208,7 @@ class ConversationMemory:
         profile is never mutated)."""
         with self._lock:
             self._conn.execute("DELETE FROM conversation_memory WHERE name=?", (name,))
+            self._conn.execute("DELETE FROM resume_knowledge WHERE name=?", (name,))
             self._conn.commit()
 
     def load(self, name: str = "default") -> dict | None:
@@ -202,6 +309,7 @@ class ConversationMemory:
         with self._lock:
             n = self._conn.execute("DELETE FROM conversation_memory").rowcount
             n += self._conn.execute("DELETE FROM memory_facts").rowcount
+            n += self._conn.execute("DELETE FROM resume_knowledge").rowcount
             self._conn.commit()
             return n
 

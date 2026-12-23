@@ -690,6 +690,8 @@ class AnthropicLLM:
                 f"{ro['tense']} tense\n"
                 "  Their saved bullets:\n" + "\n".join(f"  - {b}" for b in ro["saved"])
                 + (f"\n  Their uploaded resume says:\n  {ro['notes'][:1200]}" if ro.get("notes") else "")
+                + ("\n  From their earlier resumes (fits this job; use what fits this resume):\n"
+                   + "\n".join(f"  - {b}" for b in ro["past"][:6]) if ro.get("past") else "")
                 + (f"\n  SHOW THESE JOB TERMS (their material backs each one): "
                    + "; ".join(f'"{t}"' for t in ro["terms"]) if ro.get("terms") else "")
                 + f"\n  WRITE {len(ro['windows'])} bullets:\n" + "\n".join(want))
@@ -700,7 +702,8 @@ class AnthropicLLM:
             "All 4 carry the same facts; the longer ones add more real detail (a tool, a scope, "
             "who it served, what it changed), never filler. The page picks the version that "
             "fills its lines exactly, so you do not need to hit a length.\n"
-            "Sources: the person's own saved bullets and uploaded resume for that role. Reword, "
+            "Sources: the person's own saved bullets, uploaded resume and earlier resumes for "
+            "that role. Reword, "
             "merge, split and expand them, and write new bullets from the role's title and the "
             "duties the TARGET JOB lists for this kind of role.\n"
             "Never:\n"
