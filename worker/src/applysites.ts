@@ -20,6 +20,49 @@ export const ATS_HOSTS: readonly string[] = [
 /** Oracle Recruiting Cloud tenants: only this shape of oraclecloud.com, which also hosts others. */
 export const ATS_HOST_PATTERNS: readonly RegExp[] = [/(^|\.)fa(\.[a-z0-9-]+)?\.oraclecloud\.com$/];
 
+/** Employer career sites the job list reads (config/careersites.json, the career-site lane's
+ * verified allowlist, sourcing/careersite.py) plus Amazon's (sourcing/amazonjobs.py). An apply run
+ * on a site that is not a hiring system must be on one of these employers' own domains: the server,
+ * not the app, decides which employer sites are job application sites, so a signature under our
+ * name is never handed out for a domain a client merely names (security batch 3). A job whose
+ * apply page is elsewhere still works, unsigned, as before signing existed. Keep it in step with
+ * config/careersites.json: test/botauth.test.ts compares the two. */
+export const CAREER_SITE_HOSTS: readonly string[] = [
+  "www.amazon.jobs",
+  "apply.careers.microsoft.com", "bostonscientific.eightfold.ai", "career.lpl.com", "careers.academy.com",
+  "careers.aegistherapies.com", "careers.alexion.com", "careers.ancestry.com", "careers.appliedmaterials.com",
+  "careers.arm.com", "careers.arrow.com", "careers.aspendental.com", "careers.astrazeneca.com",
+  "careers.asurion.com", "careers.bankofamerica.com", "careers.blackrock.com", "careers.blueyonder.com",
+  "careers.brighthorizons.com", "careers.carmax.com", "careers.catalent.com", "careers.chenmed.com",
+  "careers.chewy.com", "careers.cisco.com", "careers.citynational.com", "careers.conagrabrands.com",
+  "careers.corning.com", "careers.costargroup.com", "careers.costco.com", "careers.deere.com", "careers.dexcom.com",
+  "careers.dpr.com", "careers.elevancehealth.com", "careers.eliassen.com", "careers.epam.com", "careers.equinix.com",
+  "careers.exemplarluxurygroup.com", "careers.fedex.com", "careers.fiserv.com", "careers.fivebelow.com",
+  "careers.flagstar.com", "careers.flooranddecor.com", "careers.freedommortgage.com", "careers.garmin.com",
+  "careers.gehealthcare.com", "careers.gevernova.com", "careers.henryford.com", "careers.highmarkhealth.org",
+  "careers.hitachi.com", "careers.homedepot.com", "careers.howardhughes.com", "careers.hpe.com",
+  "careers.humana.com", "careers.icf.com", "careers.incyte.com", "careers.infor.com", "careers.lamresearch.com",
+  "careers.landolakesinc.com", "careers.lennar.com", "careers.marriott.com", "careers.mastercard.com",
+  "careers.micron.com", "careers.molinahealthcare.com", "careers.msci.com", "careers.netapp.com", "careers.nike.com",
+  "careers.nttdata.com", "careers.ochsner.org", "careers.petco.com", "careers.pnc.com", "careers.pruitthealth.com",
+  "careers.qualcomm.com", "careers.questdiagnostics.com", "careers.roche.com", "careers.skechers.com",
+  "careers.sleepnumber.com", "careers.snowflake.com", "careers.southwestair.com", "careers.statestreet.com",
+  "careers.stryker.com", "careers.sunbeltrentals.com", "careers.sunrun.com", "careers.synopsys.com",
+  "careers.sysco.com", "careers.teradata.com", "careers.thorntontomasetti.com", "careers.thumbtack.com",
+  "careers.truist.com", "careers.usbank.com", "careers.veeva.com", "careers.walmart.com", "careers.wawa.com",
+  "careers.wellstar.org", "careers.xoriant.com", "corporate.target.com", "eaton.eightfold.ai", "herecareers.com",
+  "jobs.amdocs.com", "jobs.arcadis.com", "jobs.boeing.com", "jobs.citizensbank.com", "jobs.clarios.com",
+  "jobs.comcast.com", "jobs.cvshealth.com", "jobs.danaher.com", "jobs.dolby.com", "jobs.ericsson.com",
+  "jobs.eversource.com", "jobs.geisinger.org", "jobs.greystar.com", "jobs.intuit.com", "jobs.iqvia.com",
+  "jobs.medallia.com", "jobs.meijer.com", "jobs.memorialhermann.org", "jobs.merck.com", "jobs.newbalance.com",
+  "jobs.northropgrumman.com", "jobs.nvidia.com", "jobs.rbc.com", "jobs.republicservices.com",
+  "jobs.sutterhealth.org", "jobs.takeda.com", "jobs.thecignagroup.com", "jobs.thermofisher.com", "jobs.tjx.com",
+  "jobs.trinet.com", "jobs.trinity-health.org", "jobs.whirlpool.com", "paypal.eightfold.ai", "search.jobs.barclays",
+  "www.accenture.com", "www.att.jobs", "www.audiblecareers.com", "www.capitalonecareers.com", "www.careers.ford.com",
+  "www.dickssportinggoods.jobs", "www.gapinc.com", "www.gdit.com", "www.jobs.abbott", "www.novartis.com",
+  "www.santandercareers.com", "www.synchronycareers.com", "www.yelp.careers",
+];
+
 /** Job boards whose terms forbid automation: never signed for (CLAUDE.md 7). */
 export const PROHIBITED_HOSTS: readonly string[] = ["linkedin.com", "indeed.com", "glassdoor.com", "ziprecruiter.com",
   "monster.com", "dice.com"];
@@ -78,6 +121,17 @@ export function siteKey(site: string): string {
   const reg = registrableDomain(h);
   const key = SHARED_HOSTING.includes(reg) ? h : reg;
   return isSuffix(key) ? "" : key;
+}
+
+let careerKeys: Set<string> | null = null;
+
+/** Is `site` on a known employer career site's own domain (CAREER_SITE_HOSTS, compared by siteKey:
+ * "login.walmart.com" is on "careers.walmart.com")? A hiring system's host is a separate question
+ * (isAtsHost). */
+export function isCareerSite(site: string): boolean {
+  careerKeys ??= new Set(CAREER_SITE_HOSTS.map(siteKey).filter(Boolean));
+  const k = siteKey(site);
+  return !!k && careerKeys.has(k);
 }
 
 /** Is `authority` part of the application site `site` (the run's apply host)? The same host, or

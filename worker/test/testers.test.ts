@@ -100,6 +100,27 @@ describe("the invite gate: e-mail code", () => {
     expect(row!.tester).toBe(1);
   });
 
+  it("the Tester allowance is once per invited e-mail: delete the account, sign in again, no second one (findings 21, 22)", async () => {
+    const email = freshEmail("again");
+    await invite(email);
+    const first = (await signInByCode(email)).verify;
+    expect(first.status).toBe(200);
+    expect((await call("/me/usage", { token: first.data.token, env: ON })).data.trial.tester).toBe(true);
+    const del = await call("/account/delete", { token: first.data.token, body: { email } });
+    expect(del.status).toBe(200);
+    for (const spelling of [email, email.replace("@", "+2@")]) {
+      if (spelling !== email) await invite(spelling);           // a +tag form of the same inbox, invited too
+      const again = (await signInByCode(spelling)).verify;
+      expect(again.status, spelling).toBe(200);                 // still let in: the invite stands
+      const row = await env.DB.prepare("SELECT tester, trial_started_at, trial_ended_reason FROM accounts WHERE account_id = ?")
+        .bind(again.data.account_id).first<{ tester: number; trial_started_at: number | null; trial_ended_reason: string | null }>();
+      expect(row, spelling).toEqual({ tester: 0, trial_started_at: null, trial_ended_reason: "email" });
+      const u = await call("/me/usage", { token: again.data.token, env: ON });
+      expect(u.data.trial.state, spelling).toBe("ended");
+      await call("/account/delete", { token: again.data.token, body: { email: spelling } });
+    }
+  });
+
   it("an account that already has its e-mail signs in as before, invited or not", async () => {
     const a = await signedInAccount(freshEmail("old"));
     const r = (await signInByCode(a.email)).verify;

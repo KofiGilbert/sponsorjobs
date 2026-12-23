@@ -600,3 +600,79 @@ describe("Google: callback", () => {
     expect(emailFromIdToken("garbage", GOOGLE.GOOGLE_CLIENT_ID!)).toBeNull();
   });
 });
+
+describe("Google: a flow started with a token re-checks it at the end (security batch 3, finding 12)", () => {
+  /** Start with `token`, run `between`, then finish at Google in the same browser. */
+  async function startThenFinish(token: string, email: string, between: () => Promise<unknown>) {
+    const s = await googleStartRaw(token);
+    const state = new URL(s.headers.get("Location")!).searchParams.get("state")!;
+    await between();
+    stubFetch({ idClaims: goodClaims(email) });
+    return rawCall(`/account/google/callback?state=${encodeURIComponent(state)}&code=abc`, { Cookie: `${STATE_COOKIE}=${state}` });
+  }
+  const emailOf = async (id: string) =>
+    (await env.DB.prepare("SELECT email FROM accounts WHERE account_id = ?").bind(id).first<{ email: string | null }>())?.email ?? null;
+
+  it("sign out everywhere after the start: the flow fails, no e-mail is attached, no token is given", async () => {
+    const victim = await newAccount();
+    const email = freshEmail();
+    const res = await startThenFinish(victim.token, email,
+      () => call("/account/revoke", { body: { all: true }, token: victim.token }));
+    expect(res.headers.get("Location")).toBe(`${APP}#error=signin_failed`);
+    expect(await emailOf(victim.id)).toBeNull();
+    expect(await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?").bind(email).first()).toBeNull();
+  });
+
+  it("signing out the starting token alone, a suspension, or a deletion also fail the flow", async () => {
+    const signedOut = await newAccount();
+    expect((await startThenFinish(signedOut.token, freshEmail(),
+      () => call("/account/revoke", { body: {}, token: signedOut.token }))).headers.get("Location")).toBe(`${APP}#error=signin_failed`);
+    const suspended = await newAccount();
+    expect((await startThenFinish(suspended.token, freshEmail(),
+      () => env.DB.prepare("UPDATE accounts SET suspended_at = 1 WHERE account_id = ?").bind(suspended.id).run()))
+      .headers.get("Location")).toBe(`${APP}#error=signin_failed`);
+    expect(await emailOf(suspended.id)).toBeNull();
+    const gone = await newAccount();
+    expect((await startThenFinish(gone.token, freshEmail(), () => env.DB.batch([
+      env.DB.prepare("DELETE FROM tokens WHERE account_id = ?").bind(gone.id),
+      env.DB.prepare("DELETE FROM accounts WHERE account_id = ?").bind(gone.id),
+    ]))).headers.get("Location")).toBe(`${APP}#error=signin_failed`);
+  });
+
+  it("a live token still attaches, and a start with no token still just signs in", async () => {
+    const device = await newAccount();
+    const email = freshEmail();
+    const res = await startThenFinish(device.token, email, async () => undefined);
+    expect(await me(tokenFrom(res))).toEqual({ account_id: device.id, email });
+    const plain = freshEmail();
+    const { res: r2 } = await googleRoundTrip(goodClaims(plain));
+    expect((await me(tokenFrom(r2))).email).toBe(plain);
+  });
+});
+
+describe("a sign-in e-mail is one bare address (security batch 3, finding 29)", () => {
+  it("refuses display names, brackets, quotes, comments, spaces and a second @, and sends nothing", async () => {
+    const { mails } = stubFetch();
+    for (const email of ["a<x@gmail.com>", "b <x@gmail.com>", "<x@gmail.com>", '"a"@gmail.com', "x@gmail.com (me)",
+                         "x(c)@gmail.com", "a,b@gmail.com", "a@b@gmail.com", "x@gmail.com>", "a..b@gmail.com",
+                         ".a@gmail.com", "x@-gmail.com", "x@gmail.c0m"]) {
+      const r = await start(email);
+      expect(r.status, email).toBe(400);
+      expect(r.data.reason, email).toBe("bad_email");
+    }
+    expect(mails).toHaveLength(0);
+  });
+
+  it("still takes plain addresses, trimmed and lowercased, tags and IDN domains included", async () => {
+    const { normaliseEmail } = await import("../src/signin");
+    const { inviteEmail } = await import("../src/testers");
+    for (const f of [normaliseEmail, inviteEmail]) {
+      expect(f("  First.Last+jobs@Example.COM ")).toBe("first.last+jobs@example.com");
+      expect(f("o'brien@school.ac.uk")).toBe("o'brien@school.ac.uk");
+      expect(f("a@xn--bcher-kva.example")).toBe("a@xn--bcher-kva.example");
+      expect(f("a@xn--p1ai.xn--p1ai")).toBe("a@xn--p1ai.xn--p1ai");
+      expect(f("a<x@gmail.com>")).toBeNull();
+      expect(f(`${"a".repeat(65)}@example.com`)).toBeNull();
+    }
+  });
+});

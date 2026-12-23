@@ -85,9 +85,9 @@ export interface Env {
   // and the key directory answer 503 not_configured and the agent's requests go out unsigned.
   AGENT_SIGNING_KEY?: string;
   // Daily caps on /agent/sign (src/botauth.ts); plain vars, each optional with a default.
-  SIGNS_PER_ACCOUNT_PER_DAY?: string;   // default 3000
+  SIGNS_PER_ACCOUNT_PER_DAY?: string;   // default 1500
   SIGNS_PER_IP_PER_DAY?: string;        // default 10000
-  SIGN_SITES_PER_DAY?: string;          // distinct application sites per account, default 60
+  SIGN_SITES_PER_DAY?: string;          // distinct application sites per account, default 25
   // "Connect GitHub" through the SponsorJobs GitHub App (src/github.ts, docs/github-app.md). The
   // Client ID and the App's URL name (slug) are plain vars; the client secret is a secret
   // (`wrangler secret put GITHUB_APP_CLIENT_SECRET`). Until all three are set every /github/*

@@ -87,11 +87,14 @@ Who may ask, and for what (2026-11-23):
   app's navigation fence, `src/applysites.ts`, ported from `submit/policy.py`) is signed as is.
   Anything else needs `site`, the apply run's application host, which the app sends: the authority
   must be that host or on its registrable domain (on shared hosting such as `herokuapp.com`, only
-  that host or below it). Otherwise `403 not_apply_site`. The job boards that forbid automation
+  that host or below it). That run site, when it is not a hiring system, must be on a known
+  employer career site's domain (`src/applysites.ts` `CAREER_SITE_HOSTS`, the job list's
+  career-site lane, `config/careersites.json`, plus amazon.jobs); the server decides, not the app.
+  Otherwise `403 not_apply_site`, and the request goes out unsigned. The job boards that forbid automation
   (`submit/allowlist.py` `PROHIBITED_HOSTS`) are never signed: `403 prohibited_site`.
 - Daily caps per UTC day, in D1 (`sign_daily`, `sign_sites`, migration 0016): signatures per account
-  (`SIGNS_PER_ACCOUNT_PER_DAY`, default 3000), per client network (`SIGNS_PER_IP_PER_DAY`, default
-  10000), and distinct application sites per account (`SIGN_SITES_PER_DAY`, default 60; hiring
+  (`SIGNS_PER_ACCOUNT_PER_DAY`, default 1500), per client network (`SIGNS_PER_IP_PER_DAY`, default
+  10000), and distinct application sites per account (`SIGN_SITES_PER_DAY`, default 25; hiring
   systems are not counted). Past a cap: `429 daily_limit` or `429 site_limit`. Each default can be
   changed with a Worker var, without a code change.
 - Logged: each refusal by reason, and an account or the whole service passing each 1000 or 10000

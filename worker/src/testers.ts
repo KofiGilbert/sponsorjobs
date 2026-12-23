@@ -14,6 +14,7 @@
 // records (avatar_sessions), never from Tavus's billing. A month is a calendar month on the Chicago
 // clock (the owner is in Chicago).
 
+import { plainEmail } from "./accounts";
 import type { Env } from "./env";
 import {
   CALL_SAFETY_SECONDS, DAY_SECONDS, TESTER_DEFAULTS, TESTER_KEYS, TESTER_LIMITS, type TesterSettings, testerSettingsOf,
@@ -27,13 +28,9 @@ export const inviteOnly = (env: Pick<Env, "INVITE_ONLY">): boolean => String(env
 export const INVITE_REQUIRED = "invite_required";
 export const INVITE_MESSAGE = "SponsorJobs is invite-only right now. Ask us for an invite at support@sponsorjobs.ai.";
 
-/** An e-mail as the invite list and accounts.email keep it (trimmed, lowercased), or null when it
- * is not a plausible address (the same rule as src/signin.ts normaliseEmail). */
-export function inviteEmail(v: unknown): string | null {
-  const e = String(v ?? "").trim().toLowerCase();
-  if (e.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(e)) return null;
-  return e;
-}
+/** An e-mail as the invite list and accounts.email keep it (trimmed, lowercased), or null unless
+ * it is one bare address (the same rule as src/signin.ts normaliseEmail: accounts.ts plainEmail). */
+export const inviteEmail = (v: unknown): string | null => plainEmail(v);
 
 export async function isInvited(db: D1Database, email: string): Promise<boolean> {
   const e = inviteEmail(email);

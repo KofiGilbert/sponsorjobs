@@ -29,6 +29,19 @@ export function tokenUrlsafe(nbytes: number): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** A sign-in or invite e-mail as stored (trimmed, lowercased), or null unless it is ONE bare
+ * address (an RFC 5322 addr-spec in its plain dot-atom form): no display name, angle brackets,
+ * quotes, comments, spaces, commas or second @. Anything richer ("a<x@gmail.com>") could reach a
+ * different mailbox at the mail provider than the string we store, so one inbox could hold many
+ * accounts and trials under different spellings. ASCII only; an IDN domain comes as xn--. */
+export function plainEmail(v: unknown): string | null {
+  const e = String(v ?? "").trim().toLowerCase();
+  if (e.length > 254) return null;
+  const m = /^([a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*)@((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59}))$/.exec(e);
+  if (!m || m[1]!.length > 64) return null;
+  return e;
+}
+
 /** Unix seconds, for the created_at / email_at columns the admin dashboard reads. */
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
