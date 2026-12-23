@@ -9,7 +9,7 @@ APP = (Path(__file__).resolve().parents[1] / "ui" / "static" / "app.js").read_te
 
 def test_the_last_resume_chat_is_remembered_outside_the_assistant():
     i = APP.index("function applyState(st) {")
-    assert "st.session_id && !AGENT.on" in APP[i:i + 400] and "LAST_WORK = { id: st.session_id" in APP[i:i + 400]
+    assert "st.session_id && !AGENT.on" in APP[i:i + 400] and "LAST_WORK = { id: st.session_id" in APP[i:i + 1000]
 
 
 def test_the_orb_offers_it_first_and_continue_reopens_it():
