@@ -100,7 +100,7 @@ export const DEFAULT_FAVS = [{ href: "/", label: "Overview" }, { href: "/usage",
 
 // ---- the shell ---------------------------------------------------------------------------------- //
 
-export type PageId = "overview" | "revenue" | "usage" | "users" | "testers" | "support" | "health" | "feed" | "audit" | "alerts" | "stops";
+export type PageId = "overview" | "revenue" | "usage" | "users" | "testers" | "support" | "health" | "feed" | "audit" | "alerts" | "stops" | "crashes";
 
 interface NavItem { id: PageId; label: string; href: string; children?: Array<{ label: string; href: string; key: string }> }
 /** The kit's sidebar, item for item: three dashboards and five pages, the first page expandable
@@ -124,6 +124,7 @@ export const NAV: Array<{ group: string; items: NavItem[] }> = [
     { id: "health", label: "Health", href: "/health" },
     { id: "feed", label: "Job feed", href: "/feed" },
     { id: "stops", label: "Autofill stops", href: "/stops" },
+    { id: "crashes", label: "Crashes", href: "/crashes" },
     { id: "audit", label: "Audit log", href: "/audit" },
     { id: "alerts", label: "Alerts", href: "/alerts" },
   ] },
@@ -572,6 +573,7 @@ td:first-child{overflow-wrap:anywhere}
 .wrapc{white-space:normal;display:block;max-width:28ch;overflow-wrap:anywhere}
 .ans{margin-top:4px}.ans summary{list-style:none;cursor:pointer;width:max-content}.ans summary::-webkit-details-marker{display:none}.ans summary:hover{color:var(--t1)}.ans[open] summary{margin-bottom:4px}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.crashlog{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:640px;overflow:auto;margin:0;padding:12px;border-radius:8px;background:var(--bg)}
 .flash{display:flex;align-items:center;gap:8px;border-radius:12px;padding:8px 12px;background:var(--fill)}
 .flash.notice{flex-wrap:wrap}.flash.notice .nt{font-weight:600}.flash.notice .nlinks{margin-left:auto;display:flex;gap:8px}
 .filters{display:flex;gap:4px;flex-wrap:wrap;align-items:center}

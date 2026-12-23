@@ -25,6 +25,9 @@ export default defineConfig(async () => {
           // (docs/server-search-plan.md); the tests bind their own. The feed bucket comes from
           // wrangler.jsonc (a local, empty test bucket); its rate limits are repeated here.
           d1Databases: { SEARCH_DB: "sponsorjobs-search-test" },
+          // The private crash-dump bucket (src/crashes.ts) is not in wrangler.jsonc until it is made;
+          // the tests bind a local one.
+          r2Buckets: { CRASH_BUCKET: "sponsorjobs-crash-test" },
           ratelimits: {
             SEARCH_ACCOUNT_LIMITER: { namespace_id: "7101", simple: { limit: 60, period: 60 } },
             SEARCH_IP_LIMITER: { namespace_id: "7102", simple: { limit: 300, period: 60 } },

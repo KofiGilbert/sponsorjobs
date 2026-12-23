@@ -2959,5 +2959,11 @@
   "orb.ptr.template": "Empieza con una plantilla",
   "orb.ptr.apply": "Postular",
   "orb.ptr.drag": "Arrastra la tarjeta",
-  "orb.ptr.mock": "Ronda 1, luego Ronda 2"
+  "orb.ptr.mock": "Ronda 1, luego Ronda 2",
+  "crash.h": "SponsorJobs se cerró de forma inesperada",
+  "crash.p": "¿Enviar un informe para que podamos arreglarlo?",
+  "crash.send": "Enviar informe",
+  "crash.sent": "Informe enviado. Gracias.",
+  "crash.notSent": "No se pudo enviar el informe. Te preguntaremos la próxima vez.",
+  "crash.reloaded": "Algo salió mal, SponsorJobs se volvió a cargar."
 }

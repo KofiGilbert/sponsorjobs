@@ -1423,6 +1423,23 @@
     </div>
   </div>
 
+  <!-- Crash report (2026-12-23): the last run crashed (shell-electron/crash_watch.js). The plan
+       prompt's card: one line, "Not now" and "Send report". Nothing is sent without the click.
+       app.js (crashAsk) opens it at launch. -->
+  <div class="down crash-ask" id="crashAsk" hidden>
+    <div class="down-card" role="alertdialog" aria-modal="true" aria-labelledby="crashAskH" aria-describedby="crashAskP">
+      <h2 class="down-h" id="crashAskH" data-i18n="crash.h">SponsorJobs closed unexpectedly</h2>
+      <p class="down-p" id="crashAskP" data-i18n="crash.p">Send a report so we can fix it?</p>
+      <div class="down-actions">
+        <button class="btn btn-ghost" id="crashAskLater" type="button" data-i18n="plan.notNow">Not now</button>
+        <button class="btn btn-primary" id="crashAskSend" type="button" data-i18n="crash.send">Send report</button>
+      </div>
+      <button class="down-x" id="crashAskClose" type="button" aria-label="Close">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+
   <!-- Add credit (pay as you go, 2026-12-09): a tailoring or a live interview could not start
        (no allowance and not enough credit). One line on what it costs, the three amounts, Buy, and
        a quiet link to the plans. app.js fills it (openTopup). -->

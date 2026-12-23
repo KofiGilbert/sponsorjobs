@@ -14710,6 +14710,41 @@ def _broker_post(path: str, body: dict):
         return r.status_code, None
 
 
+CRASH_FIELDS = ("kind", "reason", "app_version", "os", "os_version", "arch", "crashed_at", "log",
+                "dump_b64", "dump_encoding", "dump_bytes")
+CRASH_MAX_BYTES = 2 * 1024 * 1024
+
+
+@app.post("/api/crash/report")
+def crash_report():
+    """A crash report the person chose to send (shell-electron/crash_watch.js, 2026-12-23): passed
+    on to the broker's POST /crash as it is, with this install's account token when it has one.
+    Never registers an account for it: with no token the report goes without one. The shell built
+    it (the app version, the system, what crashed, cleaned log lines, at most a 1 MB minidump)."""
+    import requests
+    if (request.content_length or 0) > CRASH_MAX_BYTES:
+        return jsonify({"error": "too large"}), 413
+    b = request.get_json(silent=True)
+    if not isinstance(b, dict):
+        return jsonify({"error": "no report"}), 400
+    body = {k: b[k] for k in CRASH_FIELDS if k in b}
+    from llm.broker_client import broker_headers
+    headers = dict(broker_headers())
+    tok = _cred("TAILOR_ACCOUNT_TOKEN")
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+    try:
+        r = requests.post(f"{BROKER_URL}/crash", json=body, headers=headers, timeout=30)
+        if r.status_code == 401 and tok:            # a token the broker no longer knows: send without
+            headers.pop("Authorization", None)
+            r = requests.post(f"{BROKER_URL}/crash", json=body, headers=headers, timeout=30)
+    except requests.RequestException:
+        return jsonify({"error": "unreachable"}), 502
+    if r.status_code != 200:
+        return jsonify({"error": "not taken", "status": r.status_code}), 502
+    return jsonify({"ok": True})
+
+
 # Reads of the same broker address that overlap share one round trip (2026-12-17): at launch the
 # account read (/api/account/status) and the job list's access check (_access_state) both asked
 # /me/usage at the same moment. Only calls already in flight are shared; a call made after one

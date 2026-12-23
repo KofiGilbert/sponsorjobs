@@ -46,6 +46,8 @@ export const ACCOUNT_TABLES: ReadonlyArray<readonly [table: string, column: stri
   ["oauth_states", "account_id"], ["preview_reads", "account_id"], ["support_cases", "account_id"],
   // Maud's help questions and feedback reports counted a day (0030, 0033); help_gaps holds no account id
   ["help_usage", "user"],
+  // crash reports the person sent signed in (0044); one sent with no account holds no account id
+  ["crash_reports", "account_id"],
   ["tokens", "account_id"], ["accounts", "account_id"],
 ];
 
@@ -103,6 +105,13 @@ export async function deleteAccount(env: Env, accountId: string, now: number,
     for (const r of open) {
       try { await endConversation(key, r.conversation_id); } catch { /* already over */ }
     }
+  }
+
+  // 2b. The minidumps of the crash reports the account sent (src/crashes.ts), best effort.
+  if (env.CRASH_BUCKET) {
+    const dumps = (await db.prepare("SELECT dump_key FROM crash_reports WHERE account_id = ? AND dump_key IS NOT NULL")
+      .bind(accountId).all<{ dump_key: string }>()).results.map((r) => r.dump_key);
+    try { if (dumps.length) await env.CRASH_BUCKET.delete(dumps); } catch { /* the rows still go */ }
   }
 
   // 3. The rows. Hashed keys the account's e-mail, school e-mail and id were counted under.
