@@ -478,6 +478,85 @@ class AnthropicLLM:
             AnthropicLLM._OWN_SKILLS.pop(old, None)
         return got
 
+    _SORT_SKILLS: dict = {}
+
+    def sort_skills(self, terms: list, roles: list, jd_text: str = "") -> dict:
+        """(Kofi, 2026-12-23) The Skills block's candidates, read by the model, and the skills the
+        person's roles come with. Returns {"topics": [candidate, ...], "inferred": {group:
+        [skill, ...]}}: ``topics`` are the candidates that are work topics, outcomes or subjects
+        ("driver capacity", "service levels"), not skills; ``inferred`` are real skills (tools,
+        software, methods, areas of expertise) that anyone in those roles reasonably uses, in the
+        Skills packer's six groups, of varied lengths so a line can be filled to its edge. The
+        caller keeps the person's stated skills whatever this says, and leaves the skills the job
+        names to the person to claim (tailoring/assembler.py ``_sort_skills``)."""
+        import json as _json
+
+        from tailoring.keywords import clean_term, split_jd_item
+        terms = [str(t).strip() for t in terms or [] if str(t).strip()]
+        roles = [str(r).strip() for r in roles or [] if str(r).strip()]
+        if not terms and not roles:
+            return {}
+        user = ("CANDIDATES:\n" + "\n".join(f"- {t}" for t in terms[:80])
+                + "\n\nTHE PERSON'S ROLES:\n" + "\n".join(f"- {r[:600]}" for r in roles[:8])
+                + "\n\nTARGET JOB (for relevance only):\n" + str(jd_text or "")[:1500])
+        key = self._jd_key(user)
+        if key in AnthropicLLM._SORT_SKILLS:
+            got = AnthropicLLM._SORT_SKILLS[key]
+            return {"topics": list(got["topics"]),
+                    "inferred": {g: list(v) for g, v in got["inferred"].items()}}
+        system = (
+            "You help a resume writer build the Skills section of a resume.\n"
+            "1. Sort each CANDIDATE. A SKILL is something a recruiter prints on a Skills line: "
+            "a tool, software, platform, programming language, a method or technique "
+            "(forecasting, A/B testing, regression), or an area of expertise (stakeholder "
+            "management, requirements gathering, process improvement). A TOPIC is what the work "
+            "was about, not a skill: a subject, metric, outcome, object or piece of work "
+            "(driver capacity, service levels, unit costs, risk trends, trading activity, "
+            "roadmap decisions). When unsure, it is a SKILL. List every TOPIC exactly as "
+            "written.\n"
+            "2. List 20 to 30 more real skills that anyone in THE PERSON'S ROLES reasonably uses: "
+            "the tools, software and methods those jobs come with, as a good resume writer would "
+            "infer them. Mix lengths: short ones (Jira, Git, Excel) and longer ones (Microsoft "
+            "PowerPoint, requirements gathering, stakeholder management). Prefer the ones most "
+            "useful for the TARGET JOB, but skip any skill the target job names: the person is "
+            "asked about those separately. Never repeat a candidate. 1 to 3 words each. Put each "
+            "in ONE group: tools (languages, software, platforms), data (analytics, BI, "
+            "reporting, databases), methods (statistics, modeling, forecasting, ML), business "
+            "(domain and business skills), delivery (project and process work), people "
+            "(stakeholder management, leadership, training).\n"
+            'Return ONLY JSON: {"topics": ["..."], "inferred": {"tools": ["..."], "data": [], '
+            '"methods": [], "business": [], "delivery": [], "people": []}}'
+        )
+        try:
+            raw = self._complete(system, user, max_tokens=900)
+            start, end = raw.find("{"), raw.rfind("}")
+            data = _json.loads(raw[start:end + 1]) if start != -1 and end > start else {}
+        except Exception:                                 # noqa: BLE001 - model or parse trouble
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        low = {t.lower(): t for t in terms}
+        topics = [low[str(t).strip().lower()] for t in data.get("topics") or []
+                  if isinstance(t, str) and str(t).strip().lower() in low]
+        inferred: dict = {}
+        seen = set(low)
+        inf = data.get("inferred") if isinstance(data.get("inferred"), dict) else {}
+        for g, items in inf.items():
+            g = str(g).strip().lower()
+            if g not in self.OWN_SKILL_GROUPS or not isinstance(items, list):
+                continue
+            for it in items:
+                for t in split_jd_item(str(it)):
+                    t = clean_term(t)
+                    if 1 <= len(t.split()) <= 4 and len(t) <= 40 and t.lower() not in seen:
+                        seen.add(t.lower())
+                        inferred.setdefault(g, []).append(t)
+        got = {"topics": topics, "inferred": inferred}
+        AnthropicLLM._SORT_SKILLS[key] = got
+        for old in list(AnthropicLLM._SORT_SKILLS)[:-64]:
+            AnthropicLLM._SORT_SKILLS.pop(old, None)
+        return {"topics": list(topics), "inferred": {g: list(v) for g, v in inferred.items()}}
+
     def repeated_claims(self, entries: list) -> list:
         """(2026-12-20) Which bullets on a page restate an EARLIER bullet's claim in other words.
         ``entries`` is [[bullet, ...], ...] in page order. Returns [((entry, bullet), (entry,

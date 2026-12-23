@@ -519,6 +519,11 @@ class FakeLLM:
             out.setdefault(skill_theme(t), []).append(t)
         return out
 
+    def sort_skills(self, terms: list, roles: list, jd_text: str = "") -> dict:
+        """Deterministic stand-in for the model's read of the Skills candidates: every candidate
+        is a skill and nothing is inferred (a test that needs either uses its own stand-in)."""
+        return {"topics": [], "inferred": {}}
+
     def repeated_claims(self, entries: list) -> list:
         """Deterministic stand-in: nothing beyond the word test (filler.near_duplicate), which
         the page-wide pass already ran."""

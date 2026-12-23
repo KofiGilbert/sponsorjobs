@@ -1317,6 +1317,11 @@ class WebIntake:
         # was selected for another job, or never per job ("", a session saved before 2026-11-11,
         # ui/builder_sessions.restore), selects it again first (_refresh_for_job).
         self._skills_job = None
+        # (2026-12-23) The last fresh build's read of the Skills candidates (tailoring/assembler
+        # ``_sort_skills``): the skills inferred from the person's roles (the first to make room
+        # when they add one) and the work topics kept off Skills.
+        self._skill_inferred: list = []
+        self._skill_topics: list = []
         # A session restored from before the outside-work merge reads its history once for an
         # answer the page lost (ui/builder_sessions.restore sets this False for such a session).
         self._outside_work_checked = True
@@ -3688,6 +3693,10 @@ class WebIntake:
 
     def _after_build(self):
         """After a build: the overlapping-roles question, asked once per pair (8.3)."""
+        a = self.assembled
+        if a is not None and getattr(a, "skill_inferred", None):
+            self._skill_inferred = list(a.skill_inferred)
+            self._skill_topics = list(getattr(a, "skill_topics", None) or [])
         if self.overlap_ask is not None or self.choice_ask is not None:
             return
         st = self._rules_store()
@@ -10379,7 +10388,7 @@ class WebIntake:
         # A skill the person ADDed earlier is never pushed off the page by the next one: Kofi
         # ADDed Azure Data Factory three times because each new ADD shed the last (2026-11-10).
         pl = place_term(self.profile.get("skills") or {}, term, width_fn=width_fn, avail=avail,
-                        jd_text=self.jd, keep=self._skill_keep())
+                        jd_text=self.jd, keep=self._skill_keep(), weak=self._skill_inferred)
         if pl.already and self._term_on_page(term):
             self._persist()
             return self._keyword_result(term, True, "")
@@ -10452,7 +10461,8 @@ class WebIntake:
         keep = list(self._skill_keep())
         places = []
         for t in picked:
-            pl = place_term(skills, t, width_fn=width_fn, avail=avail, jd_text=self.jd, keep=keep)
+            pl = place_term(skills, t, width_fn=width_fn, avail=avail, jd_text=self.jd, keep=keep,
+                            weak=self._skill_inferred)
             skills = pl.skills
             keep.append(t)               # a later tick never sheds an earlier one
             places.append((t, pl))
@@ -10805,6 +10815,9 @@ class WebIntake:
             _log.warning("planned rebuild failed: %s", exc)
             ok = False
         if ok:
+            # The line the term went on ends at the right edge again (an inferred skill makes
+            # room, never a wrap).
+            self._edge_skills_on_page(protect=terms)
             return True
         back()
         if self._skills_only_page(list(terms), shape0):
@@ -10831,7 +10844,7 @@ class WebIntake:
         sk = dict(used.get("skills") or {})
         for t in terms:
             sk = place_term(sk, t, width_fn=width_fn, avail=avail, jd_text=self.jd,
-                            keep=self._skill_keep() + list(terms)).skills
+                            keep=self._skill_keep() + list(terms), weak=self._skill_inferred).skills
         used["skills"] = sk
         pre = extract_preamble(self.template)
         try:
@@ -10856,7 +10869,75 @@ class WebIntake:
         on = [t for t in terms if self._term_on_page(t)] if self._page_kept(before) else []
         if not on:
             self.assembled = orig
+        else:
+            self._edge_skills_on_page(protect=terms)
         return on
+
+    def _edge_skills_on_page(self, protect=()) -> bool:
+        """(Kofi, 2026-12-23) Run every Skills line of the page as it is to the right edge
+        (tailoring/linefit.fit_skill_edges, measured on the compiled page): after a skill the
+        person added, its line takes the term that lands it, or the weakest inferred skill makes
+        room, never a wrap. Nothing else on the page changes (a one-line Skills line adds no
+        height). ``protect``: the terms just added, which never come off. True when the page
+        changed."""
+        import copy as _copy
+        from tailoring import linefit as _lf
+        from tailoring.assembler import _rendered_cv_text, extract_preamble, render_cv
+        from tailoring.compiler import compile_tex
+        from tailoring.keywords import build_coverage_report
+        a = self.assembled
+        comp = getattr(a, "compile", None) if a is not None else None
+        if a is None or comp is None or not a.ok or not getattr(a, "pdf_path", None):
+            return False
+        used = _copy.deepcopy(getattr(a, "profile_used", None) or {})
+        if not isinstance(used.get("skills"), dict):
+            return False
+        try:
+            rep = _lf.measure(a.pdf_path, used)
+        except Exception:      # noqa: BLE001 - an unreadable page is left as it is
+            return False
+        if all(i.ok() for i in rep.skills):
+            return False
+        pre = extract_preamble(self.template)
+        base_over = getattr(comp, "overfull_count", 0) or 0
+
+        def clean(r):
+            return bool(r and r.ok and r.pages == 1 and (r.overfull_count or 0) <= base_over)
+        topics = {_lf._tkey(t) for t in self._skill_topics}
+        try:
+            pool = [t for t in self._skill_pool() if _lf._tkey(t) not in topics]
+            used2, r, rep2, gone = _lf.fit_skill_edges(
+                used, comp,
+                render=lambda p: render_cv(pre, p, self.sections, probe=True, headings=self.headings),
+                compile_fn=lambda tex, name: compile_tex(tex, self.workdir, jobname=name),
+                is_clean=clean, pool=pool, inferred=self._skill_inferred, jd_text=self.jd,
+                keep=list(self._skill_keep()) + list(protect or ()), stated=self._skill_stated(),
+                jobname=self.jobname)
+            if r is comp:
+                return False
+            # the file the app serves is the real jobname
+            r = compile_tex(render_cv(pre, used2, self.sections, probe=True, headings=self.headings),
+                            self.workdir, jobname=self.jobname)
+        except Exception as exc:      # noqa: BLE001 - the page stays as it was
+            _log.warning("skills edge refit failed: %s", exc)
+            return False
+        if not clean(r):
+            return False
+        b = _copy.copy(a)
+        b.profile_used = used2
+        b.tex_source = render_cv(pre, used2, self.sections, headings=self.headings)
+        b.compile, b.pdf_path, b.fill_ratio = r, r.pdf_path, r.fill_ratio
+        cov = getattr(a, "coverage", None)
+        b.coverage = build_coverage_report(self.jd, _rendered_cv_text(used2, self.sections), used2,
+                                           terms=list(cov.all_terms) if cov is not None else None)
+        if getattr(a, "line_fit", None) is not None and rep2.items:
+            b.line_fit = rep2.as_dict()
+            b.line_gaps = _lf.FitOutcome(profile=used2, result=r, before=rep2, after=rep2).gaps()
+        self.assembled = b
+        self.profile["skills"] = _copy.deepcopy(used2["skills"])
+        self._save_left_off(gone)
+        self._pdf_v += 1
+        return True
 
     def _page_text(self) -> str:
         from tailoring.assembler import _rendered_cv_text
