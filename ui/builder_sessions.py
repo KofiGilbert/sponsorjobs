@@ -47,6 +47,8 @@ _FIELDS = (
     "heading_overrides",
     # Maud's questions at the end of a build and where each stands (WebIntake.asks)
     "asks",
+    # bullets the person typed on this page (the knowledge base keeps them as theirs)
+    "_typed_bullets",
 )
 _SETS = ("kept_trims", "_born_rules")
 # What a restored page does not need and would only bloat the row.

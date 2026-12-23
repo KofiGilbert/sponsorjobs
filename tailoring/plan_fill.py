@@ -313,6 +313,7 @@ def run_plan(preamble: str, used: dict, result, *, llm, jd_text: str, source: di
     from .compiler import compile_tex
     from .fact_gate import figures, known_material, new_claims, source_figures
     from .filler import fact_stems, filler_added, hollow, role_padding, same_fact, tacked_on_terms
+    from .knowledge import past_for
 
     origins = origins if origins is not None else {}
     roles = [(k, e, r) for k, e, r in sorted(A.ranked_roles(used), key=lambda x: x[0])
@@ -359,9 +360,13 @@ def run_plan(preamble: str, used: dict, result, *, llm, jd_text: str, source: di
         saved = [str(x) for x in (src_roles.get(A._role_key(e, r)) or {}).get("bullets") or []]
         saved = saved or [str(x) for x in r.get("bullets") or []]
         notes = "\n".join(A._role_notes_for(material, org))
+        # Bullets this role carried on the person's earlier resumes that fit this job
+        # (tailoring/knowledge.py): more of their material, the writer picks what to use.
+        past = [b for b in past_for(material, org) if b not in saved]
         info.append({"label": A.entry_label(e, r), "title": str(r.get("title") or ""),
                      "company": org, "dates": str(r.get("dates") or e.get("dates") or ""),
                      "tense": A._role_tense(r, e, saved), "saved": saved, "notes": notes,
+                     "past": past,
                      "targets": list(row),
                      "terms": spread_terms(terms_for(role_terms, e, r), taken)[:max(1, len(row) - 1)]})
 
@@ -369,7 +374,8 @@ def run_plan(preamble: str, used: dict, result, *, llm, jd_text: str, source: di
         ro = info[i]
         # The job's terms this role's material backs are the role's own words here: a bullet
         # that shows the person doing that work, in the job's wording, is the point.
-        own = "\n".join(ro["saved"] + [ro["notes"]] + list(ro.get("terms") or []))
+        own = "\n".join(ro["saved"] + [ro["notes"]] + list(ro.get("past") or [])
+                        + list(ro.get("terms") or []))
         bad = sorted(figures(text) - figs)
         bad += new_claims(text, known=known)
         bad += invented_claims(text, own)

@@ -1363,6 +1363,10 @@ class WebIntake:
         self._versions: list = []
         self._version_cur = ""
         self._better_kept: list = []
+        # (2026-12-23) The knowledge base (tailoring/knowledge.py): bullets the person typed on
+        # this page (theirs, kept with source "you"), and what the knowledge base offers this job.
+        self._typed_bullets: list = []
+        self._kb_cache = None
 
         saved = memory.load(profile_name)
         if saved:
@@ -1380,6 +1384,17 @@ class WebIntake:
             from intake.links import clean_identity_links
             if isinstance(self.saved_profile.get("identity"), dict):
                 clean_identity_links(self.saved_profile["identity"])
+            # (2026-12-23, Kofi) The saved profile is the person's BASE: each role's bullets are
+            # their own (what they gave: their resume, the intake, their Profile edits), never
+            # the wording the last job's resume used. Saving a page used to write its tailored
+            # bullets back, so a JPMorgan build's "trading activity" sat in the BlackOrigin
+            # bullets and came out on a hospital resume. What each resume wrote lives in the
+            # knowledge base instead (tailoring/knowledge.py), offered where a job relates.
+            try:
+                from tailoring.knowledge import base_profile
+                self.saved_profile = base_profile(self.saved_profile, saved.get("essentials") or {})
+            except Exception:      # noqa: BLE001 - the saved material always stands on its own
+                pass
             # Seed the built profile FROM the saved one, so the first autosave of a returning
             # session writes the real profile back instead of clobbering the durable saved
             # profile (bullets, projects, extracurricular, skills) with the empty skeleton a
@@ -1428,7 +1443,75 @@ class WebIntake:
             self._fact_edits = []          # saved: the stored profile holds them now
         except Exception:
             pass
+        self._kb_record()
         self._brain_contact()
+
+    # ------------------------------------------------------------- knowledge base
+    def _kb_base(self) -> dict:
+        """The person's base material now: the saved profile with each role's own bullets from
+        this chat's essentials (tailoring/knowledge.base_profile)."""
+        from tailoring.knowledge import base_profile
+        return base_profile(self.saved_profile or {}, self.essentials or {})
+
+    def _kb_record(self) -> None:
+        """Add what this resume carries beyond the person's base material to the knowledge base:
+        its tailored bullets per role and its Skills terms the base does not hold, tagged with
+        this job. A repeat of a kept item is not added twice (intake/memory.kb_add)."""
+        add = getattr(self.memory, "kb_add", None)
+        a = self.assembled
+        if not callable(add) or a is None or not str(self.jd or "").strip():
+            return
+        try:
+            from tailoring.knowledge import collect
+            page = getattr(a, "profile_used", None) or {}
+            if not page.get("experience"):
+                return
+            role = str(getattr(self, "role", "") or "")
+            company = str(getattr(self, "company", "") or "")
+            job = (" at ".join(x for x in (role, company) if x)
+                   or str(self.jd).strip().splitlines()[0][:80])
+            items = collect(page, self._kb_base(), self.jd, job=job,
+                            own_skills=self._own_skill_terms(), typed=self._typed_bullets)
+            add(self.profile_name, items)
+        except Exception:      # noqa: BLE001 - the knowledge base never breaks a save
+            pass
+
+    def _kb_seed(self) -> None:
+        """A person with resumes built before the knowledge base existed: those pages fill it,
+        once (intake/memory.past_pages). Nothing to do once it holds anything."""
+        items_of = getattr(self.memory, "kb_items", None)
+        pages = getattr(self.memory, "past_pages", None)
+        if not callable(items_of) or not callable(pages) or items_of(self.profile_name):
+            return
+        from tailoring.knowledge import collect
+        base = self._kb_base()
+        past = pages()
+        # a page built from an earlier page's wording carries that job's words too
+        jds = [pg["jd"] for pg in past]
+        for pg in past:
+            job = " at ".join(x for x in (pg.get("role"), pg.get("company")) if x)
+            self.memory.kb_add(self.profile_name, collect(pg["profile"], base, pg["jd"], job=job,
+                                                          job_texts=jds))
+
+    def _kb_pick(self) -> dict:
+        """What the knowledge base offers this job (tailoring/knowledge.pick), worked out once
+        per job: {"bullets": {employer: [...]}, "skills": [...], "used", "left_out"}."""
+        key = self._jd_key()
+        c = getattr(self, "_kb_cache", None)
+        if c and c[0] == key:
+            return c[1]
+        out: dict = {"bullets": {}, "skills": [], "used": [], "left_out": []}
+        items_of = getattr(self.memory, "kb_items", None)
+        if callable(items_of) and str(self.jd or "").strip():
+            try:
+                from tailoring.knowledge import pick
+                self._kb_seed()
+                out = pick(items_of(self.profile_name), self.jd, self._kb_base(),
+                           extra_text=self._skill_source_text(page=False))
+            except Exception:      # noqa: BLE001 - a build never waits on the knowledge base
+                pass
+        self._kb_cache = (key, out)
+        return out
 
     def _own_skill_terms(self) -> set:
         """Every skill the PERSON has given (lower case): their saved profile's Skills, their stated
@@ -1469,6 +1552,13 @@ class WebIntake:
         import copy as _copy
         from tailoring.linefit import split_terms
         prof = _copy.deepcopy(self.profile or {})
+        # (2026-12-23) Each role keeps the person's own bullets; the page's tailored wording is
+        # this resume's (and the knowledge base's), never the base the next job starts from.
+        try:
+            from tailoring.knowledge import base_profile
+            prof = base_profile(prof, self.essentials or {})
+        except Exception:      # noqa: BLE001
+            pass
         sk = prof.get("skills")
         if not isinstance(sk, dict) or not sk:
             return prof
@@ -1479,7 +1569,9 @@ class WebIntake:
                     if isinstance(i, dict)}
         try:
             from tailoring.keywords import term_present
-            genuine = self._genuine_text()
+            # the person's own material only: a term only this page's tailored bullets show is
+            # this resume's (the knowledge base keeps it), never a skill of theirs on file
+            genuine = self._genuine_text(page=False)
         except Exception:      # noqa: BLE001
             genuine, term_present = "", None
 
@@ -4678,11 +4770,12 @@ class WebIntake:
                     existing.append(t)
                     have.add(t.lower())
 
-    def _skill_source_text(self) -> str:
+    def _skill_source_text(self, page: bool = True) -> str:
         """The person's GENUINE material, used to validate the skills block -- every
         real signal EXCEPT the drafted skills block itself, so a fabricated skill can
         never validate itself. Their stated skills/certs, real experience bullets,
-        education + courses, projects, and interests."""
+        education + courses, projects, and interests. ``page`` False leaves out the bullets
+        only the built page holds (its tailored wording)."""
         e = self.essentials
         parts: list[str] = []
         parts += [str(s) for s in (e.get("skills_input") or [])]
@@ -4705,7 +4798,7 @@ class WebIntake:
             parts += [str(p.get(k) or "") for k in ("tools", "tech", "stack") if p.get(k)]
         parts.append(str(e.get("interests") or ""))
         # Real (non-drafted) bullets that only exist on the built profile also count.
-        for x in (self.profile.get("experience") or []):
+        for x in (self.profile.get("experience") or []) if page else []:
             for r in (x.get("roles") or [x]):
                 if not r.get("drafted_bullets"):
                     parts += [str(b) for b in (r.get("bullets") or [])]
@@ -7750,12 +7843,12 @@ class WebIntake:
         except Exception:      # noqa: BLE001
             return []
 
-    def _genuine_text(self) -> str:
+    def _genuine_text(self, page: bool = True) -> str:
         """Everything the person's own material says, for vetting a skill: their stated
         skills, real bullets, education, projects (``_skill_source_text``), plus the saved
         profile and the brain's facts. Never a drafted placeholder bullet."""
         from tailoring.keywords import profile_text
-        parts = [self._skill_source_text()]
+        parts = [self._skill_source_text(page=page)]
         for m in self._brain_material():
             parts.append(profile_text(m) if isinstance(m, dict) else str(m))
         parts += self._brain_skills()
@@ -7801,6 +7894,11 @@ class WebIntake:
         from tailoring.keywords import supported_skills, term_present
         from tailoring.linefit import split_terms
         genuine = self._genuine_text()
+        # (2026-12-23) Skills earlier resumes carried that this job names (the knowledge base:
+        # added, ticked or inferred before): never typed again.
+        past = list(self._kb_pick().get("skills") or [])
+        if past:
+            genuine += "\n" + "\n".join(past)
         cands = list(supported_skills(self.jd, self.profile))
         cands += _join_paren_fragments(self.essentials.get("skills_input") or [])
         cands += _join_paren_fragments(self._brain_skills())
@@ -7817,6 +7915,7 @@ class WebIntake:
         # skills too: each project's tools line, then the skill terms their real bullets name
         # (stakeholder management, forecasting, dashboards...). Still vetted below.
         cands += self._own_work_skills()
+        cands += past
         from tailoring.keywords import is_requirement
         declined = {str(x).lower() for x in (self.essentials.get("skills_declined") or [])}
         avoid = self._avoid_token_sets()          # an active "do not mention X" wins
@@ -7843,7 +7942,15 @@ class WebIntake:
         their employers (``_upload_role_notes``), which the page fill may split or draw on."""
         out = list(self._brain_material()) + [self._skill_source_text()] + self._brain_skills()
         notes = self._upload_role_notes()
-        return out + ([{"role_notes": notes}] if notes else [])
+        out += [{"role_notes": notes}] if notes else []
+        # (2026-12-23) What the person's earlier resumes said in each role, and the skills they
+        # carried, where this job relates (tailoring/knowledge.py): the writer may draw on them.
+        kb = self._kb_pick()
+        if kb.get("bullets"):
+            out.append({"past_bullets": kb["bullets"]})
+        if kb.get("skills"):
+            out.append(", ".join(kb["skills"]))
+        return out
 
     _UPLOAD_TEXT: dict = {}          # (path, mtime) -> extracted text of that uploaded file
 
@@ -8760,6 +8867,9 @@ class WebIntake:
         import copy as _copy
         slots = self._bullet_slots()
         if ref in slots:
+            # a bullet the person typed is theirs: the knowledge base keeps it as theirs
+            self._typed_bullets = (list(getattr(self, "_typed_bullets", None) or [])
+                                   + [str(text or "").strip()])[-50:]
             # The fast path (tailoring/livefit.py): checked line by line by TeX, then the page
             # compiled from its precompiled preamble, exactly what was typed and nothing else.
             fast = self._fast_edit_bullet(ref, text)

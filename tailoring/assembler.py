@@ -2193,6 +2193,9 @@ def _role_material(entry: dict, role: dict, source_role: dict | None, profile: d
     # What their uploaded resume says under this employer: often more than the saved bullets
     # ("high-velocity", "matched to government sponsorship records").
     parts += _role_notes_for(material, org)
+    # What their earlier resumes said in this role that fits this job (tailoring/knowledge.py).
+    from .knowledge import past_for
+    parts += past_for(material, org)
     if len(org) >= 3:
         said = _split_sentences(str(profile.get("summary") or ""))
         said += [s for m in material or () for t in _strings(m) for s in _split_sentences(t)]
