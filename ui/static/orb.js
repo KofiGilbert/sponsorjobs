@@ -600,6 +600,7 @@
     if ($("#orbReset")) $("#orbReset").textContent = L("reset", "Put back in the corner");
     menu.setAttribute("aria-label", name);
     renderBubble(data.bubble || null);
+    tourHold();
     // (2026-12-18) the app asks for the bubble to open further left (the tour's side panel demo):
     // Maud stays put, the clear gap between them lets clicks through to the app
     const shift = root.dataset.side === "right" ? Math.max(0, Math.min(1200, Number(data.shift) || 0)) : 0;
@@ -632,6 +633,7 @@
   // back in the corner" is in the Orb's menu.
   let press = null, dragged = false, frame = 0;
   ball.addEventListener("pointerdown", (e) => {
+    if (data.lock) { e.preventDefault(); return; }          // the tour: Maud is not dragged
     if (e.button !== 0) return;
     press = { x: e.screenX, y: e.screenY, id: e.pointerId };
     dragged = false;
@@ -654,6 +656,7 @@
   ball.addEventListener("pointerup", endPress);
   ball.addEventListener("pointercancel", endPress);
   ball.addEventListener("click", (e) => {
+    if (data.lock) { e.preventDefault(); nudgeNext(); return; }   // the tour: no chat, Next is shown
     if (dragged) { dragged = false; e.preventDefault(); return; }
     if (ready && (isAsleep() || pokeAsleep)) { pokeAsleep = false; e.preventDefault(); wakeUp(); return; }   // a poke wakes it, nothing else
     pokeAsleep = false;
@@ -661,6 +664,7 @@
     S.event({ kind: "open", how: e.detail === 0 ? "key" : "click" });          // 0: Enter or Space
   });
   ball.addEventListener("keydown", (e) => {
+    if (data.lock) return;                                   // the tour: Tab and Enter belong to the bubble
     if (e.shiftKey && /^Arrow/.test(e.key)) {
       e.preventDefault();
       const step = 10;
@@ -671,7 +675,7 @@
     if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); openMenu(); }
     if (e.key === "Escape") closeMenu();
   });
-  ball.addEventListener("contextmenu", (e) => { e.preventDefault(); menu.hidden ? openMenu() : closeMenu(); });
+  ball.addEventListener("contextmenu", (e) => { e.preventDefault(); if (data.lock) { nudgeNext(); return; } menu.hidden ? openMenu() : closeMenu(); });
 
   function openMenu() {
     bubble.hidden = true;                      // one thing at a time: the menu, then the bubble again
@@ -691,6 +695,50 @@
   const resetItem = $("#orbReset");
   if (resetItem) resetItem.addEventListener("click", () => { closeMenu(); S.reset(); S.event({ kind: "reset" }); });
   window.addEventListener("blur", closeMenu);
+
+  // ---------------------------------------------------------------- the tour holds the app (2026-12-23)
+  // From the hello to Done (data.lock, app.js tourLockSync) the bubble's buttons are the only way
+  // on: Maud is not dragged, her menu and chat wait, Tab goes round the bubble's buttons only, and
+  // the app hears how many buttons the bubble shows (no buttons for a while: the app lets go).
+  // Each press the app blocked (data.nudge) shows Next with a short pulse. ui/static/tour_lock.js.
+  const TL = window.TourLock || null;
+  let nudgeSeen = 0;
+  const bubbleButtons = () => (bubble.hidden || !bubble.querySelectorAll ? []
+    : [...bubble.querySelectorAll("button")].filter((b) => !b.disabled && (!b.getClientRects || b.getClientRects().length > 0)));
+  // the bubble's way on: Next, Done or Start the tour (its primary), else its last button
+  const nextButton = () => { const bs = bubbleButtons(); return bs.find((b) => b.classList.contains("btn-primary")) || bs[bs.length - 1] || null; };
+  function nudgeNext() {
+    const b = nextButton();
+    if (!b) return;
+    b.classList.remove("is-nudge"); void b.offsetWidth; b.classList.add("is-nudge");
+    setTimeout(() => b.classList.remove("is-nudge"), 760);
+  }
+  function tourHold() {
+    if (root.classList) root.classList.toggle("is-locked", !!data.lock);
+    if (data.lock && !menu.hidden) closeMenu();
+    const n = bubbleButtons().length;
+    if (data.lock || data.tour) S.event({ kind: "bubble", buttons: n });   // only the tour needs to know
+    const k = Number(data.nudge) || 0;
+    if (data.lock && k > nudgeSeen) nudgeNext();
+    nudgeSeen = k;
+  }
+  // and again every 2 s while the tour is on: a lock lifted for a missing bubble comes back once it shows
+  (function bubbleAgain() {
+    if (data.lock || data.tour) S.event({ kind: "bubble", buttons: bubbleButtons().length });
+    setTimeout(bubbleAgain, 2000);
+  })();
+  // Tab and Shift+Tab go round the bubble's buttons, never to Maud or out of the bubble
+  window.addEventListener("keydown", (e) => {
+    if (!data.lock || e.key !== "Tab") return;
+    const bs = bubbleButtons();
+    e.preventDefault();
+    if (!bs.length) return;
+    const i = bs.indexOf(document.activeElement);
+    const at = TL ? TL.trap(bs.length, i, e.shiftKey) : (i < 0 ? 0 : (i + (e.shiftKey ? bs.length - 1 : 1)) % bs.length);
+    if (at >= 0) bs[at].focus();
+  }, true);
+  // the app page's Tab (tourLockFocus): the keyboard comes here, to the bubble's way on
+  if (S.onFocusBubble) S.onFocusBubble(() => { const b = nextButton(); if (b) b.focus(); });
 
   S.event({ kind: "ready" });
 })();

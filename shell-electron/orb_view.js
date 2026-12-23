@@ -387,6 +387,12 @@ function createOrb(deps) {
       try { return windowPoint(view.getBounds(), pt, zoom()); } catch (e) { return null; }
     },
     chatOpen() { return !!(view && chat.open); },
+    // (2026-12-23) the tour holds the app: Tab on the app page brings the keyboard to the bubble's
+    // way on (Next, Done or Start the tour; orb.js onFocusBubble)
+    focusBubble() {
+      if (!view || !ready || !state.visible) return;
+      try { view.webContents.focus(); view.webContents.send("orb:focus-bubble"); } catch (e) { /* gone */ }
+    },
     // The pane was just created above us: come back on top.
     raise() { if (view) { try { win.contentView.addChildView(view); } catch (e) { /* window gone */ } } },
     layout,

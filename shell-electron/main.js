@@ -13,6 +13,7 @@
  */
 const paneView = require("./pane_view");
 const orbView = require("./orb_view");
+const tourShieldMod = require("./tour_shield");
 const { app, BrowserWindow, WebContentsView, dialog, ipcMain, session, net, nativeTheme, shell, Notification, powerMonitor, screen, safeStorage } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
@@ -257,9 +258,29 @@ function pushPaneState() {
 // the page is cleared, so a visible pane always lays out to its own size (pane_view.js).
 const paneSync = paneView.createPaneSync({
   setBounds: (rect) => { if (pane) pane.setBounds(rect); },
-  setVisible: (v) => { if (pane) pane.setVisible(!!v); },
+  setVisible: (v) => { if (pane) pane.setVisible(!!v); if (tourShield) tourShield.layout(); },
   onShown: () => paneShown(),
 });
+// (2026-12-23, the owner) the tour holds the app: while the page says so (tour:lock, renewed every
+// 2 s, ui/static/tour_lock.js), a clear layer over the Browser pane takes the person's clicks there
+// (the tour's practice form, Jobs step); the tour's own fill drives the pane over the DevTools
+// protocol and passes. tour_shield.js.
+let tourShield = null;
+function ensureTourShield() {
+  if (!tourShield && win && !win.isDestroyed()) {
+    tourShield = tourShieldMod.createTourShield({
+      win, WebContentsView,
+      pane: () => {
+        if (!pane || paneQuiet || pane.webContents.isDestroyed()) return null;
+        let visible = false, bounds = null;
+        try { visible = pane.getVisible(); bounds = pane.getBounds(); } catch (e) { return null; }
+        return { open: paneOpen, visible, bounds };
+      },
+      raiseOrb: () => { if (orb) orb.raise(); },
+    });
+  }
+  return tourShield;
+}
 function layoutPane() {
   if (!pane || !win || win.isDestroyed()) return;
   paneSync.layout({ open: paneOpen, quiet: paneQuiet, slot: paneBounds, zoom: win.webContents.getZoomFactor() });
@@ -284,6 +305,7 @@ function ensurePane() {
   pane = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "pane_preload.js") } });
   try { pane.setBackgroundColor("#ffffff"); } catch { /* older Electron: its default */ }   // no black frame before a page draws
   win.contentView.addChildView(pane);
+  if (tourShield) tourShield.raise();       // (2026-12-23) the tour's clear layer over it, while held
   if (orb) orb.raise();                     // the Orb stays above the pane (orb_view.js)
   const wc = pane.webContents;
   // (2026-12-11, the owner) sites see Chrome's user agent, not "Electron" (Hyatt refused the app's
@@ -772,6 +794,7 @@ async function createWindow() {
     const main = e && typeof e.isMainFrame === "boolean" ? e.isMainFrame : isMain;
     const same = e && typeof e.isSameDocument === "boolean" ? e.isSameDocument : inPlace;
     if (main && !same && orb) orb.set({ visible: false });
+    if (main && !same && tourShield) tourShield.lock(false);   // (2026-12-23) a reloaded page asks again
   });
   // The session cookie goes in before the app page loads, so its first request already has it.
   await session.defaultSession.cookies.set(originGuard.sessionCookie(SERVER, PORT, SESSION_TOKEN));
@@ -3866,6 +3889,10 @@ ipcMain.on("orb:celebrate", (e, size) => {
   confetti.burst(size === "big" ? "big" : "light");
 });
 ipcMain.on("orb:set", (e, payload) => { if (fromApp(e) && ensureOrb()) { orb.set(payload); orbAvoidWatch(); } });
+// (2026-12-23) the tour holds the app (tour_shield.js): the page's lock, renewed while it lasts
+ipcMain.on("tour:lock", (e, on) => { if (fromApp(e) && ensureTourShield()) tourShield.lock(!!on); });
+// (2026-12-23) Tab on the app page during the tour: the keyboard goes to Maud's bubble (orb.js)
+ipcMain.on("orb:focus-bubble", (e) => { if (fromApp(e) && orb && orb.focusBubble) orb.focusBubble(); });
 // (2026-12-19) the tour's Tailor & apply asks when Maud's writing is on screen (orb_view.js workShown)
 ipcMain.handle("orb:work-shown", (e, ms) => (fromApp(e) && orb && orb.workShown ? orb.workShown(ms) : { shown: false }));
 // (2026-12-19) the tour's next page waits until Maud's computer is off screen (orb_view.js computerAway)
@@ -3903,6 +3930,7 @@ function orbChatKeys(wc) {
 // without this a panel beside a narrow ball would leave a dead patch on the site.
 ipcMain.on("orb:through", (e, d) => {
   if (!fromOrb(e) || !d || !win || win.isDestroyed()) return;
+  if (tourShield && tourShield.locked()) return;   // (2026-12-23) the tour holds the app: nothing passes
   const p = orb.windowPoint({ x: Number(d.x), y: Number(d.y) });
   if (!p) return;
   let wc = win.webContents, ox = 0, oy = 0;

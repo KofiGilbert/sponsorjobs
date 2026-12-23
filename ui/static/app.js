@@ -20769,6 +20769,7 @@
 
   // What the ball shows and where. Coalesced to one message a frame.
   function orbPush() {
+    tourLockSync();                         // (2026-12-23) the tour's hold on the app follows the bubble
     if (!ORB_SHELL || ORB.queued) return;
     if (ORB.bootWait && !ORB.ready && !orbGated()) orbSendBoot();   // the person is in: Maud comes
     ORB.queued = true;
@@ -20852,6 +20853,9 @@
       // (2026-12-20, the owner: "isn't she supposed to be looking at the user rather than looking
       // away?") from the welcome to Done Maud looks at the person, not at the pointer (orb.js)
       tour: !!(ORB.welcomeOn || ORB.tour),
+      // (2026-12-23) the tour holds the app: Maud's drag, menu and chat wait, Tab stays in the bubble,
+      // and each blocked press shows Next (nudge counts them)
+      lock: !!(TOUR_LOCK && TOUR_LOCK.on), nudge: TOUR_LOCK && TOUR_LOCK.on ? (ORB.tourNudge || 0) : 0,
     };
     const key = JSON.stringify(payload);
     if (key === ORB.lastKey) return;             // nothing changed: no message
@@ -20945,6 +20949,7 @@
     if (ORB.tour) orbTourClear();          // anything that takes the bubble ends the tour too
     orbPointClear();                       // and the pointer and rings go with the words
     clearTimeout(ORB.nudgeTimer);
+    tourLockSync();                        // and the tour's hold on the app with them
   }
   // (2026-12-14) one plain line over Maud, no buttons (a link Home could not open); it steps back
   // after a while or when the person starts typing
@@ -21478,6 +21483,7 @@
     orbPointClear();
     ORB.tour = null;
     trkTourHold(false);
+    tourLockSync();                        // the app is the person's again, at once
     if (!done) return;                     // ended some other way: it comes back at the next start
     try { localStorage.removeItem(ORB_TOUR_DUE); } catch { /* asked again next time */ }
     // (2026-12-18, Kofi: "even though we are done with the tour, it is still teaching me how to use
@@ -21627,6 +21633,68 @@
     box.hidden = false;
     clearTimeout(ORB.nudgeTimer);
     orbPush();
+  }
+
+  /* (2026-12-23, the owner) The tour holds the app: from Maud's hello to Done the person's own
+     clicks, wheel turns and keys reach nothing in the app page, only Maud's bubble (Start the tour,
+     Back, Next or Done, her mute button), which is her own view above the app (orb_view.js). The
+     tour's demos are the app's own clicks and focus (isTrusted false) and pass. The parts and the
+     research: ui/static/tour_lock.js. In the shell the Browser pane gets a clear layer of its own
+     while the lock is on (main.js tourShield; renewed every TOUR_LOCK_BEAT_MS, dropped by itself when
+     not), and Maud's drag, menu and chat wait (orb.js, payload.lock). Tab takes the keyboard into
+     the bubble; a press, Enter or Space anywhere else shows Next (payload.nudge).
+     Never locked out: a system pop-up (ORB_OVERLAYS) takes its own clicks and keys; the lock lifts
+     the moment the hello and tour end (Done, Maud off, anything that takes the bubble); and when
+     Maud's bubble has not been on screen with its buttons for TOUR_LOCK_GRACE_MS (her view gone, a
+     step broken), it lifts until the bubble is back. A reload brings the tour back (ORB_TOUR_DUE)
+     and the lock with it. */
+  // var: orbPush may run before these lines are reached (hoisted as undefined, never a TDZ error)
+  var TOUR_LOCK_GRACE_MS = 4000, TOUR_LOCK_BEAT_MS = 2000, TOUR_NUDGE_GAP_MS = 700;
+  var TOUR_LOCK = { on: false, missSince: 0, tick: null, beatAt: 0, nudgeAt: 0, ctl: null };
+  function tourLockWanted() { return !!(ORB.on && (ORB.welcomeOn || ORB.tour)); }
+  function tourLockOverlay() { return [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0); }
+  // a system pop-up showing over the tour: its own clicks and keys (and keys with nothing focused)
+  function tourLockPass(t) {
+    const n = t && t.nodeType === 1 ? t : t && t.parentElement;
+    const o = n && n.closest ? n.closest(ORB_OVERLAYS) : null;
+    if (o) return o.getClientRects().length > 0;
+    return (n === document.body || n === document.documentElement) && tourLockOverlay();
+  }
+  // Maud's bubble is up with a button in it here, and her page says it shows them (orb.js "bubble")
+  function tourLockBubble() {
+    const box = $("#orbMsg");
+    return !!(box && !box.hidden && box.querySelector("button:not([disabled])") && (ORB.bubbleButtons || 0) > 0);
+  }
+  function tourLockNudge() {
+    if (Date.now() - TOUR_LOCK.nudgeAt < TOUR_NUDGE_GAP_MS) return;
+    TOUR_LOCK.nudgeAt = Date.now();
+    ORB.tourNudge = (ORB.tourNudge || 0) + 1;
+    orbPush();
+  }
+  function tourLockFocus() {
+    try { window.tailorShell?.orbFocusBubble?.(); } catch { /* the bubble is still a click away */ }
+    tourLockNudge();
+  }
+  function tourLockShell(on) {
+    TOUR_LOCK.beatAt = Date.now();
+    try { window.tailorShell?.tourLock?.(!!on); } catch { /* no shell: the page's own layer is enough */ }
+  }
+  function tourLockSync() {
+    if (!window.TourLock || !TOUR_LOCK) return;
+    if (!TOUR_LOCK.ctl) {
+      if (!tourLockWanted()) return;
+      TOUR_LOCK.ctl = TourLock.install(window, { pass: tourLockPass, nudge: tourLockNudge, focus: tourLockFocus });
+    }
+    const want = tourLockWanted();
+    const r = TourLock.decide({ want, bubble: want && tourLockBubble(), missSince: TOUR_LOCK.missSince, now: Date.now(), grace: TOUR_LOCK_GRACE_MS });
+    TOUR_LOCK.missSince = r.missSince;
+    const changed = TOUR_LOCK.ctl.set(r.on, r.on && tourLockOverlay());
+    TOUR_LOCK.on = r.on;
+    // the watch runs while the hello or the tour is wanted, so a bubble that comes back locks again
+    if (want && !TOUR_LOCK.tick) TOUR_LOCK.tick = setInterval(tourLockSync, 1000);
+    if (!want && TOUR_LOCK.tick) { clearInterval(TOUR_LOCK.tick); TOUR_LOCK.tick = null; }
+    if (changed) { tourLockShell(r.on); orbPush(); }
+    else if (r.on && Date.now() - TOUR_LOCK.beatAt >= TOUR_LOCK_BEAT_MS) tourLockShell(true);
   }
 
   /* (2026-12-18, the owner) The tour's demos: on each page the pointer DOES one thing, at a pace a
@@ -23451,7 +23519,14 @@ async function tourPrep(d) {
   if (window.tailorShell && window.tailorShell.onOrbEvent) {
     window.tailorShell.onOrbEvent((d) => {
       if (!d || !ORB_SHELL) return;
+      if (d.kind === "bubble") {
+        // (2026-12-23) how many buttons Maud's page shows in the bubble: the tour's hold needs them
+        ORB.bubbleButtons = Math.max(0, Number(d.buttons) || 0);
+        tourLockSync();
+        return;
+      }
       if (d.kind === "ready") {
+        ORB.bubbleButtons = 0;               // her page (re)loaded: it says again once the bubble shows
         ORB.ready = true; ORB.lastKey = ""; orbApplyConfig();
         // a tour that did not reach Done comes back, and a person who never had it (signed up
         // before it existed) gets the welcome and the tour (orbWelcomeQueue checks both)
