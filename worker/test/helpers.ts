@@ -102,3 +102,9 @@ export async function signedInAccount(email?: string): Promise<{ id: string; tok
   await env.DB.prepare("UPDATE accounts SET email = ? WHERE account_id = ?").bind(e, a.id).run();
   return { ...a, email: e };
 }
+
+/** Empty today's shared mail budget (src/mail_budget.ts), so a test file that sends many e-mails is
+ * not refused by the site-wide daily budget the earlier tests of the same file used up. */
+export async function resetMailBudget() {
+  await env.DB.prepare("DELETE FROM limit_counts WHERE substr(key, 1, 5) = 'mail:'").run();
+}

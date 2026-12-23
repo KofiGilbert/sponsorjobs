@@ -14,10 +14,16 @@
 // What is stored (migrations/0014): the school DOMAIN, a sha256 of the school address (one school
 // e-mail verifies one account), the old graduation month if any, and the date. Never the address.
 // Codes follow the sign-in code rules (src/signin.ts): 10 minutes, 5 attempts spent before the
-// compare, at most 5 code e-mails an hour per school address, per account and per network.
+// compare, at most 5 code e-mails an hour per school address, per account and per network (the
+// sign-in code's networkKey: an IPv4 address, or an IPv6 /64), and 5 a day per account, all counted
+// only when every one is under its limit, plus a slot of the shared daily mail budget
+// (src/mail_budget.ts). Guesses are counted before the compare: at most 10 a day per account and 20
+// per network, across all codes.
 
 import { identify, sha256Hex, tokenUrlsafe } from "./accounts";
 import type { Env } from "./env";
+import { giveBack, networkKey, type Slot, takeAll } from "./limits";
+import { giveMailBack, mailSlots } from "./mail_budget";
 import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { newCode, normaliseEmail } from "./signin";
 
@@ -54,6 +60,9 @@ export const STUDENT_WINDOW_MONTHS = 24;     // an older check with a graduation
 export const CODE_TTL_SECONDS = 10 * 60;
 export const MAX_CODE_ATTEMPTS = 5;
 export const SENDS_PER_HOUR = 5;
+export const SENDS_PER_ACCOUNT_PER_DAY = 5;
+export const GUESSES_PER_DAY = 10;            // per account, across all its codes
+export const GUESSES_PER_NETWORK_PER_DAY = 20;
 
 /** The academic domain of an address ("a@mail.example.ac.uk" -> "mail.example.ac.uk"), or null
  * when it is not a school address. */
@@ -129,22 +138,29 @@ function sameHex(a: string, b: string): boolean {
   return x.byteLength === y.byteLength && crypto.subtle.timingSafeEqual(x, y);
 }
 
-/** Count one code e-mail for this school address, this account and this network this hour; false
- * when any of them is at the limit. Guarded upserts on the sign-in code's table, so parallel
- * requests cannot slip past. */
-async function allowSend(db: D1Database, emailHash: string, user: string, ip: string, now: number): Promise<boolean> {
-  const hour = Math.floor(now / 3600);
-  const upsert = (key: string) => db.prepare(
-    "INSERT INTO send_limits(key, hour, n) VALUES(?, ?, 1) " +
-    "ON CONFLICT(key, hour) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n").bind(key, hour, SENDS_PER_HOUR);
-  const [, byEmail, byUser, byIp] = await db.batch<{ n: number }>([
-    db.prepare("DELETE FROM send_limits WHERE hour < ?").bind(hour),
-    upsert(`se:${emailHash}`),
-    upsert(`su:${await sha256Hex(user)}`),
-    upsert(`si:${await sha256Hex(ip)}`),
-  ]);
-  return byEmail!.results.length > 0 && byUser!.results.length > 0 && byIp!.results.length > 0;
+/** Count one code e-mail for this school address, this account and this network this hour, this
+ * account today, and its slot of the shared mail budget; false when any of them is at the limit, and
+ * then NOTHING is counted (limits.ts takeAll, one batch), so a caller whose own account or network
+ * is used up cannot use up a school address's hour. */
+async function allowSend(db: D1Database, emailHash: string, user: string, net: string, now: number): Promise<boolean> {
+  const uh = await sha256Hex(user);
+  const slots: Slot[] = [
+    { key: `se:${emailHash}`, cap: SENDS_PER_HOUR, per: "send_hour" },
+    { key: `su:${uh}`, cap: SENDS_PER_HOUR, per: "send_hour" },
+    { key: `si:${await sha256Hex(net)}`, cap: SENDS_PER_HOUR, per: "send_hour" },
+    { key: `stusend:${uh}`, cap: SENDS_PER_ACCOUNT_PER_DAY },
+    ...mailSlots("student"),
+  ];
+  return takeAll(db, slots, now);
 }
+
+/** The day's guess budgets for a student code, per account and per network. */
+async function guessSlots(user: string, net: string): Promise<Slot[]> {
+  return [{ key: `stufail:${await sha256Hex(user)}`, cap: GUESSES_PER_DAY },
+          { key: `stufailnet:${await sha256Hex(net)}`, cap: GUESSES_PER_NETWORK_PER_DAY }];
+}
+
+const netOf = (req: Request) => networkKey(req.headers.get("CF-Connecting-IP") || "unknown");
 
 /** The signed-in caller, or the Response to answer instead. The check belongs to an account with
  * an e-mail, like buying, so it follows the person to any device. */
@@ -197,8 +213,7 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
   if (owner && owner.user !== user) {
     return json({ error: "this school email is already verified on another account", reason: "email_used" }, 409);
   }
-  const ip = req.headers.get("CF-Connecting-IP") || "unknown";
-  if (!(await allowSend(env.DB, emailHash, user, ip, now))) {
+  if (!(await allowSend(env.DB, emailHash, user, netOf(req), now))) {
     return json({ error: "too many codes requested; wait a while and try again", reason: "rate_limited" }, 429);
   }
   const code = newCode();
@@ -219,6 +234,7 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
     });
   } catch (err) {
     console.error(`student code e-mail failed (${mailer.name}):`, err instanceof Error ? err.message : err);
+    await giveMailBack(env.DB, "student", now);
     return json({ error: "could not send the code; try again in a moment" }, 502);
   }
   await countSend(env, now, usage);
@@ -233,13 +249,20 @@ export async function studentVerify(req: Request, env: Env, now: number): Promis
   const code = String((await body(req)).code ?? "").replace(/\s+/g, "");
   if (!/^\d{6}$/.test(code)) return json({ error: "that code is not right", reason: "bad_code" }, 400);
   const db = env.DB;
-  // Spend one attempt FIRST (atomically, only while the code is live and has attempts left).
+  // Take this guess from the day's budgets FIRST (all-or-nothing), so new codes do not give more
+  // guesses and parallel guesses cannot pass the limit.
+  const guesses = await guessSlots(user, netOf(req));
+  if (!(await takeAll(db, guesses, now))) {
+    return json({ error: "too many wrong codes today; try again tomorrow", reason: "locked" }, 429);
+  }
+  // Spend one attempt (atomically, only while the code is live and has attempts left).
   const row = await db.prepare(
     "UPDATE student_codes SET attempts = attempts + 1 WHERE user = ? AND attempts < ? AND expires > ? " +
     "RETURNING email_hash, school_domain, code_hash, salt, attempts")
     .bind(user, MAX_CODE_ATTEMPTS, now)
     .first<{ email_hash: string; school_domain: string; code_hash: string; salt: string; attempts: number }>();
   if (!row) {
+    await giveBack(db, guesses, now);                 // no code was guessed
     await db.prepare("DELETE FROM student_codes WHERE user = ? AND (expires <= ? OR attempts >= ?)")
       .bind(user, now, MAX_CODE_ATTEMPTS).run();
     return json({ error: "this code has expired; ask for a new one", reason: "expired" }, 400);
@@ -250,6 +273,7 @@ export async function studentVerify(req: Request, env: Env, now: number): Promis
     }
     return json({ error: "that code is not right", reason: "bad_code" }, 400);
   }
+  await giveBack(db, guesses, now);                   // a right code is not a wrong guess
   const used = await db.prepare("DELETE FROM student_codes WHERE user = ? AND code_hash = ? RETURNING user")
     .bind(user, row.code_hash).first();
   if (!used) return json({ error: "this code has expired; ask for a new one", reason: "expired" }, 400);

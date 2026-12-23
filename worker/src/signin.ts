@@ -8,7 +8,16 @@
 // parallel guesses get at most 5 tries per code. At most 5 code e-mails per address and per client
 // network per hour. A code belongs to the network that asked for it: a request from another network
 // adds its own code and never replaces (or spends the tries of) a code someone else is about to
-// type. Wrong codes are counted per address and network, and per address, a day.
+// type. A day, at most 15 code e-mails per address and 12 per network, and every code e-mail takes a
+// slot of the shared daily mail budget (src/mail_budget.ts; an address with no account yet also takes
+// one of the day's new-address slots), all-or-nothing in one batch.
+//
+// Guesses (security batch 1, 2026-12-22) are counted BEFORE the compare, in guarded upserts, so
+// parallel guesses cannot pass a limit: at most 10 a day per address and network (past it, that
+// network is locked out of that address for the day; no other network is), and 20 a day per address
+// from all networks. Past the address-wide 20, nobody is locked out: each code then gets one guess
+// (a wrong one burns it), so the owner can still ask for a fresh code and sign in, while guessing
+// stays bounded by how many codes the address can be sent a day.
 //
 // Google: the authorization-code flow with PKCE (S256) and a one-time random `state` kept in D1,
 // bound to the browser that started it by a short-lived cookie (so a sign-in link started by
@@ -21,10 +30,11 @@
 // code, #error=invite_required for Google) and no account is made or changed. Asking for a code
 // answers the same for every address, so nobody can learn who is invited without the inbox.
 
-import { identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
+import { accountByEmail, identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
-import { countToday, networkKey, takeDaily, takeHourly } from "./limits";
+import { countToday, giveBack, networkKey, type Slot, takeAll, takeDaily, takeHourly } from "./limits";
+import { giveMailBack, mailSlots } from "./mail_budget";
 import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { INVITE_MESSAGE, INVITE_REQUIRED, maySignIn } from "./testers";
 import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
@@ -45,8 +55,11 @@ export const CODE_TTL_SECONDS = 10 * 60;
 export const MAX_CODE_ATTEMPTS = 5;
 export const SENDS_PER_HOUR = 5;          // per e-mail address from one network, and per network
 export const SENDS_PER_ADDRESS_PER_HOUR = 15;   // per e-mail address from all networks together
-export const CODE_FAILS_PER_DAY = 20;     // wrong codes per e-mail address a UTC day, across all its codes
-export const CODE_FAILS_PER_NETWORK_PER_DAY = 10;   // of those, from one client network
+export const SENDS_PER_ADDRESS_PER_DAY = 15;    // per e-mail address a UTC day, from all networks
+export const SENDS_PER_NETWORK_PER_DAY = 12;    // per client network a UTC day, whatever the address
+// Guesses per e-mail address a UTC day from all networks; past it each code gets one guess.
+export const CODE_FAILS_PER_DAY = 20;
+export const CODE_FAILS_PER_NETWORK_PER_DAY = 10;   // guesses per address from one client network a day; then that network waits
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
 /** Trimmed and lowercased, or null when it is not a plausible address. */
@@ -81,37 +94,31 @@ const clientIp = (req: Request) => networkKey(req.headers.get("CF-Connecting-IP"
 const emailOff = () => json({ error: "email sign-in is not configured" }, 503);
 
 /** Count one code e-mail for this address from this network, for this address in all, and for this
- * network, this hour; false when any is at its limit, and then nothing is counted, so one network
- * alone cannot use up an address's hour. One batch (one transaction): the checks and the counts
- * cannot be split by a parallel request. */
-async function allowSend(db: D1Database, email: string, ip: string, now: number): Promise<boolean> {
-  const hour = Math.floor(now / 3600);
+ * network (this hour, and today), and take its slot of the shared mail budget; false when any is at
+ * its limit, and then nothing is counted, so one network alone cannot use up an address's hour. One
+ * batch (one transaction, limits.ts takeAll): the checks and the counts cannot be split by a
+ * parallel request. */
+async function allowSend(db: D1Database, email: string, ip: string, now: number, newAddress: boolean): Promise<boolean> {
   const e = await sha256Hex(email), i = await sha256Hex(ip);
-  const keys: Array<[string, number]> = [[`ei:${e}:${i}`, SENDS_PER_HOUR], [`e:${e}`, SENDS_PER_ADDRESS_PER_HOUR],
-                                         [`i:${i}`, SENDS_PER_HOUR]];
-  const ok = `ok:${tokenUrlsafe(12)}`;
-  // The keys are a prefix and hex digests only, so they can sit in the SQL text.
-  const n = (key: string) => `COALESCE((SELECT n FROM send_limits WHERE key = '${key}' AND hour = ?1), 0)`;
-  const res = await db.batch<{ n: number }>([
-    db.prepare("DELETE FROM send_limits WHERE hour < ?").bind(hour),
-    // A marker row, written only when every count is under its limit.
-    db.prepare(`INSERT INTO send_limits(key, hour, n) SELECT ?2, ?1, 1 WHERE ${
-      keys.map(([k, cap]) => `${n(k)} < ${cap}`).join(" AND ")}`).bind(hour, ok),
-    ...keys.map(([k]) => db.prepare(
-      "INSERT INTO send_limits(key, hour, n) SELECT ?1, ?2, 1 WHERE EXISTS (SELECT 1 FROM send_limits WHERE key = ?3) " +
-      "ON CONFLICT(key, hour) DO UPDATE SET n = n + 1").bind(k, hour, ok)),
-    db.prepare("DELETE FROM send_limits WHERE key = ? RETURNING n").bind(ok),
-  ]);
-  return res[res.length - 1]!.results.length > 0;
+  const slots: Slot[] = [
+    { key: `ei:${e}:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" },
+    { key: `e:${e}`, cap: SENDS_PER_ADDRESS_PER_HOUR, per: "send_hour" },
+    { key: `i:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" },
+    { key: `codesend:${e}`, cap: SENDS_PER_ADDRESS_PER_DAY },
+    { key: `codesendnet:${i}`, cap: SENDS_PER_NETWORK_PER_DAY },
+    ...mailSlots("signin", { newAddress }),
+  ];
+  return takeAll(db, slots, now);
 }
 
-/** The day's wrong-code budget for an address: kept apart from the codes, so a new code does not
- * give more guesses. */
+/** The day's guess budgets: kept apart from the codes, so a new code does not give more guesses.
+ * Per address and network (a lockout for that network only), and per address in all. */
 const failKey = async (email: string) => `codefail:${await sha256Hex(email)}`;
 const netFailKey = async (email: string, net: string) => `codefailnet:${await sha256Hex(email)}:${await sha256Hex(net)}`;
-async function failsLocked(db: D1Database, email: string, net: string, now: number): Promise<boolean> {
-  return (await countToday(db, await failKey(email), now)) >= CODE_FAILS_PER_DAY ||
-    (await countToday(db, await netFailKey(email, net), now)) >= CODE_FAILS_PER_NETWORK_PER_DAY;
+/** Only this network's own guesses lock it out: wrong codes sent from other networks never stop the
+ * owner from asking for a code or typing it. */
+async function netLocked(db: D1Database, email: string, net: string, now: number): Promise<boolean> {
+  return (await countToday(db, await netFailKey(email, net), now)) >= CODE_FAILS_PER_NETWORK_PER_DAY;
 }
 const tooManyFails = () =>
   json({ error: "too many wrong codes today; try again tomorrow or continue with Google", reason: "locked" }, 429);
@@ -122,8 +129,9 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
   const email = normaliseEmail((await body(req)).email);
   if (!email) return json({ error: "enter a valid email address", reason: "bad_email" }, 400);
   const net = clientIp(req);
-  if (await failsLocked(env.DB, email, net, now)) return tooManyFails();
-  if (!(await allowSend(env.DB, email, net, now))) {
+  if (await netLocked(env.DB, email, net, now)) return tooManyFails();
+  const newAddress = !(await accountByEmail(env.DB, email));
+  if (!(await allowSend(env.DB, email, net, now, newAddress))) {
     return json({ error: "too many codes requested; wait a while and try again", reason: "rate_limited" }, 429);
   }
   const code = newCode();
@@ -152,6 +160,7 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
     });
   } catch (err) {
     console.error(`sign-in code e-mail failed (${mailer.name}):`, err instanceof Error ? err.message : err);
+    await giveMailBack(env.DB, "signin", now, { newAddress });
     return json({ error: "could not send the code; try again in a moment" }, 502);
   }
   await countSend(env, now, usage);     // the admin dashboard's Resend quota line and 80-a-day alert
@@ -166,29 +175,38 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
   if (!email || !/^\d{6}$/.test(code)) return json({ error: "that code is not right", reason: "bad_code" }, 400);
   const db = env.DB;
   const net = clientIp(req);
-  if (await failsLocked(db, email, net, now)) return tooManyFails();
   // Only the code this network asked for: a guess never reaches a code someone else asked for.
   // (A sign-in that moved networks between asking and typing asks again.)
   const target = { net: await sha256Hex(net) };
-  // Spend one attempt FIRST (atomically, only while the code is live and has attempts left).
+  // Take this guess from the day's budgets FIRST, atomically. This network's budget is a hard stop
+  // (for this network only). Past the address-wide budget the guess still goes ahead, but it is the
+  // code's last one, so nobody can lock the owner out by guessing from elsewhere.
+  const netSlot: Slot = { key: await netFailKey(email, net), cap: CODE_FAILS_PER_NETWORK_PER_DAY };
+  const addrSlot: Slot = { key: await failKey(email), cap: CODE_FAILS_PER_DAY };
+  if (!(await takeDaily(db, netSlot.key, now, netSlot.cap))) return tooManyFails();
+  const withinAddress = await takeDaily(db, addrSlot.key, now, addrSlot.cap);
+  const taken = withinAddress ? [netSlot, addrSlot] : [netSlot];
+  // Spend one attempt (atomically, only while the code is live and has attempts left); past the
+  // address-wide budget, all of them, so parallel guesses still get one compare per code.
   const row = await db.prepare(
-    "UPDATE signin_codes SET attempts = attempts + 1 WHERE email = ? AND net = ? AND attempts < ? AND expires > ? " +
-    "RETURNING code_hash, salt, attempts")
-    .bind(email, target.net, MAX_CODE_ATTEMPTS, now).first<{ code_hash: string; salt: string; attempts: number }>();
+    "UPDATE signin_codes SET attempts = CASE WHEN ? THEN ? ELSE attempts + 1 END " +
+    "WHERE email = ? AND net = ? AND attempts < ? AND expires > ? RETURNING code_hash, salt, attempts")
+    .bind(withinAddress ? 0 : 1, MAX_CODE_ATTEMPTS, email, target.net, MAX_CODE_ATTEMPTS, now)
+    .first<{ code_hash: string; salt: string; attempts: number }>();
   if (!row) {
+    await giveBack(db, taken, now);                   // no code was guessed
     await db.prepare("DELETE FROM signin_codes WHERE email = ? AND (expires <= ? OR attempts >= ?)")
       .bind(email, now, MAX_CODE_ATTEMPTS).run();
     return json({ error: "this code has expired; ask for a new one", reason: "expired" }, 400);
   }
   if (!sameHex(row.code_hash, await codeHash(row.salt, email, code))) {
-    await takeDaily(db, await failKey(email), now, CODE_FAILS_PER_DAY);
-    await takeDaily(db, await netFailKey(email, net), now, CODE_FAILS_PER_NETWORK_PER_DAY);
     if (row.attempts >= MAX_CODE_ATTEMPTS) {          // that was the last try: burn the code
       await db.prepare("DELETE FROM signin_codes WHERE email = ? AND net = ? AND code_hash = ?")
         .bind(email, target.net, row.code_hash).run();
     }
     return json({ error: "that code is not right", reason: "bad_code" }, 400);
   }
+  await giveBack(db, taken, now);                     // a right code is not a wrong guess
   // Consume it: only one request can, even if the same right code arrives twice at once. The
   // address's other codes go with it.
   const used = await db.prepare("DELETE FROM signin_codes WHERE email = ? AND net = ? AND code_hash = ? RETURNING email")

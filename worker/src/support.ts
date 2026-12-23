@@ -24,14 +24,20 @@
 // answered. An answered case with no reply for 7 days closes as "no_reply" (expireAnswered: on read,
 // on the admin queue, and in the hourly cron). Each new case sends one short e-mail to
 // support@sponsorjobs.ai (never to the person); a message from the person on a waiting case sends
-// another only when the last one went out over an hour ago.
+// another only when the last one went out over an hour ago. Every alert, and every e-mailed reply
+// to a website visitor, takes a slot of the shared daily mail budget (src/mail_budget.ts) first;
+// when it is used up the alert is skipped (the case is saved and shows on the dashboard).
+// At most MESSAGES_PER_CASE_PER_DAY messages a day go onto one case, and MESSAGES_PER_ACCOUNT_PER_DAY
+// from one account (security batch 1, 2026-12-22).
 
-import { identify } from "./accounts";
+import { identify, sha256Hex } from "./accounts";
 import { type Env } from "./env";
 import { complete } from "./anthropic";
 import { addSpend } from "./ai_credit";
 import { chicagoDayOf, helpModel } from "./metering";
 import { countSend, mailerFrom, type Mail } from "./mailer";
+import { giveMailBack, type MailKind, takeMail } from "./mail_budget";
+import { type Slot, takeAll } from "./limits";
 import { emailHtml } from "./email_layout";
 import { type AuthorCols, byOf, ensureProfile } from "./team_profiles";
 
@@ -55,6 +61,8 @@ export const MAX_CONTEXT_LINES = 8;
 export const MAX_CONTEXT_CHARS = 1000;
 export const MAX_NOTE = 500;
 export const MAX_MESSAGES_RETURNED = 200;
+export const MESSAGES_PER_CASE_PER_DAY = 30;     // the person's messages onto one case, a UTC day
+export const MESSAGES_PER_ACCOUNT_PER_DAY = 40;  // from one app account, a UTC day, on all its cases
 /** "Online": someone on the team opened the admin this recently (admin_seen moves at most every 5 minutes). */
 export const TEAM_ONLINE_SECONDS = 600;
 
@@ -103,9 +111,9 @@ export async function messagesOf(db: D1Database, caseId: number, o: { since?: nu
   // With each team message, its writer's chat name and photo (src/team_profiles.ts), when set.
   const rows = await db.prepare("SELECT m.*, p.id AS author_id, p.display_name AS author_name, p.updated_at AS author_v, " +
     "(p.photo IS NOT NULL) AS author_photo FROM support_messages m LEFT JOIN team_profiles p ON p.id = m.author " +
-    `WHERE m.case_id = ? AND m.id > ?${o.context ? "" : " AND m.context = 0"} ORDER BY m.id LIMIT ?`)
+    `WHERE m.case_id = ? AND m.id > ?${o.context ? "" : " AND m.context = 0"} ORDER BY m.id DESC LIMIT ?`)
     .bind(caseId, o.since ?? 0, MAX_MESSAGES_RETURNED).all<SupportMessage>();
-  return rows.results;
+  return rows.results.reverse();      // the newest 200, oldest first, so a long case never hides a reply
 }
 
 /** Close every answered case the person has not replied to for 7 days ("no_reply"). Returns how many. */
@@ -129,23 +137,42 @@ export function adminCaseUrl(env: Env, ref: string): string {
   return `https://${(env.ADMIN_HOST || ADMIN_HOST).toLowerCase()}/support/${encodeURIComponent(ref)}`;
 }
 
-/** One short e-mail to support@ (never to the person), through the mailer and its daily count.
- * A failure is logged only: the case is already saved and shows on the dashboard. */
-export async function alertTeam(env: Env, now: number, c: Pick<SupportCase, "ref" | "reason">, kind: "new" | "message", text: string): Promise<void> {
+/** One short e-mail to support@ (never to the person), through the mailer and its daily count, when
+ * the day's mail budget has room (website cases and app cases each have their own share). A failure
+ * or a used-up budget is logged only: the case is already saved and shows on the dashboard. */
+export async function alertTeam(env: Env, now: number, c: Pick<SupportCase, "ref" | "reason" | "account_id">, kind: "new" | "message", text: string): Promise<void> {
+  const budget: MailKind = isSiteCase(c) ? "site_alert" : "support_alert";
+  let taken = false;
   try {
     const mailer = mailerFrom(env);
     if (!mailer) return;
+    if (!(await takeMail(env.DB, budget, now))) {
+      console.log(`support alert for ${c.ref} not e-mailed: the day's ${budget} mail budget is used`);
+      return;
+    }
+    taken = true;
     const lead = kind === "new" ? "Request" : "Message";
     const usage = await mailer.send({
       to: SUPPORT_ALERT_TO,
       subject: kind === "new" ? `New support case ${c.ref}` : `New message on support case ${c.ref}`,
       text: `Reason: ${c.reason || "not given"}\n\n${lead}: ${short(text, 200)}\n\n${adminCaseUrl(env, c.ref)}\n`,
     });
+    taken = false;
     await countSend(env, now, usage);
   } catch (err) {
     console.error(`support alert for ${c.ref} failed:`, err instanceof Error ? err.message : err);
+    if (taken) await giveMailBack(env.DB, budget, now);
   }
 }
+
+/** Count one of the person's messages onto `caseId` today (and onto the app account, when given);
+ * false, with nothing counted, when either is at its limit. */
+export async function takeCaseMessage(db: D1Database, caseId: number, now: number, user?: string): Promise<boolean> {
+  const slots: Slot[] = [{ key: `supmsg:case:${caseId}`, cap: MESSAGES_PER_CASE_PER_DAY }];
+  if (user) slots.push({ key: `supmsg:acct:${await sha256Hex(user)}`, cap: MESSAGES_PER_ACCOUNT_PER_DAY });
+  return takeAll(db, slots, now);
+}
+const tooManyMessages = () => json({ error: "could not send that just now; try again later", reason: "rate_limited" }, 429);
 
 /** Claim the right to send a follow-up alert: always after the team had answered, else only when the
  * last alert went out over an hour ago. One statement, so two messages at once alert once. */
@@ -213,6 +240,7 @@ export async function supportCreate(req: Request, env: Env, nowMs: number): Prom
   const open = await openCaseOf(env.DB, user);
   if (open) {
     // One open case at a time: the new request joins it as the person's message, and the team hears of it.
+    if (!(await takeCaseMessage(env.DB, open.id, now, user))) return tooManyMessages();
     const wasAnswered = open.status === "answered";
     await env.DB.batch([
       env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'user', ?, ?)")
@@ -261,6 +289,7 @@ export async function supportMessage(req: Request, env: Env, nowMs: number): Pro
   await expireAnswered(env.DB, now, user);
   const open = await openCaseOf(env.DB, user);
   if (!open) return json({ error: "no open case", reason: "no_open_case" }, 404);
+  if (!(await takeCaseMessage(env.DB, open.id, now, user))) return tooManyMessages();
   const wasAnswered = open.status === "answered";
   const [ins] = await env.DB.batch([
     env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'user', ?, ?) RETURNING *")
@@ -345,8 +374,11 @@ export const isSiteCase = (c: Pick<SupportCase, "account_id">) => c.account_id.s
 /** The team's reply to a website visitor comes from the support address, and replies go back there. */
 export const SUPPORT_FROM = "SponsorJobs <support@sponsorjobs.ai>";
 
-/** The team's reply to a website visitor, as an e-mail: a short line, the reply, and how to answer. */
-export function visitorReplyMail(c: Pick<SupportCase, "ref" | "email" | "summary">, text: string): Mail {
+/** The team's reply to a website visitor, as an e-mail: a short line, the reply, and how to answer.
+ * The address was typed by the visitor and never proven, so the e-mail carries only the team's own
+ * words: nothing the visitor wrote (their question) is ever quoted, so the support address cannot
+ * be made to send someone else's text to a stranger (security batch 1, 2026-12-22). */
+export function visitorReplyMail(c: Pick<SupportCase, "ref" | "email">, text: string): Mail {
   const heading = "A reply to your question";
   const lead = "Thanks for asking SponsorJobs. Here is our answer:";
   const after = "To answer us, just reply to this email.";
@@ -354,20 +386,29 @@ export function visitorReplyMail(c: Pick<SupportCase, "ref" | "email" | "summary
   return {
     to: c.email, from: SUPPORT_FROM, reply_to: SUPPORT_ALERT_TO,
     subject: `Re: your question to SponsorJobs [${c.ref}]`,
-    text: `${lead}\n\n${text}\n\n${after}\n\nYour question: ${short(c.summary, 300)}\n\n${why}\n`,
+    text: `${lead}\n\n${text}\n\n${after}\n\n${why}\n`,
     html: emailHtml({ preheader: short(text, 120), heading, lines: [lead, ...text.split(/\n{2,}/)], after: [after], footnote: why }),
   };
 }
 
 /** Send the team's reply to a website visitor. False when it could not go (logged; the reply is saved). */
 async function emailVisitor(env: Env, now: number, c: SupportCase, text: string): Promise<boolean> {
+  let taken = false;
   try {
     const mailer = mailerFrom(env);
     if (!mailer || !c.email) return false;
-    await countSend(env, now, await mailer.send(visitorReplyMail(c, text)));
+    if (!(await takeMail(env.DB, "visitor_reply", now))) {
+      console.log(`visitor reply for ${c.ref} not e-mailed: the day's visitor_reply mail budget is used`);
+      return false;
+    }
+    taken = true;
+    const usage = await mailer.send(visitorReplyMail(c, text));
+    taken = false;
+    await countSend(env, now, usage);
     return true;
   } catch (err) {
     console.error(`visitor reply for ${c.ref} failed:`, err instanceof Error ? err.message : err);
+    if (taken) await giveMailBack(env.DB, "visitor_reply", now);
     return false;
   }
 }

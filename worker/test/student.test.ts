@@ -2,16 +2,18 @@
 // student price then holds for 12 months after the check, and the person confirms again after that.
 // An older check that stored a graduation month keeps graduation month + 24 if that is later. Resend is stubbed (no network)
 // and the code is read back out of the stubbed e-mail, as the person would.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
 import {
-  ACADEMIC_SUFFIXES, eligibleThrough, MAX_CODE_ATTEMPTS, monthIndex, schoolDomain, SENDS_PER_HOUR, studentEligible,
+  ACADEMIC_SUFFIXES, eligibleThrough, GUESSES_PER_DAY, MAX_CODE_ATTEMPTS, monthIndex, schoolDomain, SENDS_PER_HOUR, studentEligible,
   studentStatus,
 } from "../src/student";
-import { call, env, freshIp, newAccount, signedInAccount } from "./helpers";
+import { call, env, freshIp, newAccount, signedInAccount, resetMailBudget } from "./helpers";
+import { KIND_DAILY } from "../src/mail_budget";
 
 afterEach(() => vi.restoreAllMocks());
+beforeEach(resetMailBudget);
 
 const MAIL: Partial<Env> = { RESEND_API_KEY: "re_test_not_real" };
 
@@ -173,6 +175,59 @@ describe("verifying a school e-mail", () => {
     // A different school address from the same account is still the same account's limit.
     expect((await start(a.token, school())).status).toBe(429);
     expect(mails).toHaveLength(SENDS_PER_HOUR);
+  });
+
+  it("a caller at its own limit counts nothing against the school address (finding 19)", async () => {
+    const mails = stubResend();
+    const attacker = await signedInAccount();
+    for (let i = 0; i < SENDS_PER_HOUR; i++) expect((await start(attacker.token, school())).status).toBe(200);
+    const victim = school();
+    for (let i = 0; i < SENDS_PER_HOUR; i++) expect((await start(attacker.token, victim)).status).toBe(429);
+    // The address's own hour is untouched: its owner still gets a code.
+    const owner = await signedInAccount();
+    expect((await start(owner.token, victim)).status).toBe(200);
+    expect(mails).toHaveLength(SENDS_PER_HOUR + 1);
+  });
+
+  it("one IPv6 /64 is one network, as for sign-in codes (finding 18)", async () => {
+    stubResend();
+    const net = "2001:db8:5e:77";
+    for (let i = 0; i < SENDS_PER_HOUR; i++) {
+      const a = await signedInAccount();
+      expect((await start(a.token, school(), undefined, `${net}::${i + 1}`)).status).toBe(200);
+    }
+    const a = await signedInAccount();
+    expect((await start(a.token, school(), undefined, `${net}:0:0:0:abcd`)).status).toBe(429);
+  });
+
+  it("a day, at most 10 guesses per account across all its codes (finding 18)", async () => {
+    const mails = stubResend();
+    const a = await signedInAccount();
+    const ip = freshIp();
+    const guess = (code: string) => call("/account/student/verify", { token: a.token, body: { code }, env: MAIL, headers: { "CF-Connecting-IP": ip } });
+    for (let round = 0; round < GUESSES_PER_DAY / MAX_CODE_ATTEMPTS; round++) {
+      expect((await start(a.token, school())).status).toBe(200);
+      const c = codeIn(mails.at(-1)!);
+      for (let i = 0; i < MAX_CODE_ATTEMPTS; i++) expect((await guess(c === "000000" ? "111111" : "000000")).data.reason).toBe("bad_code");
+    }
+    expect((await start(a.token, school())).status).toBe(200);
+    const r = await guess(codeIn(mails.at(-1)!));                  // even the right code waits for tomorrow
+    expect(r.status).toBe(429);
+    expect(r.data.reason).toBe("locked");
+  });
+
+  it("student codes use only their share of the day's mail (finding 4)", async () => {
+    const mails = stubResend();
+    const a = await signedInAccount();
+    const day = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:student', ?, ?)").bind(day, KIND_DAILY.student).run();
+    const r = await start(a.token, school());
+    expect(r.status).toBe(429);
+    expect(r.data.reason).toBe("rate_limited");
+    expect(mails).toHaveLength(0);
+    // and a refused request takes nothing from the account's hour
+    await resetMailBudget();
+    for (let i = 0; i < SENDS_PER_HOUR; i++) expect((await start(a.token, school())).status).toBe(200);
   });
 
   it("one school e-mail verifies only one account", async () => {

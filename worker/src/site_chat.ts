@@ -25,23 +25,28 @@
 // "bad_request", "origin", "not_configured"). The admin pages show the real reason to the team.
 //
 // Limits, all on the Chicago day:
-//   * Cloudflare Turnstile on a session's first message (again after 2 hours), and on a hand-off.
-//   * 15 AI questions a visitor network (SHA-256 of IP + SITE_CHAT_SALT; no raw IP is stored).
+//   * Cloudflare Turnstile on a session's first message (again after 2 hours, or when the session
+//     comes from another network than the one that passed it), and on a hand-off.
+//   * 15 AI questions a visitor network (SHA-256 of the network + SITE_CHAT_SALT, where the network
+//     is the sign-in code's networkKey: an IPv4 address, or an IPv6 /64; no raw IP is stored).
 //     Past it, or past the admin's site-wide ceiling (admin_settings "site_chat_ceiling", default
 //     5000 questions a day), or when the model fails, messages go to a PERSON, at no AI cost: the
 //     first one asks for an e-mail, the rest are kept and join the case when it is made.
-//   * 40 messages to the team and 3 new cases a network a day; 60 events.
+//   * 40 messages to the team and 3 new cases a network a day, 30 messages onto one case a day; 60
+//     events. Alert e-mails to the team take the shared daily mail budget (src/mail_budget.ts).
 // A question is counted before the model call and given back if the call fails. The conversation
 // is kept here (the last 4 messages go with a question) and pruned after 30 days (pruneSiteChat).
 
 import { complete, classifyUpstream } from "./anthropic";
 import { addSpend } from "./ai_credit";
 import type { Env } from "./env";
+import { networkKey } from "./limits";
 import { chicagoDayOf, HELP_MAX_OUTPUT_TOKENS, helpModel } from "./metering";
 import { recordOk, recordOutage } from "./outage";
 import { SITE_KB_IDS, SITE_SYSTEM_PROMPT } from "./site_kb.generated";
 import {
   alertTeam, claimAlert, cleanText, MAX_CONTEXT_CHARS, MAX_CONTEXT_LINES, randomRef, REASONS, SITE_PREFIX, type SupportCase,
+  takeCaseMessage,
 } from "./support";
 import { type AuthorCols, byOf, PHOTO_PATH, teamPhoto } from "./team_profiles";
 
@@ -85,6 +90,7 @@ type Action = { type: "trial" } | { type: "handoff" };
 interface Session {
   session: string; created_at: number; last_at: number; verified_at: number | null; case_id: number | null;
   escalate_reason: string | null; human_reason: string | null; opened_at: number | null; trial_at: number | null; polled_at: number | null;
+  verified_net: string | null;
 }
 
 // ---- CORS ---------------------------------------------------------------------------------------- //
@@ -116,10 +122,11 @@ async function body(req: Request): Promise<Record<string, unknown>> {
 
 // ---- small pieces --------------------------------------------------------------------------------- //
 
-/** The visitor's network, never stored raw: hex SHA-256 of the salt and the IP. */
+/** The visitor's network, never stored raw: hex SHA-256 of the salt and the network (limits.ts
+ * networkKey, so every address of one IPv6 /64 is one network, as for sign-in codes). */
 export async function ipKeyOf(env: Env, ip: string): Promise<string> {
   const salt = env.SITE_CHAT_SALT || DEV_SALT;
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}|${ip}`));
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}|${networkKey(ip)}`));
   return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
@@ -185,13 +192,16 @@ async function turnstileOk(secret: string, token: string, ip: string): Promise<b
   }
 }
 
-/** The session passed the bot check in the last 2 hours, or passes it now with `token`. */
-async function botCheck(env: Env, s: Session, token: unknown, ip: string, now: number): Promise<boolean> {
-  if (s.verified_at !== null && now - s.verified_at < VERIFY_SECONDS) return true;
+/** The session passed the bot check in the last 2 hours FROM THIS NETWORK (`ipKey`, ipKeyOf), or
+ * passes it now with `token`. A check passed on one network does not carry to another, so one solved
+ * check cannot be spread over many networks' per-network limits. */
+async function botCheck(env: Env, s: Session, token: unknown, ip: string, ipKey: string, now: number): Promise<boolean> {
+  if (s.verified_at !== null && now - s.verified_at < VERIFY_SECONDS && s.verified_net === ipKey) return true;
   if (typeof token !== "string" || !token || token.length > 4096) return false;
   if (!(await turnstileOk(env.TURNSTILE_SECRET!, token, ip))) return false;
-  await env.DB.prepare("UPDATE site_chat_sessions SET verified_at = ? WHERE session = ?").bind(now, s.session).run();
+  await env.DB.prepare("UPDATE site_chat_sessions SET verified_at = ?, verified_net = ? WHERE session = ?").bind(now, ipKey, s.session).run();
   s.verified_at = now;
+  s.verified_net = ipKey;
   return true;
 }
 
@@ -292,6 +302,9 @@ async function history(db: D1Database, sid: string): Promise<Array<{ role: "user
 async function toPerson(env: Env, s: Session, open: SupportCase | null, text: string, ipKey: string, day: string, now: number,
                         why: string | null): Promise<Response> {
   const db = env.DB;
+  if (open && !(await takeCaseMessage(db, open.id, now))) {
+    return json({ reason: "wait", reply: SLOW_TEXT, actions: [], mode: "human" }, 429);
+  }
   if ((await ipTake(db, ipKey, day, "human", HUMAN_PER_IP)) === null) {
     return json({ reason: "wait", reply: SLOW_TEXT, actions: open ? [] : [{ type: "handoff" }], mode: "human" }, 429);
   }
@@ -325,8 +338,8 @@ async function siteChat(req: Request, env: Env, nowMs: number): Promise<Response
   const db = env.DB;
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
   const s = await session(db, sid, now);
-  if (!(await botCheck(env, s, b.turnstile, ip, now))) return json({ reason: "bot_check" }, 403);
   const ipKey = await ipKeyOf(env, ip);
+  if (!(await botCheck(env, s, b.turnstile, ip, ipKey, now))) return json({ reason: "bot_check" }, 403);
   const day = chicagoDayOf(nowMs);
   const open = await openCaseOf(db, s);
   if (open) return toPerson(env, s, open, text, ipKey, day, now, null);
@@ -403,8 +416,8 @@ async function siteHandoff(req: Request, env: Env, nowMs: number): Promise<Respo
   const db = env.DB;
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
   const s = await session(db, sid, now);
-  if (!(await botCheck(env, s, b.turnstile, ip, now))) return json({ reason: "bot_check" }, 403);
   const ipKey = await ipKeyOf(env, ip);
+  if (!(await botCheck(env, s, b.turnstile, ip, ipKey, now))) return json({ reason: "bot_check" }, 403);
   const day = chicagoDayOf(nowMs);
   const text = cleanText(raw, MAX_HANDOFF);
   const open = await openCaseOf(db, s);

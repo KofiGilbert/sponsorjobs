@@ -7,8 +7,9 @@ import type { Env } from "../src/env";
 import { resetAccessCertCache } from "../src/access";
 import { RESEND_API } from "../src/mailer";
 import { chicagoDayOf } from "../src/metering";
-import { ALERT_GAP_SECONDS, EXPIRE_SECONDS, MAX_MESSAGE, MAX_SUMMARY, SUPPORT_ALERT_TO, TEAM_ONLINE_SECONDS, teamOnline } from "../src/support";
-import { call, env, newAccount, signedInAccount } from "./helpers";
+import { ALERT_GAP_SECONDS, EXPIRE_SECONDS, MAX_MESSAGE, MAX_SUMMARY, MESSAGES_PER_CASE_PER_DAY, SUPPORT_ALERT_TO, TEAM_ONLINE_SECONDS, teamOnline } from "../src/support";
+import { KIND_DAILY, OTHER_MAIL_DAILY } from "../src/mail_budget";
+import { call, env, newAccount, signedInAccount, resetMailBudget } from "./helpers";
 
 // ---- a fetch stub for Resend, Anthropic and the Access certs ------------------------------------ //
 
@@ -48,6 +49,7 @@ beforeAll(async () => {
   jwks = { keys: [{ kid: "k1", kty: "RSA", alg: "RS256", use: "sig", n: pub.n, e: pub.e }] };
 });
 
+beforeEach(resetMailBudget);
 beforeEach(() => {
   mails = []; anthropic = []; anthropicReply = "Refunds take 5 to 10 days to reach your card.";
   resetAccessCertCache();
@@ -236,6 +238,52 @@ describe("messages on the open case", () => {
     await say(a.token, "December 3");
     expect((await row(c.data.case.ref)).status).toBe("waiting");
     expect(mails).toHaveLength(2);
+  });
+});
+
+describe("limits on support mail and messages (security batch 1)", () => {
+  const day = () => new Date().toISOString().slice(0, 10);
+
+  it("past the day's support-alert share, a case is still saved but no alert e-mail goes (finding 5)", async () => {
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:support_alert', ?, ?)").bind(day(), KIND_DAILY.support_alert).run();
+    const a = await signedInAccount();
+    const r = await send(a.token);
+    expect(r.status).toBe(200);
+    expect(await row(r.data.case.ref)).toBeTruthy();
+    expect(mails).toHaveLength(0);
+  });
+
+  it("all non-sign-in mail together stops at its share of the day", async () => {
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:other', ?, ?)").bind(day(), OTHER_MAIL_DAILY).run();
+    const a = await signedInAccount();
+    expect((await send(a.token)).status).toBe(200);
+    expect(mails).toHaveLength(0);
+  });
+
+  it(`at most ${MESSAGES_PER_CASE_PER_DAY} messages a day on one case (finding 20)`, async () => {
+    const a = await signedInAccount();
+    const r = await send(a.token);
+    for (let i = 0; i < MESSAGES_PER_CASE_PER_DAY; i++) expect((await say(a.token, `message ${i}`)).status).toBe(200);
+    const over = await say(a.token, "one more");
+    expect(over.status).toBe(429);
+    expect(over.text).not.toMatch(/\d/);                          // no counts in the words
+    // joining the open case through POST /support/cases is the same budget
+    expect((await send(a.token)).status).toBe(429);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM support_messages m JOIN support_cases c ON c.id = m.case_id " +
+                                   "WHERE c.ref = ? AND m.context = 0").bind(r.data.case.ref).first<{ n: number }>();
+    expect(n!.n).toBe(MESSAGES_PER_CASE_PER_DAY);
+  });
+
+  it("a long case shows its newest messages, so a team reply is never hidden", async () => {
+    const a = await signedInAccount();
+    const r = await send(a.token);
+    const c = await row(r.data.case.ref);
+    await env.DB.batch(Array.from({ length: 210 }, (_, i) =>
+      env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'user', ?, 1)").bind(c.id, `old ${i}`)));
+    await env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'team', 'the newest reply', 2)").bind(c.id).run();
+    const got = await read(a.token);
+    expect(got.data.messages).toHaveLength(200);
+    expect(got.data.messages.at(-1).text).toBe("the newest reply");
   });
 });
 
