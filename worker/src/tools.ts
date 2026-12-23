@@ -8,6 +8,8 @@
 // "custom" is an Anthropic server tool (web search, code execution, computer use) that would
 // run, and bill, on the company key, so it is refused.
 
+import { estimateTokens } from "./messages";
+
 export const MAX_TOOLS = 16;
 export const MAX_TOOLS_CHARS = 32_000;     // the tools' JSON, after the checks below
 export const MAX_SYSTEM_BLOCKS = 4;
@@ -24,14 +26,16 @@ export interface ToolArgs {
   system: string | TextBlock[];
   tools?: ToolDef[];
   toolChoice?: Record<string, unknown>;
-  /** Characters the system blocks and the tools add to the request, for the up-front estimate. */
+  /** Characters the system blocks and the tools add to the request (the help route's size limit). */
   chars: number;
+  /** The input tokens they add, for the up-front estimate (messages.estimateTokens). */
+  tokens: number;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
-function cacheControl(v: unknown): CacheControl | undefined {
+export function cacheControl(v: unknown): CacheControl | undefined {
   if (v === undefined || v === null) return undefined;
   if (!isObj(v) || v.type !== "ephemeral") throw new BadRequest("cache_control must be {type: \"ephemeral\"}");
   if (v.ttl === undefined) return { type: "ephemeral" };
@@ -106,5 +110,7 @@ export function toolArgs(b: Record<string, unknown>): ToolArgs {
   const choice = toolChoice(b.tool_choice, defs);
   const toolChars = defs ? JSON.stringify(defs).length : 0;
   if (toolChars > MAX_TOOLS_CHARS) throw new BadRequest("the tool definitions are too large");
-  return { system: sys.value, tools: defs, toolChoice: choice, chars: sys.chars + toolChars };
+  const sysText = typeof sys.value === "string" ? sys.value : sys.value.map((x) => x.text).join("");
+  return { system: sys.value, tools: defs, toolChoice: choice, chars: sys.chars + toolChars,
+           tokens: estimateTokens(sysText) + (defs ? estimateTokens(JSON.stringify(defs)) : 0) };
 }

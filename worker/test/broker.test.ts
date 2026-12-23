@@ -274,7 +274,8 @@ describe("/llm/complete", () => {
     const paid = await newAccount();
     await givePass(paid.id);
     stubAnthropic(okReply());
-    const pool = { FREE_POOL_DAILY_TOKENS: "1" };              // spent after the first free call
+    // Room for one call's hold (1 + 1024 tokens), not for a second after it settles at 42.
+    const pool = { FREE_POOL_DAILY_TOKENS: "1030" };
     expect((await call("/llm/complete", { token: a.token, body: { prompt: "hi" }, env: pool })).status).toBe(200);
     const r = await call("/llm/complete", { token: b.token, body: { prompt: "hi" }, env: pool });
     expect(r.status).toBe(503);

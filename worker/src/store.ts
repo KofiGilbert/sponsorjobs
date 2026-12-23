@@ -131,37 +131,57 @@ export type LlmBucket = "plan" | "trial" | "credit";
 /** Hold `tokens` against the bucket that pays, BEFORE the model is called: one guarded statement,
  * so two calls at once cannot both pass on the same balance. `cap` is the bucket's limit (the plan's
  * monthly cap, or the trial's whole-trial cap; null = none). The trial's hold also counts in the
- * free pool for the day, so parallel calls see each other there too. False when the balance cannot
- * cover the hold any more. settleLlm turns the hold into the real spend afterwards. */
+ * free pool for the day (`poolDay`), guarded by `poolCap` (the free tier's daily budget) in the same
+ * atomic batch, so parallel trial calls cannot together pass the pool either (security batch 2:
+ * the pool used to be checked from a value read before any hold). Returns "ok", "cap" when the
+ * balance cannot cover the hold any more, or "pool" when the free pool for the day cannot.
+ * settleLlm turns the hold into the real spend afterwards. */
 export async function reserveLlm(db: D1Database, user: string, bucket: LlmBucket, period: string,
-                                 poolDay: string | null, tokens: number, cap: number | null): Promise<boolean> {
+                                 poolDay: string | null, tokens: number, cap: number | null,
+                                 poolCap: number | null = null): Promise<"ok" | "cap" | "pool"> {
   const n = Math.max(0, Math.ceil(tokens));
   if (bucket === "credit") {
     const row = await db.prepare(
       "UPDATE users SET credit_tokens = credit_tokens - ?1 WHERE user = ?2 AND credit_tokens >= ?1 RETURNING credit_tokens")
       .bind(n, user).first();
-    return Boolean(row);
+    return row ? "ok" : "cap";
   }
   if (bucket === "trial") {
-    const row = await db.prepare(
-      "UPDATE accounts SET trial_tokens = trial_tokens + ?1 WHERE account_id = ?2 " +
-      "AND (?3 IS NULL OR trial_tokens + ?1 <= ?3) RETURNING trial_tokens")
-      .bind(n, user, cap).first();
-    if (!row) return false;
-    if (poolDay) {
-      await db.prepare(
-        "INSERT INTO usage(user, period, llm_tokens) VALUES(?, ?, ?) " +
-        "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens")
-        .bind(FREE_POOL_USER, poolDay, n).run();
+    if (!poolDay) {
+      const row = await db.prepare(
+        "UPDATE accounts SET trial_tokens = trial_tokens + ?1 WHERE account_id = ?2 " +
+        "AND (?3 IS NULL OR trial_tokens + ?1 <= ?3) RETURNING trial_tokens")
+        .bind(n, user, cap).first();
+      return row ? "ok" : "cap";
     }
-    return true;
+    // One batch (one transaction): the trial's hold is taken only when the pool for the day has room
+    // for it too, and the pool is charged only when that guarded UPDATE changed the row (changes()).
+    const [trial] = await db.batch([
+      db.prepare(
+        "UPDATE accounts SET trial_tokens = trial_tokens + ?1 WHERE account_id = ?2 " +
+        "AND (?3 IS NULL OR trial_tokens + ?1 <= ?3) " +
+        "AND (?6 IS NULL OR COALESCE((SELECT llm_tokens FROM usage WHERE user = ?4 AND period = ?5), 0) + ?1 <= ?6) " +
+        "RETURNING trial_tokens").bind(n, user, cap, FREE_POOL_USER, poolDay, poolCap),
+      db.prepare(
+        "INSERT INTO usage(user, period, llm_tokens) SELECT ?1, ?2, ?3 WHERE changes() = 1 " +
+        "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens")
+        .bind(FREE_POOL_USER, poolDay, n),
+    ]);
+    if (trial!.results.length) return "ok";
+    // Refused: say which guard did it, so the caller can answer "busy" rather than "limit reached".
+    if (poolCap !== null) {
+      const pool = await db.prepare("SELECT llm_tokens FROM usage WHERE user = ? AND period = ?")
+        .bind(FREE_POOL_USER, poolDay).first<{ llm_tokens: number }>();
+      if ((pool?.llm_tokens ?? 0) + n > poolCap) return "pool";
+    }
+    return "cap";
   }
   const row = await db.prepare(
     "INSERT INTO usage(user, period, llm_tokens) SELECT ?1, ?2, ?3 WHERE ?4 IS NULL OR ?3 <= ?4 " +
     "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens " +
     "WHERE ?4 IS NULL OR llm_tokens + excluded.llm_tokens <= ?4 RETURNING llm_tokens")
     .bind(user, period, n, cap).first();
-  return Boolean(row);
+  return row ? "ok" : "cap";
 }
 
 /** Replace a hold made by reserveLlm with what the call really spent (`spent`; 0 when the call
@@ -853,6 +873,24 @@ export async function takeHelp(db: D1Database, user: string, day: string, limit:
 /** Give a counted help question back (the model call failed, so nothing was answered). */
 export async function returnHelp(db: D1Database, user: string, day: string): Promise<void> {
   await db.prepare("UPDATE help_usage SET n = MAX(0, n - 1) WHERE user = ? AND day = ?").bind(user, day).run();
+}
+
+/** Hold `tokens` of today's help budget for every account together (help_pool, migration 0040),
+ * unless that would pass `cap`: one guarded statement, so parallel help calls cannot pass the
+ * ceiling together. True when held. settleHelpPool turns the hold into the real spend. */
+export async function reserveHelpPool(db: D1Database, day: string, tokens: number, cap: number): Promise<boolean> {
+  const n = Math.max(0, Math.ceil(tokens));
+  const row = await db.prepare(
+    "INSERT INTO help_pool(day, tokens) SELECT ?1, ?2 WHERE ?2 <= ?3 " +
+    "ON CONFLICT(day) DO UPDATE SET tokens = tokens + excluded.tokens WHERE tokens + excluded.tokens <= ?3 " +
+    "RETURNING tokens").bind(day, n, cap).first();
+  return Boolean(row);
+}
+
+/** Replace a reserveHelpPool hold with what the call really spent (0 gives it all back). */
+export async function settleHelpPool(db: D1Database, day: string, reserved: number, spent: number): Promise<void> {
+  const delta = Math.max(0, Math.floor(spent)) - Math.max(0, Math.ceil(reserved));
+  await db.prepare("UPDATE help_pool SET tokens = MAX(0, tokens + ?) WHERE day = ?").bind(delta, day).run();
 }
 
 /** Add what one answered help question used, for the owner's cost view (counts only). */
