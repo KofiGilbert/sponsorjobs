@@ -959,6 +959,15 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 /* The download band's depth (12-22): a soft light behind the window on the stone band, the window's
    blue-tinted drop shadow from the old screenshot, and its left edge fading into the band. */
 #check .check-card { background: #F0EFEB; }
-.get-end .get-card { background: radial-gradient(ellipse 60% 90% at 78% 40%, #FAF9F6 0%, rgba(250,249,246,0) 70%), #F0EFEB; }
+/* (2026-12-23, Kofi) the same wall and plant as the tour behind the download band, not a bare grey slab */
+.get-end .get-card { background: #d9d8d4 url(img/tdemo-desk-6db4756d.jpg) center / cover no-repeat; }
 .get-end .gp-app .win { box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 30px 80px rgba(30,60,140,.22), 0 8px 24px rgba(30,60,140,.08); }
-.get-end .get-peek .gp-stage::after { content: ""; position: absolute; top: -2px; bottom: -2px; left: -2px; width: 14%; pointer-events: none; background: linear-gradient(90deg, rgba(240,239,235,.85), rgba(240,239,235,0)); }
+
+/* wide screens: the app window covers the plant on the right, so a mirrored copy of the same photo lets
+   its leaves come in from the left edge, clear of the heading */
+@media (min-width: 1101px) {
+  .get-end .get-card::before { content: ""; position: absolute; inset: 0; pointer-events: none; transform: scaleX(-1);
+    background: url(img/tdemo-desk-6db4756d.jpg) right -520px bottom / auto 185% no-repeat; }
+  .get-end .get-card > .get-copy { position: relative; z-index: 1; }
+}
+@media (min-width: 1700px) { .get-end .get-card::before { background-position: right -640px bottom; } }
