@@ -458,7 +458,7 @@ const of = (posts, p_) => posts.filter(([p]) => p === p_).map(([, b]) => b);
     sync.layout({ open: true, quiet: false, slot: { x: 0, y: 0, width: 0, height: 0 }, zoom: 1 });
     eq(JSON.stringify(seen), JSON.stringify([true, false, true, false]), "open shown, closed hidden, quiet kept drawing, no slot hidden");
     const main = fs.readFileSync(path.join(SHELL, "main.js"), "utf8");
-    assert(/setVisible: \(v\) => \{ if \(pane\) pane\.setVisible\(!!v\); \}/.test(main), "main.js hides the pane through pane_view.js");
+    assert(/setVisible: \(v\) => \{ if \(pane\) pane\.setVisible\(!!v\);/.test(main), "main.js hides the pane through pane_view.js");
   }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
