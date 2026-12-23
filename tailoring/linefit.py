@@ -50,6 +50,14 @@ except Exception:                        # noqa: BLE001 - the engine builds with
 
 # A skills line is FULL when its last item ends within the final 10% of the text width.
 SKILL_LINE_TARGET = 0.90
+# (Kofi, 2026-12-23) Every Skills line ENDS at the right edge: its last item reaches at least
+# SKILL_EDGE of the text width, on the compiled page. The packer's structural steps still build
+# lines toward SKILL_LINE_TARGET; the edge step (``edge_line``) then fills or swaps terms until the
+# line lands between SKILL_EDGE_AIM and SKILL_EDGE_MAX of the width (a small margin each side, so
+# the real page lands at or above SKILL_EDGE and never wraps).
+SKILL_EDGE = 0.97
+SKILL_EDGE_AIM = 0.976
+SKILL_EDGE_MAX = 0.993
 # Lines merged to the cap before the page is measured use this share of the estimated width.
 CAP_ESTIMATE_MARGIN = 0.96
 # A bullet's last line is "close to the right edge" from here on. It replaces the sizer's old
@@ -187,7 +195,7 @@ class ItemFit:
         if self.kind == "skill":
             if _FIXED_LABEL.search(self.label):
                 return True          # the person's own list (certifications): left as given
-            return self.lines == 1 and self.last_fill >= SKILL_LINE_TARGET
+            return self.lines == 1 and self.last_fill >= SKILL_EDGE
         return self.last_fill >= BULLET_LAST_LINE_TARGET or self.last_fill >= FLUSH
 
     def as_dict(self) -> dict:
@@ -510,6 +518,41 @@ def set_theme_hints(groups) -> None:
                     _THEME_HINTS[k] = g
 
 
+def skill_case(term: str) -> str:
+    """(Kofi, 2026-12-23) A skill the build adds is written the way the person writes theirs:
+    product names and proper nouns keep their capitals (Power BI, Git, dbt, Databricks, XGBoost,
+    ETL, LLMs, Microsoft PowerPoint, Google Sheets), ordinary terms are lower case ("value stream
+    mapping", not "Value stream mapping"). The model is asked for that casing; this mends the
+    one slip it makes, sentence case: a term whose FIRST word is a plain capitalized word and
+    whose other words are all lower case ("Healthcare domain knowledge", "Regression analysis")
+    gets that first word in lower case, unless it names a product ("Python scripting", "Excel
+    modeling"). Every other term is left as written: a capital inside a word or all capitals
+    (XGBoost, ETL pipeline development), a product name ("Google Sheets", "Microsoft
+    PowerPoint"), a name in title case (Six Sigma), and one word on its own (Jira, budgeting)."""
+    from .keywords import _COMPUTING
+    t = " ".join(str(term or "").split())
+    words = t.split(" ")
+    if len(words) < 2 or not re.fullmatch(r"[A-Z][a-z]+(?:-[a-z]+)*", words[0]):
+        return t
+    if not all(w == w.lower() for w in words[1:]):
+        return t
+    names = ({c.lower() for c in _COMPUTING} | set(_FAMILY_WORDS)) - {"data", "cloud", "net"}
+    if words[0].lower() in names:
+        return t                         # names a product: "Python scripting"
+    return " ".join([words[0].lower()] + words[1:])
+
+
+def add_theme_hints(groups) -> None:
+    """Add {group: [terms]} to the hints, never overriding one already set (the skills
+    inferred from the person's roles carry the model's group, ``assembler._sort_skills``)."""
+    for g, terms in (groups or {}).items() if isinstance(groups, dict) else ():
+        if g in _THEMES:
+            for t in terms or ():
+                k = _tkey(str(t))
+                if k and k not in _THEME_HINTS:
+                    _THEME_HINTS[k] = g
+
+
 def skill_theme(term: str) -> str:
     """The theme a skill term belongs to: people, delivery, business, methods, data or tools."""
     from .keywords import classify_skill
@@ -619,7 +662,14 @@ def is_core_skill(term: str) -> bool:
     return _tkey(term) in _SKILL_DISPLAY
 
 
-def term_priority(term: str, rel: Callable[[str], bool], keep: set, stated=frozenset()) -> float:
+# A skill inferred from the person's roles (the tools and methods anyone in those jobs uses, the
+# model's read, ``assembler._sort_skills``): on the page only after the person's own material, and
+# the first to make room (Kofi, 2026-12-23).
+INFERRED = 3.5
+
+
+def term_priority(term: str, rel: Callable[[str], bool], keep: set, stated=frozenset(),
+                  inferred=frozenset()) -> float:
     """How strongly a term holds its place on a crowded Skills block, lower holds longer: a job
     term the person supports (0), a term they ADDed themselves (1, their own assertion), a skill
     they STATED in their own profile or resume, or a core tool or method of the curated
@@ -634,6 +684,8 @@ def term_priority(term: str, rel: Callable[[str], bool], keep: set, stated=froze
         return 1
     if k in stated:
         return 2
+    if k in inferred:
+        return INFERRED
     if is_vague_skill(term):
         return 3
     return 2 if is_core_skill(term) else THIN
@@ -761,7 +813,8 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
                 avail: float | None = None, jd_text: str = "", target: float = SKILL_LINE_TARGET,
                 min_lines: int = SKILL_LINES_MIN, max_lines: int = SKILL_LINES_MAX,
                 allow_new_lines: bool = True, keep=(), tidy: bool = True,
-                merge_margin: float = 1.0, stated=()) -> SkillPack:
+                merge_margin: float = 1.0, stated=(), inferred=(),
+                edge: float | None = SKILL_EDGE) -> SkillPack:
     """Arrange the person's skills into at least ``min_lines`` one-line categories and at most
     ``max_lines`` lines in all (a Certifications line counts), each packed as close to the right
     margin as their real terms allow.
@@ -789,6 +842,12 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
     place over thin terms the model read out of their bullets, and one left off for want of
     room takes a thin term's place (``_promote``), on a line of its own kind first, in a
     shorter form ("Python" for "Python (pandas, NumPy)") when the full one cannot fit.
+
+    ``inferred`` (Kofi, 2026-12-23) are real skills that come with the person's roles (the tools
+    and methods anyone in those jobs uses, the model's read): they make a new line only when the
+    person's own material cannot, and finish a line only when no term of theirs lands it. With
+    ``edge`` (default ``SKILL_EDGE``) every line then ENDS at the right edge (``edge_line``): a
+    line short of it takes the term that lands it, or swaps a term for a longer or shorter one.
     """
     from .keywords import term_present
     from .textwidth import TEXTWIDTH_PT
@@ -798,7 +857,8 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
     rel = (lambda t: term_present(_tkey(t) or t, jd)) if jd else (lambda t: False)
     keep_keys = {_tkey(k) for k in keep or () if _tkey(k)}
     stated_keys = {_tkey(k) for k in stated or () if _tkey(k)}
-    prio = lambda t: term_priority(t, rel, keep_keys, stated_keys)
+    inferred_keys = {_tkey(k) for k in inferred or () if _tkey(k)} - stated_keys - keep_keys
+    prio = lambda t: term_priority(t, rel, keep_keys, stated_keys, inferred_keys)
 
     lines: list[_Line] = []
     seen: set[str] = set()
@@ -886,7 +946,7 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
         fill(cat_lines())
 
     # 3. New lines from spare material until there are min_lines, full ones only.
-    if allow_new_lines:
+    def new_lines():
         used_labels = {ln.label for ln in lines}
         while len(cat_lines()) < min_lines and spare:
             made = False
@@ -917,6 +977,23 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
                 spare.sort(key=lambda x: prio(x[0]))
             if not made:
                 break
+
+    # The inferred skills not on the block yet (deduped against it), kept apart from ``spare``:
+    # the person's own material always goes first.
+    have_now = {_tkey(t) for ln in lines for t in ln.terms} | {_tkey(t) for t, _th in spare}
+    extra = [t for t in clean_pool([str(t) for t in inferred or ()],
+                                   {ln.label: ", ".join(ln.terms) for ln in lines})
+             if _tkey(t) in inferred_keys and _tkey(t) not in have_now]
+    if allow_new_lines:
+        new_lines()
+        if len(cat_lines()) < min_lines and extra and tidy:
+            # Their own material makes too few lines: the skills of their roles make the rest.
+            spare.extend((t, skill_theme(t)) for t in extra)
+            spare.sort(key=lambda x: prio(x[0]))
+            new_lines()
+            placed = {_tkey(t) for ln in lines for t in ln.terms}
+            extra = [t for t in extra if _tkey(t) not in placed]
+            spare = [(t, th) for t, th in spare if _tkey(t) not in {_tkey(x) for x in extra}]
 
     # 3b. A line still short may take a neighbouring theme's terms.
     if tidy:
@@ -1050,14 +1127,160 @@ def pack_skills(skills: dict, pool=(), *, width_fn: Callable[[str, list[str]], f
             spare.sort(key=lambda x: prio(x[0]))
             fill(cat_lines(), neighbors=True)
 
+    # 5c. (Kofi, 2026-12-23) Every line ENDS at the right edge: a line short of ``edge`` (or one
+    # that would wrap) takes the term that lands it there, else swaps a term for a longer or
+    # shorter one; the person's own terms first, then the skills of their roles. The person's
+    # stated skills, ADDed terms and job terms keep their place.
+    if tidy and edge:
+        # ``avail`` already holds the packer's margin: a line up to it fits on one line
+        lo, hi = max(float(edge), SKILL_EDGE_AIM) * avail, avail
+        cands = [(t, 0) for t, _th in spare] + [(t, 1) for t in extra]
+        protect = lambda t: prio(t) <= 1 or _tkey(t) in stated_keys
+        for ln in sorted(cat_lines(), key=lambda x: w(x)):
+            if lo <= w(ln) <= hi:
+                continue
+            got = edge_line(ln.label, ln.terms, cands, width_fn=width_fn, lo=lo, hi=hi,
+                            prio=prio, protect=protect, themes=ln.themes)
+            if got is None:
+                continue
+            new, removed, added = got
+            ln.terms = new
+            gone = {_tkey(t) for t in added}
+            cands = [(t, tier) for t, tier in cands if _tkey(t) not in gone]
+            spare = [(t, th) for t, th in spare if _tkey(t) not in gone]
+            for t in removed:
+                inf = _tkey(t) in inferred_keys
+                cands.append((t, 1 if inf else 0))
+                if not inf:
+                    spare.append((t, skill_theme(t)))
+
     # 6. Order: the lines the job asks most about first, fixed lines (certifications) last.
     order = sorted(range(len(lines)), key=lambda i: (lines[i].fixed,
                                                      -sum(1 for t in lines[i].terms if rel(t)), i))
     lines = [lines[i] for i in order]
     out = {ln.label: ", ".join(ln.terms) for ln in lines if ln.terms}
+    bar = max(goal, float(edge) * avail) if (tidy and edge) else goal
     short = [{"label": ln.label, "themes": sorted(ln.themes), "fill": round(w(ln) / avail, 3)}
-             for ln in cat_lines() if w(ln) < goal]
+             for ln in cat_lines() if w(ln) < bar]
     return SkillPack(skills=out, short=short, lines=len(cat_lines()), spare=[t for t, _c in spare])
+
+
+EDGE_CANDS = 40      # edge_line: the candidates it combines (own terms first, then inferred)
+EDGE_TERMS = 10      # ...and the most terms it fills a line to (the width is the real limit)
+
+
+def edge_line(label: str, terms: list[str], cands, *, width_fn: Callable[[str, list[str]], float],
+              lo: float, hi: float, prio: Callable[[str], float], protect: Callable[[str], bool],
+              themes=(), max_terms: int | None = None):
+    """Land one Skills line between ``lo`` and ``hi`` (in ``width_fn`` units): add one or two
+    candidates, or take off one or two terms and put one or two others in their place (a
+    longer or shorter one), until it ends at the right edge without wrapping. ``cands`` is
+    [(term, tier)], tier 0 the person's own terms, 1 the skills inferred from their roles.
+    A term for which ``protect`` is true (their stated skills, ADDed terms, the job's terms)
+    is never taken off. A line that would wrap first sheds its weakest terms.
+
+    The choice, best first: added terms of the line's own kind (its themes or the ones next to
+    them), the person's own terms before inferred ones, the fewest of their own terms taken off,
+    the job's terms added, the fewest changes, and the end closest to the middle of the window.
+    Returns (new terms, terms taken off, terms added), or None when nothing lands it."""
+    from itertools import combinations
+    terms = list(terms)
+    # never more terms than the cap, or than the line already holds when it holds more
+    max_terms = max(EDGE_TERMS if max_terms is None else int(max_terms), len(terms))
+    have = {_tkey(t) for t in terms}
+    pool, seen = [], set()
+    for t, tier in cands or ():
+        k = _tkey(t)
+        if t and k and k not in have and k not in seen:
+            seen.add(k)
+            pool.append((str(t), int(tier)))
+    pool.sort(key=lambda x: (x[1], prio(x[0])))
+    pool = pool[:EDGE_CANDS]
+    own_themes = set(themes or ())
+    near_themes = set().union(*(_NEIGHBORS.get(th, set()) for th in own_themes)) if own_themes else set()
+
+    def off(t) -> float:
+        """0 for the line's own theme, 0.5 for a theme next to it, 1 for any other."""
+        if not own_themes:
+            return 0.0
+        th = skill_theme(t)
+        return 0.0 if th in own_themes else (0.5 if th in near_themes else 1.0)
+
+    empty = width_fn("", [])
+    tw = lambda t: width_fn("", [t]) - empty
+    comma = width_fn("", ["x", "x"]) - width_fn("", ["x"]) - tw("x")
+    step = lambda t: comma + tw(t)               # what one more term adds to a line
+
+    info = {t: (step(t), tier, off(t), prio(t) == 0) for t, tier in pool}
+    add_sets = [()] + [(a,) for a, _t in pool] + list(combinations([a for a, _t in pool], 2))
+    aim = (lo + hi) / 2
+
+    def search(terms, removed):
+        base = width_fn(label, terms)
+        off = [t for t in terms if not protect(t)]
+        # a line that would wrap may lose up to three terms at once (the search picks which)
+        size = 3 if base > hi else 2
+        rem_sets = [rs for n in range(size + 1) for rs in combinations(off, n)]
+        # A concrete term of theirs makes room only for one as strong ("Prophet" never goes for
+        # a vague phrase or an inferred skill).
+        got = _edge_search(label, terms, rem_sets, add_sets, info, base, step, lo, hi, aim,
+                           prio, max_terms, width_fn, 3)
+        return None if got is None else (got[0], removed + got[1], got[2])
+
+    got = search(terms, [])
+    if got is not None:
+        return got
+    # A line too long for that: it sheds its weakest terms (never a protected one) until it fits,
+    # then lands as any other.
+    removed: list[str] = []
+    base = width_fn(label, terms)
+    if base <= hi:
+        return None
+    while base > hi:
+        weak = [t for t in terms if not protect(t)]
+        if not weak or len(terms) <= 1:
+            return None
+        drop = max(weak, key=lambda t: (prio(t), terms.index(t)))
+        terms.remove(drop)
+        removed.append(drop)
+        base = width_fn(label, terms)
+    if lo <= base <= hi:
+        return terms, removed, []
+    return search(terms, removed) or (terms, removed, [])
+
+
+def _edge_search(label, terms, rem_sets, add_sets, info, base, step, lo, hi, aim, prio, max_terms,
+                 width_fn, floor_cut):
+    found = []
+    for rs in rem_sets:
+        if len(terms) - len(rs) < 1:
+            continue
+        w_r = base - sum(step(r) for r in rs)
+        # what taking these off costs: an inferred term least, then a vague phrase, then a
+        # concrete term of the person's
+        lost = sum(INFERRED + 0.5 - min(prio(r), INFERRED) for r in rs)
+        floor = min((prio(r) for r in rs), default=INFERRED)
+        for ad in add_sets:
+            if not rs and not ad:
+                continue
+            if floor < floor_cut and not any(prio(a) <= floor for a in ad):
+                continue
+            if len(terms) - len(rs) + len(ad) > max_terms:
+                continue
+            ww = w_r + sum(info[a][0] for a in ad)
+            if not (lo <= ww <= hi):
+                continue
+            tier = max((info[a][1] for a in ad), default=0)
+            offk = sum(info[a][2] for a in ad)
+            jd_n = -sum(1 for a in ad if info[a][3])
+            found.append(((offk, tier, lost, jd_n, len(ad) + len(rs), abs(ww - aim)), rs, ad))
+    found.sort(key=lambda x: x[0])
+    for _cost, rs, ad in found[:12]:
+        new = [t for t in terms if t not in rs] + list(ad)
+        ww = width_fn(label, new)                # exact, not the sum of steps
+        if lo <= ww <= hi:
+            return new, list(rs), list(ad)
+    return None
 
 
 def _short_form(term: str) -> str:
@@ -1163,7 +1386,7 @@ def _family_affinity(term: str, label: str, terms: list[str]) -> int:
 
 
 def place_term(skills: dict, term: str, *, width_fn: Callable[[str, list[str]], float] = estimate_width,
-               avail: float | None = None, jd_text: str = "", keep=()) -> TermPlacement:
+               avail: float | None = None, jd_text: str = "", keep=(), weak=()) -> TermPlacement:
     """Put ONE term the person added on the best-fitting Skills line, in its own wording.
 
     The line is chosen by theme (``skill_theme`` against ``line_themes``: its own theme first,
@@ -1173,7 +1396,8 @@ def place_term(skills: dict, term: str, *, width_fn: Callable[[str, list[str]], 
     terms from the end (never a job term while another can go); the caller keeps those in the
     person's material. One visible entry per term; certification and language lines are never
     touched. With no category line at all, the term starts a line named for its theme. Terms in
-    ``keep`` (skills the person added earlier) are shed last, after every other term."""
+    ``keep`` (skills the person added earlier) are shed last, after every other term; terms in
+    ``weak`` (skills inferred from their roles, not their own words) go first (2026-12-23)."""
     from .keywords import term_present
     from .textwidth import TEXTWIDTH_PT
     from .keywords import is_requirement
@@ -1224,6 +1448,7 @@ def place_term(skills: dict, term: str, *, width_fn: Callable[[str, list[str]], 
         return (group, -aff, tier, width_fn(label, terms))
 
     kept = {_tkey(k) for k in keep or ()}
+    weak_keys = {_tkey(k) for k in weak or ()} - kept
 
     def shed_for(label: str, terms: list[str]) -> tuple[list[str], list[str]]:
         new = insert(terms)
@@ -1231,7 +1456,8 @@ def place_term(skills: dict, term: str, *, width_fn: Callable[[str, list[str]], 
         while not fits(label, new) and len(new) > 1:
             movable = [t for t in new if t != term]
             free = [t for t in movable if _tkey(t) not in kept] or movable
-            drop = next((t for t in reversed(free) if not rel(t)), free[-1])
+            drop = next((t for t in reversed(free) if _tkey(t) in weak_keys and not rel(t)),
+                        None) or next((t for t in reversed(free) if not rel(t)), free[-1])
             new.remove(drop)
             shed.insert(0, drop)
         return new, shed
@@ -1460,7 +1686,7 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
               rounds: int = FIT_ROUNDS, fit_bullets: bool = True,
               jobname: str = "cv", trimmed: dict | None = None,
               fill_goal: float | None = None, skill_cap: int = SKILL_LINES_MAX,
-              skill_keep=(), skill_stated=()) -> FitOutcome:
+              skill_keep=(), skill_stated=(), skill_inferred=()) -> FitOutcome:
     """Measure the compiled page and fix the lines that stop short, for up to ``rounds``
     rounds. Each round: repack the Skills block with widths calibrated to the real page, and
     ask the model to fill or trim each short bullet to a measured character window; compile;
@@ -1480,6 +1706,8 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
     ``skill_cap``: the most lines the Skills block may hold (a Certifications line counts);
     ``skill_keep``: terms the person ADDed, which a repack never sheds while another can go;
     ``skill_stated``: the skills the person stated, held over thin terms (``pack_skills``).
+    ``skill_inferred``: real skills that come with their roles (``pack_skills`` ``inferred``),
+    used only where their own material cannot land a line at the edge.
     """
     from .fact_gate import gate_rewrite
     from .fact_gate import known_material
@@ -1526,7 +1754,8 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
             pack = pack_skills(cand["skills"], pool,
                                width_fn=lambda lab, terms: k * estimate_width(lab, terms),
                                avail=best_rep.width - 1.5, jd_text=jd_text,
-                               max_lines=skill_cap, keep=skill_keep, stated=skill_stated)
+                               max_lines=skill_cap, keep=skill_keep, stated=skill_stated,
+                               inferred=skill_inferred)
             if pack.skills != cand["skills"]:
                 round_changes.append({"kind": "skills", "label": "Skills",
                                       "before": dict(cand["skills"]), "after": dict(pack.skills)})
@@ -1620,7 +1849,7 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
                                  width_fn=lambda lab, terms: k * estimate_width(lab, terms),
                                  avail=best_rep.width - 1.5, jd_text=jd_text,
                                  allow_new_lines=False, keep=skill_keep, stated=skill_stated,
-                                 min_lines=0,
+                                 inferred=skill_inferred, min_lines=0,
                                  max_lines=min(skill_cap, max(1, len(best_p["skills"]))))
                 safe["skills"] = p2.skills
             cand = safe
@@ -1673,3 +1902,99 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
 
     out.profile, out.result, out.after = best_p, best_r, best_rep
     return out
+
+
+# --------------------------------------------------------------------------- #
+# The Skills edge pass: every line ends at the right edge, measured on the page
+# --------------------------------------------------------------------------- #
+
+SKILL_EDGE_ROUNDS = 4
+
+
+def _skill_score(rep: LineReport) -> tuple:
+    """Higher is better: no wrapped line, then lines at the edge, then how far the lines reach."""
+    sk = [i for i in rep.skills if not _FIXED_LABEL.search(i.label)]
+    return (-sum(1 for i in sk if i.lines > 1), sum(1 for i in sk if i.ok()),
+            round(sum(min(1.0, i.last_fill) for i in sk if i.lines == 1), 4))
+
+
+def fit_skill_edges(profile: dict, result, *, render: Callable[[dict], str],
+                    compile_fn: Callable[[str, str], object], is_clean: Callable[[object], bool],
+                    pool=(), inferred=(), jd_text: str = "", keep=(), stated=(),
+                    jobname: str = "cv", rounds: int = SKILL_EDGE_ROUNDS):
+    """(Kofi, 2026-12-23) Every Skills line ENDS at the right edge of the compiled page: its last
+    item at ``SKILL_EDGE`` of the width or more, never wrapping. Measured, not estimated: each
+    round reads the page, sizes each short or wrapped line with ITS OWN measured width ratio
+    (glyph mix differs by line), lands it with ``edge_line`` (the person's own terms in ``pool``
+    first, then the ``inferred`` skills of their roles; stated skills, ADDed terms in ``keep``
+    and the job's terms never come off), compiles, and keeps the round only when the page stays
+    clean and more lines reach the edge. A one-line Skills line changes no height, so the page's
+    fill and bullets are untouched.
+
+    Returns (profile, result, report, removed): ``removed`` are the person's own terms taken off
+    a line (the caller keeps them in their material)."""
+    from .keywords import term_present
+    rep = measure(getattr(result, "pdf_path", None), profile)
+    removed_all: list[str] = []
+    if not rep.items or not rep.width or not isinstance(profile.get("skills"), dict):
+        return profile, result, rep, removed_all
+    jd = str(jd_text or "")
+    rel = (lambda t: term_present(_tkey(t) or t, jd)) if jd else (lambda t: False)
+    keep_keys = {_tkey(k) for k in keep or () if _tkey(k)}
+    stated_keys = {_tkey(k) for k in stated or () if _tkey(k)}
+    inf_keys = {_tkey(k) for k in inferred or () if _tkey(k)} - stated_keys - keep_keys
+    prio = lambda t: term_priority(t, rel, keep_keys, stated_keys, inf_keys)
+    protect = lambda t: prio(t) <= 1 or _tkey(t) in stated_keys
+    best_p, best_r, best_rep = profile, result, rep
+    tried: set = set()
+    for rnd in range(max(0, int(rounds))):
+        todo = [i for i in best_rep.skills if not _FIXED_LABEL.search(i.label) and not i.ok()]
+        if not todo:
+            break
+        k_all = calibrate(best_rep)
+        cand = copy.deepcopy(best_p)
+        sk = cand["skills"]
+        on = {_tkey(t) for v in sk.values() for t in split_terms(v)}
+        own = clean_pool([str(t) for t in pool or () if _tkey(t) not in inf_keys], sk)
+        extra = clean_pool([str(t) for t in inferred or () if _tkey(t) in inf_keys], sk)
+        cands = [(t, 0) for t in own if _tkey(t) not in on] + \
+                [(t, 1) for t in extra if _tkey(t) not in on]
+        changed = False
+        removed: list[str] = []
+        for it in sorted(todo, key=lambda i: (-i.lines, i.last_fill)):
+            terms = split_terms(sk.get(it.label, ""))
+            if not terms:
+                continue
+            est = estimate_width(it.label, terms)
+            k = (it.last_width / est) if (it.lines == 1 and est > 40 and it.last_width > 0) else k_all
+            avail = best_rep.width
+            got = edge_line(it.label, terms, cands, width_fn=lambda lab, ts: k * estimate_width(lab, ts),
+                            lo=SKILL_EDGE_AIM * avail, hi=SKILL_EDGE_MAX * avail, prio=prio,
+                            protect=protect, themes=line_themes(it.label, terms))
+            if got is None:
+                continue
+            new, gone, added = got
+            key = (it.label, tuple(new))
+            if key in tried:
+                continue
+            tried.add(key)
+            sk[it.label] = ", ".join(new)
+            changed = True
+            taken = {_tkey(t) for t in added}
+            cands = [(t, tier) for t, tier in cands if _tkey(t) not in taken]
+            cands += [(t, 1 if _tkey(t) in inf_keys else 0) for t in gone]
+            removed += [t for t in gone if _tkey(t) not in inf_keys]
+        if not changed:
+            break
+        _say("linefit", "Fitting the page", "by running every skills line to the right edge",
+             detail=f"round {rnd + 1} of {rounds}")
+        r = compile_fn(render(cand), f"{jobname}-edge{rnd}")
+        if not is_clean(r):
+            continue
+        new_rep = measure(r.pdf_path, cand)
+        if _skill_score(new_rep) > _skill_score(best_rep):
+            best_p, best_r, best_rep = cand, r, new_rep
+            removed_all += removed
+    shown = {_tkey(t) for v in (best_p.get("skills") or {}).values() for t in split_terms(v)}
+    removed_all = [t for t in dict.fromkeys(removed_all) if _tkey(t) not in shown]
+    return best_p, best_r, best_rep, removed_all

@@ -2121,6 +2121,11 @@ class AssembleResult:
     # Each bullet on the page -> the person's own bullet it came from (a rewrite, a resize, a
     # part of a split); a bullet written for the page maps to itself.
     origins: dict = field(default_factory=dict)
+    # (2026-12-23) The model's read of the Skills candidates (``_sort_skills``): the ones it
+    # called work topics (kept off Skills), and the skills inferred from the person's roles
+    # (the first to make room when the person adds a skill).
+    skill_topics: list = field(default_factory=list)
+    skill_inferred: list = field(default_factory=list)
 
     @property
     def written(self) -> list:
@@ -3368,6 +3373,81 @@ def _fit_to_page(preamble, used: dict, sections, workdir: Path, jobname: str,
     return attempts, result
 
 
+def _sort_skills(llm, profile: dict, pool, jd_text: str, *, stated=(), keep=()) -> tuple:
+    """(Kofi, 2026-12-23) Only real skills on Skills, and enough of them to run every line to the
+    edge. One model read (``llm.sort_skills``) of every candidate (the block and the pool):
+    which are work topics, not skills ("driver capacity", "service levels" printed as skills on
+    his Mercy Health page), and which real skills the person's roles come with (the tools and
+    methods anyone in those jobs uses, inferred freely). A skill the person stated or ADDed is
+    never called a topic. An inferred skill the JOB names is left off: the person is asked about
+    those ("Add to your resume"), never given them silently.
+
+    Returns (skills block without topics, pool without topics, inferred skills, topics)."""
+    from . import linefit as _lf
+    from .keywords import is_requirement, term_present
+    skills = profile.get("skills") if isinstance(profile.get("skills"), dict) else {}
+    read = getattr(llm, "sort_skills", None)
+    if not callable(read) or (not skills and not pool):
+        return skills, list(pool or ()), [], []
+    cands, seen = [], set()
+    for lab, v in skills.items():
+        if _lf._FIXED_LABEL.search(str(lab)):
+            continue
+        for t in _lf.split_terms(v):
+            if _lf._tkey(t) and _lf._tkey(t) not in seen:
+                seen.add(_lf._tkey(t))
+                cands.append(t)
+    for t in pool or ():
+        t = str(t).strip()
+        if t and _lf._tkey(t) not in seen:
+            seen.add(_lf._tkey(t))
+            cands.append(t)
+    roles = []
+    for _rank, e, r in ranked_roles(profile):
+        bl = " ".join(str(b.get("text") if isinstance(b, dict) else b) for b in r.get("bullets") or [])
+        roles.append(f"{r.get('title') or ''} at {e.get('org') or e.get('company') or ''}: {bl}")
+    for p in profile.get("projects") or []:
+        if isinstance(p, dict):
+            tools = str(p.get("tools") or p.get("tech") or "")
+            bl = " ".join(str(b) for b in p.get("bullets") or [])
+            roles.append(f"Project {p.get('title') or p.get('name') or p.get('org') or ''}"
+                         f"{' (' + tools + ')' if tools else ''}: {bl}")
+    try:
+        got = read(cands, roles, jd_text) or {}
+    except Exception:                                   # noqa: BLE001 - the build goes on without it
+        got = {}
+    held = {_lf._tkey(t) for t in list(stated or ()) + list(keep or ()) if _lf._tkey(t)}
+    topics = [str(t) for t in got.get("topics") or []
+              if _lf._tkey(t) and _lf._tkey(t) not in held]
+    gone = {_lf._tkey(t) for t in topics}
+    block = {}
+    for lab, v in skills.items():
+        if _lf._FIXED_LABEL.search(str(lab)):
+            block[lab] = v
+            continue
+        keep_terms = [t for t in _lf.split_terms(v) if _lf._tkey(t) not in gone]
+        if keep_terms:
+            block[lab] = ", ".join(keep_terms)
+    pool_out = [t for t in pool or () if _lf._tkey(t) not in gone]
+    groups = got.get("inferred") if isinstance(got.get("inferred"), dict) else {}
+    jd = str(jd_text or "")
+    inferred, hints = [], {}
+    for g, items in groups.items():
+        for t in items or ():
+            t = _lf.skill_case(str(t).strip())      # written the way their own skills are
+            k = _lf._tkey(t)
+            if (not k or k in seen or is_requirement(t) or t.count("(") != t.count(")")
+                    or (jd and term_present(t, jd))):
+                continue
+            seen.add(k)
+            inferred.append(t)
+            hints.setdefault(g, []).append(t)
+    _lf.add_theme_hints(hints)
+    if topics:
+        _fill_log(step="skills-topics", label="skills", why=topics[:20])
+    return block, pool_out, inferred, topics
+
+
 def assemble_cv(
     template_source: str,
     profile: dict,
@@ -3443,6 +3523,14 @@ def assemble_cv(
     # or one the person ADDed (``skill_keep``) while another can go (linefit.cap_skill_block).
     from . import linefit as _lfm
     cap = int(skill_cap or _lfm.SKILL_LINES_MAX)
+    # Only real skills (the model's read: no work topics) and the skills the person's roles come
+    # with, for running every line to the edge (``_sort_skills``). A fresh build only: a rebuild
+    # after the person's own edit keeps their block as they left it.
+    skill_topics: list = []
+    skill_inferred: list = []
+    if fit_lines and llm is not None and isinstance(full_profile.get("skills"), dict):
+        full_profile["skills"], skill_pool, skill_inferred, skill_topics = _sort_skills(
+            llm, full_profile, skill_pool, jd_text, stated=skill_stated, keep=skill_keep)
     if isinstance(full_profile.get("skills"), dict):
         full_profile["skills"] = _lfm.cap_skill_block(
             _lfm.clean_skill_block(full_profile["skills"]), cap, jd_text=jd_text, keep=skill_keep,
@@ -3561,7 +3649,8 @@ def assemble_cv(
             known=known_material(*gate_material), known_figures=source_figures(*gate_material),
             origins=origins, rounds=_lf.FIT_ROUNDS if fit_rounds is None else fit_rounds,
             fit_bullets=llm is not None, jobname=jobname, fill_goal=FILL_GOAL,
-            skill_cap=cap, skill_keep=skill_keep, skill_stated=skill_stated)
+            skill_cap=cap, skill_keep=skill_keep, skill_stated=skill_stated,
+            skill_inferred=skill_inferred)
         if fo.result is not result:
             used, result = fo.profile, fo.result
         # The packer may have drawn a near-duplicate from the pool ("Excel" next to "Microsoft
@@ -3735,6 +3824,29 @@ def assemble_cv(
                                        known=known_material(*gate_material, jd_text),
                                        known_figures=source_figures(*gate_material))
 
+    # EVERY SKILLS LINE ENDS AT THE RIGHT EDGE (Kofi, 2026-12-23), last, on the finished page:
+    # measured per line, a short or wrapped line takes the term that lands it (the person's own
+    # first, then the skills of their roles) or swaps one for a longer or shorter one. A one-line
+    # Skills line changes no height, so the bullets and the fill above are untouched.
+    if fit_lines and result and result.ok and result.pages == 1 and isinstance(used.get("skills"), dict):
+        from . import linefit as _lf
+        from .fact_gate import known_material
+
+        def _edge_clean(r):
+            return bool(r and r.ok and r.pages == 1 and r.overfull_count == 0
+                        and not (r.fill_ratio and r.fill_ratio > MAX_FILL))
+        known = known_material(*gate_material)
+        own = [t for t in skill_pool or () if _lf.supported_term(str(t), known)]
+        used, result, _rep, _gone = _lf.fit_skill_edges(
+            used, result,
+            render=lambda p: render_cv(preamble, p, sections, probe=True, headings=headings),
+            compile_fn=lambda tex, name: compile_tex(tex, workdir, jobname=name),
+            is_clean=_edge_clean, pool=own, inferred=skill_inferred, jd_text=jd_text,
+            keep=skill_keep, stated=skill_stated, jobname=jobname)
+        if line_fit is not None and _rep.items:
+            line_fit, line_gaps = _rep.as_dict(), _lf.FitOutcome(
+                profile=used, result=result, before=_rep, after=_rep).gaps()
+
     # The grow, fill and restore passes compile under side jobnames (-full, -fill, -restore).
     # Whatever won must also exist under the REAL jobname, because that is the file the app serves (/api/cv.pdf?job=...);
     # without this the chat reported the grown page's fill while the viewer showed the first,
@@ -3820,6 +3932,8 @@ def assemble_cv(
         bullet_notes=bullet_notes,
         origins=dict(origins),
         fact_fixes=fact_fixes,
+        skill_topics=skill_topics,
+        skill_inferred=skill_inferred,
     )
 
 

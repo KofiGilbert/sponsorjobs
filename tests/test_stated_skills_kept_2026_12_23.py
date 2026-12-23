@@ -96,7 +96,7 @@ def test_a_stated_skill_takes_a_thin_terms_place_when_no_line_has_room():
     for t in out.spare:                            # what left the page was thin, never stated
         assert term_priority(t, rel, set(), {"snowflake cortex"}) > 2, (t, out.skills)
     # without the stated mark it stays off: a concrete term the model read holds equally
-    plain = pack_skills(copy.deepcopy(block), stated, jd_text=JD)
+    plain = pack_skills(copy.deepcopy(block), stated, jd_text=JD, edge=None)
     assert "Snowflake Cortex" in plain.spare, plain.skills
 
 
