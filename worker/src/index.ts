@@ -53,8 +53,8 @@ import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
 import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
-import { packGrant, passGrant, recordGrant, reverseGrant } from "./refunds";
-import { applySubscriptionEvent, customerOf, freeSwitchPreview, liveSub, paidAbove, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
+import { reverseGrant } from "./refunds";
+import { applySubscriptionEvent, customerOf, endLapsedStudentPrice, freeSwitchPreview, liveSub, paidAbove, portalUrl, previewSwitch, setCanceling, subById, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import { createConversation, endConversation, transcript } from "./tavus";
 import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate } from "./support";
@@ -929,14 +929,20 @@ const billingCancel = withBilling(async ({ req, env, now }, b) => {
   }
 });
 
-/** Undo a cancellation while the paid period is still running: the plan renews again. */
+/** Undo a cancellation while the paid period is still running: the plan renews again. The renewal
+ * it brings back passes the student check like any other: a student price whose school check will
+ * have run out by then renews at the Standard price (subscriptions.endLapsedStudentPrice). */
 const billingResume = withBilling(async ({ req, env, now }, b) => {
   const user = await identify(req, env);
   if (!user) return noUser();
+  if (!billingFor(env, user)) return billingOff();       // test mode, not a named tester
   const row = await liveSub(env.DB, user);
   if (!row) return noPlan();
   try {
-    return json({ subscription: subView(await setCanceling(env, b, row, false, now)) });
+    const after = await setCanceling(env, b, row, false, now);
+    if (!after) return json({ subscription: null });
+    const renews = await endLapsedStudentPrice(env, b, after, user, after.plan, after.current_period_end || now, now);
+    return json({ subscription: subView(renews === after.plan ? after : await subById(env.DB, after.id)) });
   } catch (err) {
     return stripeFailed("resume", err);
   }
@@ -949,6 +955,7 @@ const billingResume = withBilling(async ({ req, env, now }, b) => {
 const billingSwitch = withBilling(async ({ req, env, now, nowMs }, b) => {
   const user = await identify(req, env);
   if (!user) return noUser();
+  if (!billingFor(env, user)) return billingOff();       // test mode, not a named tester
   const row = await liveSub(env.DB, user);
   if (!row) return noPlan();
   const bd = await body(req);
@@ -960,8 +967,14 @@ const billingSwitch = withBilling(async ({ req, env, now, nowMs }, b) => {
   if (target === row.plan) return json({ error: "you are on that plan", reason: "same_plan" }, 400);
   if (row.cancel_at_period_end) return json({ error: "renew your plan first", reason: "canceling" }, 409);
   if (!PLANS[target] || !b.planPrices[target]) return json({ error: "that plan is not on sale", reason: "not_on_sale" }, 400);
-  if (tier === "student" && !studentEligible(await studentRow(env.DB, user), now)) {
+  // The student price is first charged at the renewal, so the school check must still hold then.
+  if (tier === "student" && !studentEligible(await studentRow(env.DB, user), Math.max(now, row.current_period_end || 0))) {
     return json({ error: "confirm a school email first", reason: "student_required" }, 403);
+  }
+  // A renewal that failed is not paid for: a move up would charge only the difference for a period
+  // the plan never paid. Update the card first (the billing portal), then switch.
+  if (row.status === "past_due" && switchIsUp(row.plan, target)) {
+    return json({ error: "your last payment failed; update your card first", reason: "payment_failed" }, 409);
   }
   // {preview: true} on a move to a dearer plan: what it charges today, nothing changes yet.
   // The switch itself may pass back the preview's proration_date (if it is recent) so the charge
@@ -995,6 +1008,7 @@ const billingSwitch = withBilling(async ({ req, env, now, nowMs }, b) => {
 const billingPortal = withBilling(async ({ req, env }, b) => {
   const user = await identify(req, env);
   if (!user) return noUser();
+  if (!billingFor(env, user)) return billingOff();       // test mode, not a named tester
   const customer = await customerOf(env.DB, user);
   if (!customer) return noPlan();
   try {
@@ -1086,15 +1100,16 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
     console.log("billing webhook: a grant for a deleted account; ignored");
     return json({ received: true });
   }
-  if (g?.kind === "pass") {
-    await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
-    if (g.paymentIntent) await recordGrant(env.DB, passGrant(g.paymentIntent, g.user, g.pass), now);
+  // Test mode: a test-card payment is honoured only for an account that is a named tester now.
+  if (g && !billingFor(env, g.user)) {
+    console.log("billing webhook: a test-mode payment for an account that is not a named tester; ignored");
+    return json({ received: true });
   }
+  // Each grant records what it gave under its payment (or its checkout session) in the same batch,
+  // so a refund or a dispute of that payment takes back exactly that (src/refunds.ts).
+  if (g?.kind === "pass") await grantPassOnce(env.DB, g.key, g.user, g.pass, now, g.paymentIntent || g.key);
   // Paid is paid: a pack is granted even if the pass happened to end between checkout and payment.
-  else if (g?.kind === "credit") {
-    await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
-    if (g.paymentIntent) await recordGrant(env.DB, packGrant(g.paymentIntent, g.user, g.seconds), now);
-  }
+  else if (g?.kind === "credit") await addCreditOnce(env.DB, g.key, g.user, g.seconds, now, g.paymentIntent || g.key);
   // Credit for the wallet: one lot per checkout session, expiring in 12 months.
   else if (g?.kind === "wallet") await addCreditLotOnce(env.DB, g.key, g.user, g.cents, now, g.paymentIntent);
   else if (reversalFor(event)) await applyCreditReversal(env, b, event);

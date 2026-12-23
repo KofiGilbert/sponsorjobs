@@ -202,7 +202,8 @@ export async function settleLlm(db: D1Database, user: string, bucket: LlmBucket,
       // A failed call: drop the row the hold created if nothing else is counted on it.
       await db.prepare(
         "DELETE FROM usage WHERE user = ? AND period = ? AND llm_tokens = 0 AND avatar_used = 0 AND packages = 0 " +
-        "AND pass_packages = 0 AND recorded_interviews = 0 AND agent_finishes = 0 AND project_builds = 0").bind(user, period).run();
+        "AND pass_packages = 0 AND recorded_interviews = 0 AND agent_finishes = 0 AND project_builds = 0 " +
+        "AND build_returns = 0").bind(user, period).run();
     }
     return row?.llm_tokens ?? 0;
   }
@@ -362,8 +363,13 @@ export async function takeRecorded(db: D1Database, user: string, period: string,
 }
 
 /** How long after it started a counted project build may be given back (it failed before making
- * any files). A build takes minutes; this leaves room for retries and a slow network. */
-export const BUILD_RETURN_SECONDS = 6 * 3600;
+ * any files). A build that fails before making files fails in its first minutes. */
+export const BUILD_RETURN_SECONDS = 30 * 60;
+
+/** How many counted builds an account may be given back in one calendar month. The server cannot
+ * see whether a build failed (the app says so), so give-backs are capped: the month's allowance
+ * can grow by at most this many, however often the app asks. */
+export const BUILD_RETURNS_PER_MONTH = 2;
 
 /** Count one project build on a paid plan this month, unless the plan's allowance is used up
  * (one guarded statement, like takeFinish), and record a claim for it so it can be given back
@@ -386,17 +392,25 @@ export async function takeBuild(db: D1Database, user: string, period: string, al
 }
 
 /** Give back one counted project build: only the account that started it, only once, only within
- * BUILD_RETURN_SECONDS, and into the month it was counted in (never below zero). Returns whether
- * it was given back. */
+ * BUILD_RETURN_SECONDS, at most BUILD_RETURNS_PER_MONTH in a month, and into the month it was
+ * counted in (never below zero). One batch: the claim is marked only when that month's row has a
+ * give-back left, and the row changes only when the claim was marked. Returns whether it was given
+ * back. */
 export async function returnBuild(db: D1Database, user: string, claim: string, now: number): Promise<boolean> {
   if (!claim) return false;
-  const row = await db.prepare(
-    "UPDATE build_claims SET returned_at = ? WHERE id = ? AND user = ? AND returned_at IS NULL AND created >= ? " +
-    "RETURNING period").bind(now, claim, user, now - BUILD_RETURN_SECONDS).first<{ period: string }>();
-  if (!row) return false;
-  await db.prepare("UPDATE usage SET project_builds = MAX(0, project_builds - 1) WHERE user = ? AND period = ?")
-    .bind(user, row.period).run();
-  return true;
+  const c = await db.prepare("SELECT period FROM build_claims WHERE id = ? AND user = ? AND returned_at IS NULL AND created >= ?")
+    .bind(claim, user, now - BUILD_RETURN_SECONDS).first<{ period: string }>();
+  if (!c) return false;
+  const [marked] = await db.batch([
+    db.prepare(
+      "UPDATE build_claims SET returned_at = ?1 WHERE id = ?2 AND user = ?3 AND returned_at IS NULL AND created >= ?4 " +
+      "AND EXISTS (SELECT 1 FROM usage WHERE user = ?3 AND period = ?5 AND project_builds > 0 AND build_returns < ?6)")
+      .bind(now, claim, user, now - BUILD_RETURN_SECONDS, c.period, BUILD_RETURNS_PER_MONTH),
+    db.prepare(
+      "UPDATE usage SET project_builds = project_builds - 1, build_returns = build_returns + 1 " +
+      "WHERE user = ? AND period = ? AND changes() = 1").bind(user, c.period),
+  ]);
+  return (marked!.meta.changes ?? 0) > 0;
 }
 
 /** Count one application the apply agent finishes this month, unless the plan's allowance is
@@ -621,64 +635,93 @@ const markProcessed = (db: D1Database, key: string, now: number) =>
 /** Start or extend a pass, once per `key`; returns false when the key was already applied.
  * Same rules as Meter.grant_pass: while a pass is active the end date moves out by the new pass's
  * days and its allowances are ADDED (stacking; the longer pass's name is kept as the label);
- * otherwise a fresh period starts now (leftovers of an expired pass are not revived). */
+ * otherwise a fresh period starts now (leftovers of an expired pass are not revived), in a new
+ * users.grant_epoch. `grantId` (the payment, for a purchase) records what this grant gave in
+ * paid_grants in the same batch, so a refund or a dispute of that payment can find it
+ * (src/refunds.ts); an admin's gift passes none. */
 export async function grantPassOnce(db: D1Database, key: string, user: string, passName: string,
-                                    now: number): Promise<boolean> {
+                                    now: number, grantId: string | null = null): Promise<boolean> {
   const plan = PLANS[passName];
   if (!plan || plan.days <= 0) throw new Error(`unknown pass: ${passName}`);
   const passList = PASSES.map((n) => `'${n}'`).join(", ");      // our own constants, not input
   const curDays = `(CASE users.plan ${PASSES.map((n) => `WHEN '${n}' THEN ${PLANS[n]!.days}`).join(" ")} ELSE 0 END)`;
-  const active = `(users.plan IN (${passList}) AND users.pass_until > ?4)`;
-  const [grant] = await db.batch([
+  const activeOf = (t: string) => `(${t}.plan IN (${passList}) AND ${t}.pass_until > ?4)`;
+  const active = activeOf("users");
+  const stmts = [
     db.prepare(
-      `INSERT INTO users(user, plan, pass_until, pass_seconds, pass_packages)
-       SELECT ?2, ?3, ?4 + ?5, ?6, ?7 WHERE ${notProcessed}
+      `INSERT INTO users(user, plan, pass_until, pass_seconds, pass_packages, grant_epoch)
+       SELECT ?2, ?3, ?4 + ?5, ?6, ?7, 1 WHERE ${notProcessed}
        ON CONFLICT(user) DO UPDATE SET
          plan = CASE WHEN ${active} AND ${curDays} >= ?8 THEN users.plan ELSE excluded.plan END,
          pass_until = CASE WHEN ${active} THEN users.pass_until + ?5 ELSE excluded.pass_until END,
          pass_seconds = CASE WHEN ${active} THEN MAX(0, users.pass_seconds + ?6) ELSE ?6 END,
-         pass_packages = CASE WHEN ${active} THEN MAX(0, users.pass_packages + ?7) ELSE ?7 END`,
+         pass_packages = CASE WHEN ${active} THEN MAX(0, users.pass_packages + ?7) ELSE ?7 END,
+         grant_epoch = CASE WHEN ${active} THEN users.grant_epoch ELSE users.grant_epoch + 1 END`,
     ).bind(key, user, passName, now, plan.days * DAY_SECONDS, plan.avatarSecondsIncluded,
            plan.packages, plan.days),
     markProcessed(db, key, now),
-  ]);
-  return (grant!.meta.changes ?? 0) > 0;
+  ];
+  if (grantId) {
+    // Before the account row changes, from the same snapshot: the epoch this grant lands in.
+    stmts.unshift(db.prepare(
+      `INSERT INTO paid_grants(payment_intent, user, kind, plan, seconds, packages, days, period_end, chain, at)
+       SELECT ?9, ?2, 'pass', ?3, ?6, ?7, ?8, 0,
+              CASE WHEN u.user IS NOT NULL AND ${activeOf("u")} THEN u.grant_epoch ELSE COALESCE(u.grant_epoch, 0) + 1 END, ?4
+       FROM (SELECT 1) LEFT JOIN users u ON u.user = ?2 WHERE ${notProcessed}
+       ON CONFLICT(payment_intent) DO NOTHING`,
+    ).bind(key, user, passName, now, plan.days * DAY_SECONDS, plan.avatarSecondsIncluded, plan.packages, plan.days, grantId));
+  }
+  const res = await db.batch(stmts);
+  return (res[grantId ? 1 : 0]!.meta.changes ?? 0) > 0;
 }
 
 /** Add purchased interview seconds (a pack), once per `key`; they never expire. Returns false when
- * the key was already applied. */
+ * the key was already applied. `grantId` (the payment) records the grant for refunds, as above. A
+ * balance below zero (seconds a refund took back while they were held in a room, then used) is
+ * paid off first. */
 export async function addCreditOnce(db: D1Database, key: string, user: string, seconds: number,
-                                    now: number): Promise<boolean> {
-  const [grant] = await db.batch([
+                                    now: number, grantId: string | null = null): Promise<boolean> {
+  const stmts = [
     db.prepare(
       `INSERT INTO users(user, credit_seconds) SELECT ?2, MAX(0, ?3) WHERE ${notProcessed}
-       ON CONFLICT(user) DO UPDATE SET credit_seconds = MAX(0, users.credit_seconds + ?3)`,
+       ON CONFLICT(user) DO UPDATE SET credit_seconds = users.credit_seconds + MAX(0, ?3)`,
     ).bind(key, user, Math.trunc(seconds)),
     markProcessed(db, key, now),
-  ]);
-  return (grant!.meta.changes ?? 0) > 0;
+  ];
+  if (grantId) {
+    stmts.unshift(db.prepare(
+      `INSERT INTO paid_grants(payment_intent, user, kind, plan, seconds, packages, days, period_end, chain, at)
+       SELECT ?4, ?2, 'pack', '', MAX(0, ?3), 0, 0, 0, 0, ?5 WHERE ${notProcessed}
+       ON CONFLICT(payment_intent) DO NOTHING`).bind(key, user, Math.trunc(seconds), grantId, now));
+  }
+  const res = await db.batch(stmts);
+  return (res[grantId ? 1 : 0]!.meta.changes ?? 0) > 0;
 }
 
 /** Start the paid period of a renewing plan, once per `key` (the Stripe invoice id); returns false
  * when the key was already applied. The period ends at `periodEnd` (Stripe's period end for that
- * invoice) and its allowances are the plan's, refilled: nothing rolls over from the last period.
- * Two exceptions, both in the same single statement:
+ * invoice) and its allowances are the plan's, refilled: nothing rolls over from the last period,
+ * and it starts a new users.grant_epoch. Two exceptions, both in the same single statement:
  *   - a one-time pass still running is not lost: its remaining interviews and packages are added
- *     to the first period, and access runs to whichever ends later;
+ *     to the first period, and access runs to whichever ends later (the same epoch);
  *   - an invoice for a period that is not newer than the one already applied (a late delivery)
- *     changes nothing, so an old event can never shorten or refill a newer period. */
+ *     changes nothing, so an old event can never shorten or refill a newer period.
+ * `grantId` (the payment, or "invoice:<id>" when the invoice does not name it) records what the
+ * period gave in paid_grants in the same batch; a late delivery records nothing (it gave nothing). */
 export async function grantSubscriptionPeriodOnce(db: D1Database, key: string, user: string, planName: string,
-                                                  periodEnd: number, now: number): Promise<boolean> {
+                                                  periodEnd: number, now: number,
+                                                  grantId: string | null = null): Promise<boolean> {
   const plan = PLANS[planName];
   if (!plan || !SUBSCRIPTION_PLANS.includes(planName)) throw new Error(`unknown plan: ${planName}`);
   const subs = SUBSCRIPTION_PLANS.map((n) => `'${n}'`).join(", ");     // our own constants, not input
   const passes = ONE_TIME_PASSES.map((n) => `'${n}'`).join(", ");
-  const stale = `(users.plan IN (${subs}) AND users.pass_until >= ?4)`;
-  const carry = `(users.plan IN (${passes}) AND users.pass_until > ?7)`;
-  const [grant] = await db.batch([
+  const staleOf = (t: string) => `(${t}.plan IN (${subs}) AND ${t}.pass_until >= ?4)`;
+  const carryOf = (t: string) => `(${t}.plan IN (${passes}) AND ${t}.pass_until > ?7)`;
+  const stale = staleOf("users"), carry = carryOf("users");
+  const stmts = [
     db.prepare(
-      `INSERT INTO users(user, plan, pass_until, pass_seconds, pass_packages)
-       SELECT ?2, ?3, ?4, ?5, ?6 WHERE ${notProcessed}
+      `INSERT INTO users(user, plan, pass_until, pass_seconds, pass_packages, grant_epoch)
+       SELECT ?2, ?3, ?4, ?5, ?6, 1 WHERE ${notProcessed}
        ON CONFLICT(user) DO UPDATE SET
          plan = CASE WHEN ${stale} THEN users.plan ELSE excluded.plan END,
          pass_until = CASE WHEN ${stale} THEN users.pass_until
@@ -686,11 +729,23 @@ export async function grantSubscriptionPeriodOnce(db: D1Database, key: string, u
          pass_seconds = CASE WHEN ${stale} THEN users.pass_seconds
                              WHEN ${carry} THEN MAX(0, users.pass_seconds) + ?5 ELSE ?5 END,
          pass_packages = CASE WHEN ${stale} THEN users.pass_packages
-                              WHEN ${carry} THEN MAX(0, users.pass_packages) + ?6 ELSE ?6 END`,
+                              WHEN ${carry} THEN MAX(0, users.pass_packages) + ?6 ELSE ?6 END,
+         grant_epoch = CASE WHEN ${stale} OR ${carry} THEN users.grant_epoch ELSE users.grant_epoch + 1 END`,
     ).bind(key, user, planName, Math.trunc(periodEnd), plan.avatarSecondsIncluded, plan.packages, now),
     markProcessed(db, key, now),
-  ]);
-  return (grant!.meta.changes ?? 0) > 0;
+  ];
+  if (grantId) {
+    stmts.unshift(db.prepare(
+      `INSERT INTO paid_grants(payment_intent, user, kind, plan, seconds, packages, days, period_end, chain, at)
+       SELECT ?8, ?2, 'period', ?3, ?5, ?6, 0, ?4,
+              CASE WHEN u.user IS NOT NULL AND ${carryOf("u")} THEN u.grant_epoch ELSE COALESCE(u.grant_epoch, 0) + 1 END, ?7
+       FROM (SELECT 1) LEFT JOIN users u ON u.user = ?2
+       WHERE ${notProcessed} AND NOT (u.user IS NOT NULL AND ${staleOf("u")})
+       ON CONFLICT(payment_intent) DO NOTHING`,
+    ).bind(key, user, planName, Math.trunc(periodEnd), plan.avatarSecondsIncluded, plan.packages, now, grantId));
+  }
+  const res = await db.batch(stmts);
+  return (res[grantId ? 1 : 0]!.meta.changes ?? 0) > 0;
 }
 
 /** End a renewing plan's access now (a subscription that was cancelled immediately, or ended
@@ -722,14 +777,22 @@ export async function addCreditLotOnce(db: D1Database, source: string, user: str
   return (r.meta.changes ?? 0) > 0;
 }
 
-// ---- refunds and disputes take credit back (2026-12-09) ---------------------------------------- //
+// ---- refunds and disputes take credit back (2026-12-09; what spends bought, security batch 4) ---- //
 //
-// Each is ONE conditional UPDATE on the one lot the refunded or disputed payment granted, never on
-// the person's other lots. SQLite evaluates every SET expression against the row's OLD values, so
-// the amounts taken, held and short all come from the same snapshot, and cents_left can never go
-// below zero (MAX(0, ...); the CHECK stays). A spend racing with one of these either lands first
-// (and the refund then finds less left, a shortfall) or loses its own CHECK and retries
-// (spendCredit), so the same cents are never both spent and taken back.
+// Each acts on the one lot the refunded or disputed payment granted, never on the person's other
+// lots. Besides the lot's cents, it takes back what spends from that lot bought and is still unused
+// (users.credit_tokens and credit_seconds, as recorded on the lot by spendCredit), as far as the
+// balance has it: interview seconds held by an open room count, so they cannot escape by sitting
+// in a room while the refund lands (the balance then goes below zero and the room's unused seconds
+// pay it off when it ends). A dispute records what it really removed, and a won dispute gives back
+// exactly that.
+//
+// Each step is planned from one read of the lot and the balance, then applied in ONE batch (one
+// transaction) whose first statement changes the lot only if neither has moved since (the lot's
+// `step`, its cents and what it bought; the balance), and whose second changes the balance only if
+// the first did (the new `step`). A spend, a model call or another step racing with it makes it
+// read again. So the cents taken, held and short and the balance taken all come from the same
+// snapshot, and the same cents are never both spent and taken back.
 
 /** The lot a Stripe payment granted, by its PaymentIntent, or null (not a credit purchase). */
 export async function creditLotByPayment(db: D1Database, paymentIntent: string): Promise<CreditLotRow | null> {
@@ -741,6 +804,121 @@ export async function creditLotByPayment(db: D1Database, paymentIntent: string):
 export interface CreditLotRow {
   id: number; user: string; cents_granted: number; cents_left: number; refunded_cents: number;
   shortfall_cents: number; disputed_cents: number; dispute_status: string | null;
+}
+
+interface LotLedger extends CreditLotRow {
+  spent_cents: number; bought_tokens: number; bought_seconds: number; rev_tokens: number; rev_seconds: number;
+  hold_rev_tokens: number; hold_rev_seconds: number; held_tokens: number; held_seconds: number; step: string;
+}
+const LOT_ROW = "id, user, cents_granted, cents_left, refunded_cents, shortfall_cents, disputed_cents, dispute_status";
+const LOT_LEDGER = `${LOT_ROW}, spent_cents, bought_tokens, bought_seconds, rev_tokens, rev_seconds, ` +
+  "hold_rev_tokens, hold_rev_seconds, held_tokens, held_seconds, step";
+
+/** Live-interview seconds bought with credit or a pack that open rooms hold right now (SQL, for
+ * the guard; `?N` is the account). */
+export const roomCreditSql = (n: number) =>
+  `(SELECT COALESCE(SUM(held - held_pass), 0) FROM avatar_sessions WHERE user = ?${n} AND settled = 0 AND held > held_pass)`;
+
+/** The same, read now. */
+export async function roomCredit(db: D1Database, user: string): Promise<number> {
+  const r = await db.prepare(`SELECT ${roomCreditSql(1)} AS n`).bind(user).first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+type LotStep = { kind: "refund"; total: number } | { kind: "dispute"; step: "created" | "won" | "lost" };
+
+/** One step's new lot columns and the change to the balance, from one snapshot; null when the step
+ * changes nothing (a replay, a late event, a smaller cumulative refund). */
+function planLotStep(l: LotLedger, s: LotStep, tokens: number, seconds: number) {
+  const n = { ...l };
+  let dTokens = 0, dSeconds = 0;
+  const unaccounted = () => ({ t: Math.max(0, l.bought_tokens - l.rev_tokens), s: Math.max(0, l.bought_seconds - l.rev_seconds) });
+  if (s.kind === "refund") {
+    const d = s.total - l.refunded_cents;
+    if (d <= 0) return null;
+    // Out of what is left in the lot first, then out of credit held by a dispute; any rest was
+    // already spent (shortfall_cents), so what that spending bought and is still unused goes too.
+    const fromLeft = Math.min(d, l.cents_left);
+    const fromHeld = Math.min(d - fromLeft, l.disputed_cents);
+    const short = d - fromLeft - fromHeld;
+    n.cents_left -= fromLeft; n.disputed_cents -= fromHeld; n.shortfall_cents += short; n.refunded_cents = s.total;
+    if (short > 0) {
+      const q = Math.min(1, short / Math.max(1, l.spent_cents - l.shortfall_cents));
+      const u = unaccounted();
+      const accT = Math.round(u.t * q), accS = Math.round(u.s * q);
+      n.rev_tokens += accT; n.rev_seconds += accS;
+      dTokens = -Math.min(accT, tokens); dSeconds = -Math.min(accS, seconds);
+    }
+    return { n, dTokens, dSeconds };
+  }
+  const open = l.dispute_status === "open";
+  if (s.step === "created") {
+    if (l.dispute_status !== null) return null;                 // one hold per purchase
+    const u = unaccounted();
+    n.disputed_cents += l.cents_left; n.cents_left = 0; n.dispute_status = "open";
+    n.rev_tokens += u.t; n.rev_seconds += u.s; n.hold_rev_tokens = u.t; n.hold_rev_seconds = u.s;
+    n.held_tokens = Math.min(u.t, tokens); n.held_seconds = Math.min(u.s, seconds);
+    return { n, dTokens: -n.held_tokens, dSeconds: -n.held_seconds };
+  }
+  if (l.dispute_status !== null && !open) return null;          // already closed
+  if (s.step === "won") {
+    // Give back exactly what the hold removed.
+    n.cents_left += l.disputed_cents; n.disputed_cents = 0; n.dispute_status = "won";
+    n.rev_tokens -= l.hold_rev_tokens; n.rev_seconds -= l.hold_rev_seconds;
+    dTokens = l.held_tokens; dSeconds = l.held_seconds;
+  } else {
+    // Lost: the hold stays taken. A close that arrives before its open takes it all now.
+    n.disputed_cents += l.cents_left; n.cents_left = 0; n.dispute_status = "lost";
+    if (!open) {
+      const u = unaccounted();
+      n.rev_tokens += u.t; n.rev_seconds += u.s;
+      dTokens = -Math.min(u.t, tokens); dSeconds = -Math.min(u.s, seconds);
+    }
+  }
+  n.hold_rev_tokens = 0; n.hold_rev_seconds = 0; n.held_tokens = 0; n.held_seconds = 0;
+  return { n, dTokens, dSeconds };
+}
+
+async function reverseCreditLot(db: D1Database, lotId: number, s: LotStep, attempts = 8): Promise<CreditLotRow | null> {
+  for (let i = 0; i < attempts; i++) {
+    const l = await db.prepare(`SELECT ${LOT_LEDGER} FROM credit_lots WHERE id = ?`).bind(lotId).first<LotLedger>();
+    if (!l) return null;
+    const u = await db.prepare("SELECT credit_tokens, credit_seconds FROM users WHERE user = ?").bind(l.user)
+      .first<{ credit_tokens: number; credit_seconds: number }>();
+    const room = await roomCredit(db, l.user);
+    const tokens = Math.max(0, u?.credit_tokens ?? 0);
+    const seconds = Math.max(0, (u?.credit_seconds ?? 0) + room);
+    const plan = planLotStep(l, s, tokens, seconds);
+    if (!plan) return null;
+    const { n, dTokens, dSeconds } = plan;
+    const ledgerMoves = n.rev_tokens !== l.rev_tokens || n.rev_seconds !== l.rev_seconds || dTokens !== 0 || dSeconds !== 0;
+    const step = crypto.randomUUID();
+    // The balance guard: only when this step takes or gives something from it.
+    const guarded = ledgerMoves && Boolean(u);
+    const guard = guarded
+      ? ` AND EXISTS (SELECT 1 FROM users WHERE user = ?19 AND credit_tokens = ?20 AND credit_seconds = ?21) AND ${roomCreditSql(19)} = ?22`
+      : "";
+    const binds: unknown[] = [n.cents_left, n.refunded_cents, n.shortfall_cents, n.disputed_cents, n.dispute_status, n.rev_tokens,
+                              n.rev_seconds, n.hold_rev_tokens, n.hold_rev_seconds, n.held_tokens, n.held_seconds, step,
+                              l.id, l.step, l.cents_left, l.spent_cents, l.bought_tokens, l.bought_seconds];
+    if (guarded) binds.push(l.user, u!.credit_tokens, u!.credit_seconds, room);
+    const stmts = [db.prepare(
+      "UPDATE credit_lots SET cents_left = ?1, refunded_cents = ?2, shortfall_cents = ?3, disputed_cents = ?4, " +
+      "dispute_status = ?5, rev_tokens = ?6, rev_seconds = ?7, hold_rev_tokens = ?8, hold_rev_seconds = ?9, " +
+      "held_tokens = ?10, held_seconds = ?11, step = ?12 " +
+      `WHERE id = ?13 AND step = ?14 AND cents_left = ?15 AND spent_cents = ?16 AND bought_tokens = ?17 AND bought_seconds = ?18${guard} ` +
+      `RETURNING ${LOT_ROW}`,
+    ).bind(...binds)];
+    if (u && (dTokens !== 0 || dSeconds !== 0)) {
+      stmts.push(db.prepare(
+        "UPDATE users SET credit_tokens = credit_tokens + ?1, credit_seconds = credit_seconds + ?2 " +
+        "WHERE user = ?3 AND EXISTS (SELECT 1 FROM credit_lots WHERE id = ?4 AND step = ?5)")
+        .bind(dTokens, dSeconds, l.user, l.id, step));
+    }
+    const [res] = await db.batch<CreditLotRow>(stmts);
+    if (res!.results.length) return res!.results[0]!;
+  }
+  throw new Error(`credit lot ${lotId}: the reversal lost ${attempts} races`);
 }
 
 /** True while any lot bought by checkout predates payment_intent (migration 0024): only then can a
@@ -760,42 +938,26 @@ export async function setLotPayment(db: D1Database, source: string, paymentInten
  * the same share of the lot (a full refund is the whole lot), and only the difference from what
  * earlier refunds already took is taken now, so a replayed event, or one that arrives after a later
  * refund, takes nothing more. It comes out of what is left in the lot first, then out of credit
- * held by a dispute; any rest was already spent and is recorded as shortfall_cents. Returns the
- * lot after the change, or null when nothing changed. */
+ * held by a dispute; any rest was already spent and is recorded as shortfall_cents, and what that
+ * spent part bought (tokens, interview seconds) is taken back in the same share, as far as unused.
+ * Returns the lot after the change, or null when nothing changed. */
 export async function refundCreditLot(db: D1Database, lotId: number, centsGranted: number, chargeCents: number,
                                       refundedCents: number): Promise<CreditLotRow | null> {
   if (!(chargeCents > 0) || !(refundedCents > 0)) return null;
   const total = Math.min(centsGranted, Math.round(centsGranted * Math.min(refundedCents, chargeCents) / chargeCents));
   if (total <= 0) return null;
-  // d = ?2 - refunded_cents, the credit this refund adds to the total (> 0 by the WHERE).
-  return db.prepare(
-    `UPDATE credit_lots SET
-       cents_left = MAX(0, cents_left - (?2 - refunded_cents)),
-       disputed_cents = MAX(0, disputed_cents - MAX(0, (?2 - refunded_cents) - cents_left)),
-       shortfall_cents = shortfall_cents + MAX(0, (?2 - refunded_cents) - cents_left - disputed_cents),
-       refunded_cents = ?2
-     WHERE id = ?1 AND refunded_cents < ?2
-     RETURNING id, user, cents_granted, cents_left, refunded_cents, shortfall_cents, disputed_cents, dispute_status`,
-  ).bind(lotId, total).first<CreditLotRow>();
+  return reverseCreditLot(db, lotId, { kind: "refund", total });
 }
 
 /** A dispute (chargeback) on the payment that granted `lot`. `created`: the money is held, so what
- * is left in the lot is held too (moved to disputed_cents), once per lot. `won`: the hold is given
- * back. `lost`: the hold stays removed (and anything still left is removed, for a close that
- * arrives before its open). A close only acts on a lot that is open or never saw the open, so a
- * replay, or an open that arrives after its close, changes nothing. Returns the lot after the
- * change, or null when nothing changed. */
+ * is left in the lot is held too (moved to disputed_cents), with what its spends bought that is
+ * still unused, once per lot. `won`: exactly what the hold removed is given back. `lost`: the hold
+ * stays removed (and anything still left is removed, for a close that arrives before its open). A
+ * close only acts on a lot that is open or never saw the open, so a replay, or an open that arrives
+ * after its close, changes nothing. Returns the lot after the change, or null when nothing changed. */
 export async function disputeCreditLot(db: D1Database, lotId: number,
                                        step: "created" | "won" | "lost"): Promise<CreditLotRow | null> {
-  const sql = step === "created"
-    ? "disputed_cents = disputed_cents + cents_left, cents_left = 0, dispute_status = 'open' WHERE id = ?1 AND dispute_status IS NULL"
-    : step === "won"
-      ? "cents_left = cents_left + disputed_cents, disputed_cents = 0, dispute_status = 'won' " +
-        "WHERE id = ?1 AND (dispute_status IS NULL OR dispute_status = 'open')"
-      : "disputed_cents = disputed_cents + cents_left, cents_left = 0, dispute_status = 'lost' " +
-        "WHERE id = ?1 AND (dispute_status IS NULL OR dispute_status = 'open')";
-  return db.prepare(`UPDATE credit_lots SET ${sql} RETURNING id, user, cents_granted, cents_left, refunded_cents, ` +
-                    "shortfall_cents, disputed_cents, dispute_status").bind(lotId).first<CreditLotRow>();
+  return reverseCreditLot(db, lotId, { kind: "dispute", step });
 }
 
 /** The wallet now: cents left over the lots that have not expired, and when the soonest of them
@@ -829,20 +991,29 @@ export async function spendCredit(db: D1Database, user: string, cents: number, n
     const balance = lots.reduce((t, l) => t + l.cents_left, 0);
     if (balance < need) return null;
     const stmts: D1PreparedStatement[] = [];
-    let rest = need;
+    const tokens = Math.max(0, Math.trunc(buys.tokens ?? 0)), seconds = Math.max(0, Math.trunc(buys.seconds ?? 0));
+    let rest = need, tokensLeft = tokens, secondsLeft = seconds;
     for (const l of lots) {
       if (rest <= 0) break;
       const take = Math.min(rest, l.cents_left);
       rest -= take;
+      // What this lot's share of the spend bought (the last lot takes the remainder, so the shares
+      // add up), recorded on the lot so a refund or dispute of that purchase can take it back.
+      const t = rest <= 0 ? tokensLeft : Math.floor((tokens * take) / need);
+      const sec = rest <= 0 ? secondsLeft : Math.floor((seconds * take) / need);
+      tokensLeft -= t; secondsLeft -= sec;
       stmts.push(db.prepare(
-        "UPDATE credit_lots SET cents_left = CASE WHEN expires_at > ?3 THEN cents_left - ?2 ELSE -1 END " +
-        "WHERE id = ?1 AND user = ?4").bind(l.id, take, now, user));
+        "UPDATE credit_lots SET cents_left = CASE WHEN expires_at > ?3 THEN cents_left - ?2 ELSE -1 END, " +
+        "spent_cents = spent_cents + ?2, bought_tokens = bought_tokens + ?5, bought_seconds = bought_seconds + ?6 " +
+        "WHERE id = ?1 AND user = ?4").bind(l.id, take, now, user, t, sec));
     }
+    // A balance below zero (seconds a refund took back while a room held them, then used) is paid
+    // off first: it is not reset to zero.
     stmts.push(db.prepare(
       "INSERT INTO users(user, credit_tokens, credit_seconds) VALUES(?1, ?2, ?3) ON CONFLICT(user) DO UPDATE SET " +
       "credit_tokens = users.credit_tokens + excluded.credit_tokens, " +
-      "credit_seconds = MAX(0, users.credit_seconds) + excluded.credit_seconds")
-      .bind(user, Math.max(0, Math.trunc(buys.tokens ?? 0)), Math.max(0, Math.trunc(buys.seconds ?? 0))));
+      "credit_seconds = users.credit_seconds + excluded.credit_seconds")
+      .bind(user, tokens, seconds));
     try {
       await db.batch(stmts);
       return balance - need;

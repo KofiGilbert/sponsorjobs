@@ -463,7 +463,8 @@ export function trialInterviewGiveBack(s: AccountState, last: TrialSession | nul
 
 export function avatarSecondsLeft(s: AccountState, now: number): number {
   const fromPass = passActive(s, now) ? Math.max(0, s.passSeconds) : 0;
-  return fromPass + s.creditSeconds;
+  // Purchased seconds may sit below zero while a refund's take-back waits on a room (src/refunds.ts).
+  return fromPass + Math.max(0, s.creditSeconds);
 }
 
 /** Tailored resumes left: the paid period's balance, the trial's (3 in all, not a month), or none. */

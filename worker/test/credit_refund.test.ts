@@ -226,3 +226,53 @@ describe("a disputed credit purchase", () => {
     expect(await lotOf(pi)).toMatchObject({ cents_left: 1000, disputed_cents: 0 });
   });
 });
+
+describe("what the purchase bought goes back with it (security batch 4, #14)", () => {
+  const balances = (user: string) => env.DB.prepare("SELECT credit_tokens, credit_seconds FROM users WHERE user = ?")
+    .bind(user).first<{ credit_tokens: number; credit_seconds: number }>();
+
+  it("a full refund takes back the unused tokens and interview seconds its spends bought", async () => {
+    const a = await signedInAccount();
+    const { pi } = await buy(a.id, "credit_15");
+    expect(await spendCredit(env.DB, a.id, 150, now(), { tokens: 200_000 })).toBe(1350);
+    expect(await spendCredit(env.DB, a.id, 1200, now(), { seconds: 1200 })).toBe(150);
+    expect(await balances(a.id)).toEqual({ credit_tokens: 200_000, credit_seconds: 1200 });
+    await env.DB.prepare("UPDATE users SET credit_tokens = 50000 WHERE user = ?").bind(a.id).run();   // most used
+    await deliver(refunded(pi, 1500, 1500));
+    expect(await lotOf(pi)).toMatchObject({ cents_left: 0, refunded_cents: 1500, shortfall_cents: 1350 });
+    expect(await balances(a.id)).toEqual({ credit_tokens: 0, credit_seconds: 0 });
+    await deliver(refunded(pi, 1500, 1500));                          // a replay takes nothing more
+    expect(await balances(a.id)).toEqual({ credit_tokens: 0, credit_seconds: 0 });
+  });
+
+  it("takes only what that purchase bought, never what another purchase bought", async () => {
+    const a = await signedInAccount();
+    const { pi } = await buy(a.id, "credit_15");
+    await spendCredit(env.DB, a.id, 150, now(), { tokens: 200_000 });           // from the $15 lot
+    await addCreditLotOnce(env.DB, `test:${++seq}`, a.id, 6000, now());
+    await env.DB.prepare("UPDATE credit_lots SET cents_left = 0 WHERE payment_intent = ?").bind(pi).run();
+    await spendCredit(env.DB, a.id, 150, now(), { tokens: 200_000 });           // from the other lot
+    await deliver(refunded(pi, 1500, 1500));
+    expect((await balances(a.id))!.credit_tokens).toBe(200_000);
+  });
+
+  it("a dispute holds the unused tokens and seconds; won gives back exactly what it held, lost keeps them", async () => {
+    const a = await signedInAccount();
+    const { pi } = await buy(a.id, "credit_15");
+    await spendCredit(env.DB, a.id, 150, now(), { tokens: 200_000 });
+    await env.DB.prepare("UPDATE users SET credit_tokens = 10000 WHERE user = ?").bind(a.id).run();
+    await deliver(dispute(pi, "charge.dispute.created", "needs_response"));
+    expect((await balances(a.id))!.credit_tokens).toBe(0);
+    await deliver(dispute(pi, "charge.dispute.closed", "won"));
+    expect((await balances(a.id))!.credit_tokens).toBe(10000);                  // not 200,000
+    expect(await balance(a.id)).toBe(1350);
+
+    const b = await signedInAccount();
+    const two = await buy(b.id, "credit_15");
+    await spendCredit(env.DB, b.id, 1200, now(), { seconds: 1200 });
+    await deliver(dispute(two.pi, "charge.dispute.created", "needs_response"));
+    await deliver(dispute(two.pi, "charge.dispute.closed", "lost"));
+    await deliver(dispute(two.pi, "charge.dispute.closed", "won"));
+    expect(await balances(b.id)).toEqual({ credit_tokens: 0, credit_seconds: 0 });
+  });
+});
