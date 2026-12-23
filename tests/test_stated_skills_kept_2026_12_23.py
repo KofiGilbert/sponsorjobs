@@ -209,3 +209,38 @@ def test_coverage_counts_a_term_in_either_number():
     assert rep.missing_unsupported == ["Backlog management"]
     assert number_forms("Product roadmaps") == ["Product roadmap"]
     assert number_forms("APIs") == [] and number_forms("Analytics") == []
+
+
+# --------------------------------------------------------------------------- left off, not stated
+
+def test_terms_a_build_left_off_are_kept_but_never_count_as_stated(tmp_path):
+    # Two builds from the same saved material. The first leaves thin terms off the page; they
+    # stay the person's (the next build may still place them) but are never their STATED
+    # skills, so they never hold a place like a skill they gave.
+    from tailoring.linefit import THIN
+    from tests.test_skills_block_fill_2026_12_23 import _Reader, _select, _session
+    block = dict(RUN2)
+    block["Domain Knowledge"] = ("trading, risk trends, unit costs, driver capacity, service "
+                                 "levels, executive briefing, knowledge base, revenue forecast")
+    s = _session(tmp_path, _Reader())
+    s.profile["skills"] = copy.deepcopy(block)
+    first = _select(s)
+    left = list(s.essentials.get("skills_left_off") or [])
+    thin = [t for t in left if _tkey(t) not in {_tkey(x) for x in STATED}]
+    assert {"churn classifier", "retrieval"} <= set(thin), (left, first)
+    assert s.essentials["skills_input"] == STATED                  # nothing added to stated
+    stated1 = s._skill_stated()
+    # never lost: the next build's pool still holds them
+    pool = {x.lower() for x in s._skill_pool()}
+    assert {"churn classifier", "retrieval"} <= pool
+
+    s.profile["skills"] = copy.deepcopy(block)                     # build two
+    second = _select(s)
+    assert s._skill_stated() == stated1 == STATED
+    keys = {_tkey(t) for t in s._skill_stated()}
+    for t in thin:
+        assert _tkey(t) not in keys, t
+        assert term_priority(t, lambda _t: False, set(), keys) >= THIN, t
+    assert "python" in {_tkey(t) for t in _terms(second)}, second
+    # the second build's left-off list is still separate from the stated skills
+    assert s.essentials["skills_input"] == STATED

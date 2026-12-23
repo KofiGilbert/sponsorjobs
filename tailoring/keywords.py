@@ -462,7 +462,7 @@ def with_stated_skills(profile: dict | None, essentials: dict | None) -> dict:
     base = dict(profile or {})
     ess = essentials or {}
     stated: list[str] = []
-    for k in ("skills_input", "certifications"):
+    for k in ("skills_input", "skills_left_off", "certifications"):
         for s in ess.get(k) or []:
             s = str(s).strip()
             if s and s.lower() not in {x.lower() for x in stated}:
