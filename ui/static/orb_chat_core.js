@@ -236,27 +236,16 @@
   // the app, from the help articles (orb/kb autofill-how-it-works, search-and-filter-jobs,
   // how-tailoring-works, plans-and-prices), until the person asks something.
   const HELP_STARTER = ["autofillHow", "sponsors", "tailorHow", "plans"];
+  // (2026-12-23, Kofi: "why should I be seeing suggestions like tailor for this job and similar
+  // jobs!") No action chips in the chat. The only quick replies are the starter questions, shown
+  // before the person has said anything; a question Maud asks with choices goes in her bubble
+  // outside the chat, never as chips in it.
   function chips(ctx) {
     const c = ctx || {};
-    const ids = [];
-    if (c.help && !c.filling) {
-      return c.asked ? [] : HELP_STARTER.map((id) => ({ id, k: CHIP[id][0], f: CHIP[id][1], starter: true }));
-    }
-    if (c.filling) {
-      if (c.stop) ids.push("pause");
-      if (c.needs) ids.push("why");
-    } else {
-      if (c.application) ids.push("cont");
-      if (c.application && c.needs) ids.push("why");
-      if (c.job) ids.push("tailor", "similar");
-    }
-    if (!ids.length && !c.filling && c.convo !== "resume" && !c.asked) ids.push(...STARTER);
-    // three action chips at most; the starters are four, one a row in the 600 px panel
-    return ids.slice(0, ids.some((id) => STARTER.includes(id)) ? STARTER.length : 3).map((id) => {
-      const x = { id, k: CHIP[id][0], f: CHIP[id][1] };
-      if (STARTER.includes(id)) x.starter = true;
-      return x;
-    });
+    if (c.filling || c.asked) return [];
+    if (c.help) return HELP_STARTER.map((id) => ({ id, k: CHIP[id][0], f: CHIP[id][1], starter: true }));
+    if (c.convo === "resume") return [];
+    return STARTER.map((id) => ({ id, k: CHIP[id][0], f: CHIP[id][1], starter: true }));
   }
   // box: { text: what is in the "Ask anything" box, focused: the person put the caret there (a click
   // or a tap; the focus the panel takes when it opens does not count), sent: they just sent something }

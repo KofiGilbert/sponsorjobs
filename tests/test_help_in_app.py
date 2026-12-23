@@ -217,7 +217,7 @@ def test_the_help_chips_are_the_four_help_questions_until_the_person_asks():
     assert all(c["starter"] for c in out["fresh"])
     assert out["fresh"][0]["k"] == "help.q.autofill" and out["fresh"][3]["k"] == "help.q.plans"
     assert out["asked"] == []
-    assert out["filling"] == ["pause"]
+    assert out["filling"] == []        # no action chips in the chat (2026-12-23)
     assert out["plain"] == ["sponsors", "stemOpt", "tailorHow", "practice"]
 
 

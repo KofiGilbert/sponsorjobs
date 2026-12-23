@@ -228,18 +228,16 @@ function e(tag, cls, kids, extra) {
   });
 
   const ids = (ctx) => C.chips(ctx).map((c) => c.id);
-  await test("chips while a form is filled: Pause (only with a Stop to press), Why (only once something is left)", () => {
-    eq(ids({ filling: true, stop: true, needs: true, convo: "resume" }), ["pause", "why"]);
-    eq(ids({ filling: true, stop: false, needs: false, convo: "resume" }), []);
-    eq(ids({ filling: true, stop: true, needs: false, convo: "none", job: true, application: true }), ["pause"]);
-  });
-  await test("chips when idle on an application: Continue my application (and Why after a fill left things)", () => {
-    eq(ids({ application: true, convo: "resume" }), ["cont"]);
-    eq(ids({ application: true, needs: true, convo: "resume" }), ["cont", "why"]);
-  });
-  await test("chips on a job page: Tailor for this job, Similar jobs; three at most", () => {
-    eq(ids({ job: true, convo: "none" }), ["tailor", "similar"]);
-    eq(ids({ job: true, application: true, needs: true, convo: "resume" }), ["cont", "why", "tailor"]);
+  await test("(2026-12-23, Kofi) no action chips in the chat: no Pause, Why, Continue, Tailor or Similar", () => {
+    eq(ids({ filling: true, stop: true, needs: true, convo: "resume" }), []);
+    eq(ids({ application: true, needs: true, convo: "resume" }), []);
+    eq(ids({ job: true, application: true, needs: true, convo: "resume" }), []);
+    eq(ids({ job: true, convo: "assistant", asked: true }), []);
+    for (const id of ["pause", "why", "cont", "tailor", "similar"]) {
+      for (const ctx of [{ job: true }, { application: true }, { filling: true, stop: true, needs: true }]) {
+        assert(!ids(ctx).includes(id), id + " never shows");
+      }
+    }
   });
   await test("chips with nothing going on: the four starter questions, sponsorship first, never inside a resume chat", () => {
     eq(ids({ convo: "none" }), ["sponsors", "stemOpt", "tailorHow", "practice"]);
@@ -251,27 +249,21 @@ function e(tag, cls, kids, extra) {
       ["orbChat.chip.tailorHow", "How do I tailor my resume?", true], ["orbChat.chip.practice", "How do I practice for an interview?", true]]);
     // (2026-12-17, Kofi) "Which jobs should I apply to?" is not a starter any more
     assert(!C.STARTER.includes("applyTo") && !("applyTo" in C.CHIP), "no apply-to chip");
-    const c = C.chips({ job: true });
-    eq(c.map((x) => [x.k, x.f]), [["orbChat.chip.tailor", "Tailor for this job"], ["orbChat.chip.similar", "Similar jobs"]]);
-    assert(c.every((x) => !x.starter), "the action chips are not starters");
+    eq(ids({ job: true, convo: "none" }), ["sponsors", "stemOpt", "tailorHow", "practice"], "a job open: the same starters");
   });
-  await test("(Annalisa) the starter chips go once the person has sent anything; the action chips keep their rules", () => {
+  await test("(Annalisa) the starter chips go once the person has sent anything, and never while a form is filled", () => {
     eq(ids({ convo: "assistant", asked: true }), []);
     eq(ids({ convo: "none", asked: true }), []);
-    eq(ids({ job: true, convo: "assistant", asked: true }), ["tailor", "similar"]);
-    eq(ids({ filling: true, stop: true, convo: "assistant", asked: false }), ["pause"]);
+    eq(ids({ filling: true, stop: true, convo: "assistant", asked: false }), []);
   });
   await test("(Annalisa) chips shown: none while there are words in the box; no starter while the person is in it or just sent", () => {
-    const st = C.chips({ convo: "none" }), act = C.chips({ filling: true, stop: true, needs: true });
+    const st = C.chips({ convo: "none" });
     const sh = (l, b) => C.chipsShown(l, b).map((x) => x.id);
     eq(sh(st, {}), ["sponsors", "stemOpt", "tailorHow", "practice"], "just opened (the panel's own focus does not count)");
     eq(sh(st, { text: "How" }), [], "typing");
     eq(sh(st, { text: " " }), [], "any text");
     eq(sh(st, { focused: true }), [], "the person clicked into the box");
     eq(sh(st, { sent: true }), [], "just sent");
-    eq(sh(act, { focused: true }), ["pause", "why"], "action chips stay while the box only has the caret");
-    eq(sh(act, { text: "wait" }), [], "and go while the person types");
-    eq(sh(act, { sent: true }), ["pause", "why"]);
     eq(C.chipsShown(null, {}), []);
   });
   await test("(Annalisa) Maud's opening line tops a help conversation until the person says something, once", () => {
