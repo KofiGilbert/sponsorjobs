@@ -100,12 +100,6 @@ async function liveNumbers() {
       if (refresh && when) refresh.textContent = when.charAt(0).toUpperCase() + when.slice(1);
     }
   }
-  const h1b = $("live-h1b");
-  if (h1b) {
-    const s = await getJSON(FEED_BASE + "/feed/sponsors/manifest.json");
-    const n = s && s.stats ? Number(s.stats.h1b) : NaN;
-    if (Number.isFinite(n) && n > 0) h1b.textContent = fmt(n);
-  }
 }
 
 // ---- 2. check an employer -------------------------------------------------------------------

@@ -278,7 +278,6 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .vals-big { font-size: 79px; line-height: 71px; font-weight: 500; vertical-align: -6px; padding: 0 2px; font-variant-numeric: tabular-nums; color: var(--text); }
 @media (max-width: 960px) {
   .check-card::before { display: none; }
-  .emp-stat b { font-size: 40px; }
   #check::before { margin-bottom: 48px; }
   .vals-h { font-size: 32px; line-height: 38px; }
   .vals-big { font-size: 56px; line-height: 52px; vertical-align: -4px; }
@@ -310,10 +309,6 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
   mask-image: radial-gradient(48% 62% at 22% 56%, transparent 30%, var(--text) 72%), linear-gradient(90deg, var(--text) 0 42%, transparent 60%);
   mask-composite: intersect;
 }
-/* The sponsor count, live from the feed, as the card's own proof. */
-.emp-stat { margin: 28px 0 0; }
-.emp-stat b { display: block; font-size: 56px; line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
-.emp-stat span { display: block; margin-top: 8px; font-size: 15px; color: var(--text-3); }
 .emp { min-width: 0; background: var(--bg); border: 1px solid var(--card-line); border-radius: var(--r); padding: 24px; }
 .emp form { display: flex; gap: 8px; }
 .emp-field { position: relative; flex: 1; min-width: 0; display: flex; }
