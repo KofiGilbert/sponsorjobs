@@ -3,9 +3,9 @@ id: credits-pay-as-you-go
 title: Pay as you go credit
 section: Account and billing
 sources: [site/pricing.html, site/terms.html, ui/static/locales/en.json]
-updated: 2026-12-16
+updated: 2026-12-23
 ---
-Pay as you go is prepaid credit, with no monthly plan.
+Pay as you go is prepaid credit, with no monthly plan. Credit buys four things, and you choose how to spend it.
 
 How it works:
 
@@ -13,9 +13,12 @@ How it works:
 - A tailored resume uses 15 credits.
 - A live interview of 20 minutes uses 120 credits.
 - A project built for your resume uses 15 credits.
+- A scored recorded practice interview uses 10 credits.
 - Use your credit within 12 months of buying it. What is left after that lapses.
 
-Recorded practice interviews, the full job board, daily alerts and Autofill come with a plan. With credit only, the board shows the first 10 jobs of any search.
+On a plan or the free trial, credit is also the top-up: once the month's resumes, live interviews or recorded practice interviews are used, credit pays for more.
+
+The full job board, daily alerts and Autofill come with a plan. With credit only, the board shows the first 10 jobs of any search.
 
 To add credit:
 

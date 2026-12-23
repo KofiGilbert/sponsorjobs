@@ -12818,6 +12818,8 @@
         if (msg) { msg.textContent = err.message || T("r1.cantStart", "Couldn't start the interview."); msg.hidden = false; }
         // This month's recorded practice interviews are used: the one line (and the plans on the trial).
         if (msg && err.data && err.data.error_code === "recorded_limit") window.__recordedLimit?.(msg, null, btn, err.data);
+        // none left and not enough credit (2026-12-23): the top-up pop-up is open; Get started stays for after
+        if (msg && err.data && err.data.reason === "out_of_credit") msg.textContent = T("r1.addCredit", "Add credit to start this practice interview.");
         return;
       }
       SCR_PRACTICE = SCREEN.practice || null;
@@ -13318,6 +13320,7 @@
     } catch (err) {
       if (spin) spin.hidden = true;
       if (sub) sub.textContent = err.message || T("r1.cantScore", "Couldn't score this interview.");
+      if (sub && err.data && err.data.reason === "out_of_credit") sub.textContent = T("r1.addCreditScore", "Add credit to score this practice interview.");
       if (sub && body && err.data && err.data.error_code === "recorded_limit") { body.innerHTML = ""; window.__recordedLimit?.(sub, body, null, err.data); return; }
       if (body) { body.innerHTML = `<div class="r1-solo-acts"><button class="r1-btn r1-btn-primary" id="r1Retry" type="button">${esc(T("r1.tryAgainScore", "Try again"))}</button></div>`;
         $("#r1Retry")?.addEventListener("click", () => finishR1(true)); }
@@ -14563,7 +14566,8 @@
   function creditInfo() {
     const o = OFFERS || {}, c = (o.current && o.current.credit) || (SJ_ACCT && SJ_ACCT.credit) || null;
     return { has: !!c, balance: c ? Number(c.balance_cents) || 0 : 0, expiry: c ? c.next_expiry : null,
-             resume: c && c.resume_cents > 0 ? c.resume_cents : 150, interview: c && c.interview_cents > 0 ? c.interview_cents : 1200 };
+             resume: c && c.resume_cents > 0 ? c.resume_cents : 150, interview: c && c.interview_cents > 0 ? c.interview_cents : 1200,
+             recorded: c && c.recorded_cents > 0 ? c.recorded_cents : 100 };
   }
   const CR = { pack: "" };              // the amount picked on the card and in the top-up pop-up
   function creditPacks() { return ((OFFERS && OFFERS.credit_packs) || []).filter(p => p && p.id && p.cents > 0); }
@@ -14682,11 +14686,13 @@
   // Pay as you go's list: what credit pays for, how long it lasts, and (crossed, like Sonix's "Not
   // available") what only a plan brings. Never "never expires".
   function creditFeats() {
-    // The same four lines as before, counted in credits (the owner, 2026-12-10: never a dollar price per item).
+    // Counted in credits (the owner, 2026-12-10: never a dollar price per item); recorded practice
+    // interviews on credit since 2026-12-23.
     const ci = creditInfo();
     return [
       `<li>${esc(T("upg.cFeatResume", "Tailored resumes, {price} each").replace("{price}", fmtCredits(ci.resume)))}</li>`,
       `<li>${esc(T("upg.cFeatLive", "Live interviews of 20 minutes, {price} each").replace("{price}", fmtCredits(ci.interview)))}</li>`,
+      `<li>${esc(T("upg.cFeatRecorded", "Recorded practice interviews, {price} each").replace("{price}", fmtCredits(ci.recorded)))}</li>`,
       `<li>${esc(T("upg.cFeatYear", "Use your credit within 12 months"))}</li>`,
       `<li class="is-no">${esc(T("upg.cFeatNot", "The full job board, alerts and Autofill come with a plan"))}</li>`,
     ].join("");
@@ -15174,25 +15180,28 @@
   function topupPaint() {
     const box = $("#topupModal"); if (!box || !TOPUP.info) return;
     const i = TOPUP.info, ci = creditInfo();
-    const live = i.what === "interview";
-    const price = Number.isInteger(i.price_cents) ? i.price_cents : live ? ci.interview : ci.resume;
+    const live = i.what === "interview", rec = i.what === "recorded";
+    const price = Number.isInteger(i.price_cents) ? i.price_cents : live ? ci.interview : rec ? ci.recorded : ci.resume;
     const bal = Number.isInteger(i.balance_cents) ? i.balance_cents : ci.balance;
     const sub = (OFFERS || {}).subscription;
     // The broker's `cause` (the reason before credit existed) words it: a plan's month used up,
     // the trial over (or a cancelled plan), the trial's interview used, or no plan at all.
     const cause = i.cause || "";
-    const onPlan = cause ? (cause === "package_limit" || cause === "no_interviews")
+    const onPlan = cause ? (cause === "package_limit" || cause === "no_interviews" || cause === "recorded_limit")
       : i.on_plan === true || !!(sub && sub.plan) || (SJ_ACCT && SJ_ACCT.access === "paid");
     const renew = !!(window.SJTrial && SJ_ACCT && SJTrial.cancelled(SJ_ACCT));
     const head = onPlan
-      ? (live ? T("topup.usedLiveH", "Interviews used this month") : T("topup.usedResumeH", "Resumes used this month"))
+      ? (live ? T("topup.usedLiveH", "Interviews used this month")
+         : rec ? T("topup.usedRecordedH", "Practice interviews used this month") : T("topup.usedResumeH", "Resumes used this month"))
       : cause === "trial_ended" ? (renew ? T("plan.cancelledH", "Your subscription was cancelled") : T("plan.endedH", "Your free trial has ended"))
       : cause === "trial_interview_used" ? T("topup.trialLiveH", "Your trial interview is used")
+      : cause === "trial_recorded_used" ? T("topup.trialRecordedH", "Your trial practice interview is used")
       : "";
     $("#topupH").textContent = head || T("topup.h", "Add credit");
     // Few words (the owner, 2026-12-09): the price and the balance, nothing that repeats the heading.
     // What it uses, in credits (2026-12-10); the amounts and Buy say what each buys.
-    let p = (live ? T("topup.liveUses", "A live interview uses {n}.") : T("topup.resumeUses", "A tailored resume uses {n}."))
+    let p = (live ? T("topup.liveUses", "A live interview uses {n}.")
+             : rec ? T("topup.recordedUses", "A recorded practice interview uses {n}.") : T("topup.resumeUses", "A tailored resume uses {n}."))
       .replace("{n}", fmtCredits(price));
     if (bal > 0) p += " " + T("topup.balance", "You have {amount}.").replace("{amount}", fmtCredits(bal));
     $("#topupP").textContent = p;

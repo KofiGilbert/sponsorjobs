@@ -67,7 +67,7 @@ describe("POST /interview/recorded on a plan", () => {
     const over = await call("/interview/recorded", { token, method: "POST" });
     expect(over.status).toBe(402);
     expect(over.data).toEqual({ error: "this month's recorded practice interviews are used", reason: "recorded_limit",
-                                tier: "standard_monthly", recorded_left: 0, recorded_total: 20, month_reset: reset });
+                                access: "paid", tier: "standard_monthly", recorded_left: 0, recorded_total: 20, month_reset: reset });
     await env.DB.prepare("UPDATE usage SET period = '2000-01' WHERE user = ?").bind(id).run();
     expect((await call("/me/usage", { token })).data.recorded_left).toBe(20);
   });

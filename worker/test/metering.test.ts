@@ -58,7 +58,7 @@ describe("plans", () => {
                          finishes_left: 60, finishes_limit: 60, finishes_reset: "2026-06-01",
                          llm_model: "claude-sonnet-5-5", access: "paid", preview_size: 10,
                          trial: { state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "paid_before" },
-                         credit: { balance_cents: 0, next_expiry: null, resume_cents: 150, interview_cents: 1200 } });
+                         credit: { balance_cents: 0, next_expiry: null, resume_cents: 150, interview_cents: 1200, recorded_cents: 100 } });
     expect(status(onPass("pass90"), T0, NO_ENV).interviews_left).toBe(9);
   });
 

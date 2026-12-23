@@ -244,7 +244,8 @@ def test_no_credit_or_plan_offer_for_a_tester_in_app_js():
 def _usage(trial, access="trial", tis=0):
     return {"tier": "free", "access": access, "preview_size": 10, "avatar_seconds_left": 0,
             "trial_interview_seconds": tis, "trial": trial,
-            "credit": {"balance_cents": 0, "next_expiry": None, "resume_cents": 150, "interview_cents": 1200}}
+            "credit": {"balance_cents": 0, "next_expiry": None, "resume_cents": 150, "interview_cents": 1200,
+                       "recorded_cents": 100}}
 
 
 @pytest.mark.parametrize("access,reason", [("trial", "tester_used"), ("preview", "tester_done")])

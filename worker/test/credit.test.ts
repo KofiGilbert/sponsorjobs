@@ -1,13 +1,13 @@
 // Pay as you go and the Pro plan (owner decision 2026-12-09). Credit is a dollar wallet of lots that
 // expire 12 months after purchase; it pays for a tailored resume ($1.50, with 200k AI tokens) or a
-// live interview ($12) only when no plan or trial allowance is left, and never unlocks Autofill, the
-// apply agent or scored recorded practice. Pro is a third monthly plan ($119: 5 interviews, 100
+// live interview ($12) or a scored recorded practice interview ($1, 2026-12-23) only when no plan or
+// trial allowance is left, and never unlocks Autofill or the apply agent. Pro is a third monthly plan ($119: 5 interviews, 100
 // resumes). Stripe, Anthropic and Tavus are stubbed; webhooks are signed here with a test secret.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { signPayload, STRIPE_API } from "../src/billing";
 import type { Env } from "../src/env";
 import {
-  CREDIT_DAYS, CREDIT_INTERVIEW_CENTS, CREDIT_PACKS, CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, DAY_SECONDS, EMPTY_STATE,
+  CREDIT_DAYS, CREDIT_INTERVIEW_CENTS, CREDIT_PACKS, CREDIT_RECORDED_CENTS, CREDIT_RECORDED_TOKENS, CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, DAY_SECONDS, EMPTY_STATE,
   INTERVIEW_SECONDS, PLANS, QuotaExceeded, requireLlm, SUBSCRIPTION_PLANS,
 } from "../src/metering";
 import { addCreditLotOnce, setPass, spendCredit, walletOf } from "../src/store";
@@ -295,7 +295,7 @@ describe("buying credit", () => {
     const o = (await call("/billing/offers", { token: a.token, env: STRIPE })).data;
     expect(o.credit_packs).toHaveLength(3);
     expect(o.current.credit).toEqual({ balance_cents: 1500, next_expiry: expect.any(Number), resume_cents: 150,
-                                       interview_cents: 1200 });
+                                       interview_cents: 1200, recorded_cents: 100 });
     expect(CREDIT_PACKS).toEqual({ credit_15: 1500, credit_30: 3000, credit_60: 6000 });
   });
 
@@ -510,9 +510,10 @@ describe("model calls on credit tokens", () => {
       expect(r.status, p).toBe(402);
       expect(r.data.reason, p).toBe("paid_only");
     }
-    // Nor the apply agent's finishes or scored recorded practice.
+    // Nor the apply agent's finishes. A scored recorded interview needs 10 credits, and the wallet is empty.
     expect((await call("/apply/finish", { token: a.token, method: "POST" })).data.reason).toBe("paid_only");
-    expect((await call("/interview/recorded", { token: a.token, method: "POST" })).status).toBe(402);
+    expect((await call("/interview/recorded", { token: a.token, method: "POST" })).data)
+      .toMatchObject({ reason: "out_of_credit", what: "recorded", price_cents: 100, balance_cents: 0 });
   });
 
   it("credit tokens used up while the wallet has cents: credit_tokens_used, start a new resume", async () => {
@@ -633,5 +634,111 @@ describe("a live interview from credit", () => {
     expect(used.data).toMatchObject({ reason: "out_of_credit", what: "interview", cause: "trial_interview_used", balance_cents: 0,
                                       error: "Your free trial's live interview is used. Add credit or choose a plan to keep going." });
     expect(sent).toHaveLength(0);
+  });
+});
+
+// ---- spending: a scored recorded practice interview (2026-12-23) ------------------------------ //
+
+describe("a recorded practice interview from credit", () => {
+  const recorded = (token: string) => call("/interview/recorded", { token, method: "POST" });
+  const month = () => new Date().toISOString().slice(0, 7);
+
+  it("costs 10 credits with 120k AI tokens; /me/usage says so", async () => {
+    expect([CREDIT_RECORDED_CENTS, CREDIT_RECORDED_TOKENS]).toEqual([100, 120_000]);
+    const a = await afterTrial();
+    expect((await usage(a.token)).credit.recorded_cents).toBe(100);
+  });
+
+  it("the trial's or the plan's allowance is used first; credit is not touched", async () => {
+    const t = await signedInAccount();                                // a running trial: 1 a month
+    await give(t.id, 1500);
+    const r = await recorded(t.token);
+    expect(r.status).toBe(200);
+    expect(r.data).toEqual({ recorded_left: 0, tier: "free" });
+    expect((await lots(t.id))[0]!.cents_left).toBe(1500);
+    const p = await signedInAccount();
+    await givePass(p.id, "standard_monthly");
+    await give(p.id, 1500);
+    expect((await recorded(p.token)).data).toMatchObject({ recorded_left: 19, recorded_total: 20 });
+    expect((await recorded(p.token)).data.paid_with).toBeUndefined();
+    expect((await lots(p.id))[0]!.cents_left).toBe(1500);
+  });
+
+  it("pay as you go (no plan, no trial): 10 credits from the wallet buy the interview and its AI", async () => {
+    const a = await afterTrial();
+    await give(a.id, 150);
+    const r = await recorded(a.token);
+    expect(r.status).toBe(200);
+    expect(r.data).toEqual({ recorded_left: 0, tier: "free", paid_with: "credit",
+                             credit: { balance_cents: 50, next_expiry: expect.any(Number), resume_cents: 150,
+                                       interview_cents: 1200, recorded_cents: 100 } });
+    expect(await creditTokens(a.id)).toBe(CREDIT_RECORDED_TOKENS);
+    // the AI it bought pays for the questions and the scoring
+    stubAnthropic(okReply("x", 30, 12));
+    const c = await call("/llm/complete", { token: a.token, body: { prompt: "write the questions" } });
+    expect(c.status).toBe(200);
+    expect(c.data.tokens).toMatchObject({ funded_by: "credit", credit_tokens_left: CREDIT_RECORDED_TOKENS - 42 });
+    // 50 left: not enough for another
+    const again = await recorded(a.token);
+    expect(again.status).toBe(402);
+    expect(again.data).toMatchObject({ reason: "out_of_credit", what: "recorded", balance_cents: 50, price_cents: 100,
+                                       cause: "trial_ended", access: "preview", recorded_left: 0,
+                                       error: "Add credit or choose a plan for a recorded practice interview." });
+  });
+
+  it("an account that never had a trial or a plan can pay for one with credit", async () => {
+    const a = await newAccount({ trial: false });
+    await env.DB.prepare("UPDATE accounts SET email = ? WHERE account_id = ?").bind(`payg-${a.id}@example.com`, a.id).run();
+    const none = await recorded(a.token);
+    expect(none.status).toBe(402);
+    expect(none.data).toMatchObject({ reason: "out_of_credit", what: "recorded", cause: "trial_not_started",
+                                      error: "Add credit or choose a plan for a recorded practice interview." });
+    await give(a.id, 100);
+    expect((await recorded(a.token)).data).toMatchObject({ paid_with: "credit", credit: { balance_cents: 0 } });
+  });
+
+  it("a plan whose month's 20 are used tops up from credit, then 402 out_of_credit worded for the plan", async () => {
+    const a = await signedInAccount();
+    await givePass(a.id, "standard_monthly");
+    await env.DB.prepare("INSERT INTO usage(user, period, recorded_interviews) VALUES(?, ?, 20)").bind(a.id, month()).run();
+    await give(a.id, 100);
+    const r = await recorded(a.token);
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ recorded_left: 0, tier: "standard_monthly", recorded_total: 20, paid_with: "credit",
+                                   credit: { balance_cents: 0 } });
+    const over = await recorded(a.token);
+    expect(over.status).toBe(402);
+    expect(over.data).toMatchObject({ reason: "out_of_credit", what: "recorded", cause: "recorded_limit", access: "paid",
+                                      balance_cents: 0, price_cents: 100, recorded_total: 20,
+                                      error: "This month's recorded practice interviews are used. Add credit for another one." });
+    expect(over.data.error).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it("the trial's one used: credit tops it up; without credit the trial's own wording", async () => {
+    const a = await signedInAccount();
+    expect((await recorded(a.token)).status).toBe(200);              // the trial's one
+    const used = await recorded(a.token);
+    expect(used.status).toBe(402);
+    expect(used.data).toMatchObject({ reason: "out_of_credit", what: "recorded", cause: "trial_recorded_used", access: "trial",
+                                      error: "Your free trial's recorded practice interview is used. Add credit or choose a plan to keep going." });
+    await give(a.id, 100);
+    expect((await recorded(a.token)).data).toMatchObject({ recorded_left: 0, paid_with: "credit", credit: { balance_cents: 0 } });
+  });
+
+  it("two starts for the last 10 credits get one interview", async () => {
+    const a = await afterTrial();
+    await give(a.id, 150);
+    const both = await Promise.all([0, 1].map(() => recorded(a.token)));
+    expect(both.map((x) => x.status).sort()).toEqual([200, 402]);
+    expect((await usage(a.token)).credit.balance_cents).toBe(50);
+    expect(await creditTokens(a.id)).toBe(CREDIT_RECORDED_TOKENS);
+  });
+
+  it("the retired passes stay unlimited and never touch credit", async () => {
+    const a = await signedInAccount();
+    await givePass(a.id, "pass30");
+    await give(a.id, 100);
+    expect((await recorded(a.token)).data).toEqual({ recorded_left: null, tier: "pass30" });
+    expect((await lots(a.id))[0]!.cents_left).toBe(100);
   });
 });
