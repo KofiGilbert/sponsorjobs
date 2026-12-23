@@ -552,6 +552,33 @@ export async function switchPlan(env: Env, b: Billing, row: SubRow, target: stri
   return upsertFromSub(env.DB, sub, row.user, target, Math.max(now, row.event_at), now);
 }
 
+/** After a reversal moved the account between an upgrade's two plans (`from` -> `to`: back down on a
+ * whole refund or a dispute's hold, up again on a won dispute), move the running subscription's
+ * Stripe price the same way, with nothing charged or credited now (proration "none"), so the next
+ * renewal is charged and granted at `to`. Does nothing when the subscription is no longer on `from`
+ * (the person switched since, or it ended), and is safe to repeat: a price already at `to` is only
+ * mirrored. Throws on a Stripe failure; the caller logs it. */
+export async function repriceAfterReversal(env: Env, b: Billing, user: string, from: string, to: string,
+                                           now: number): Promise<void> {
+  const row = await liveSub(env.DB, user);
+  if (!row || row.plan !== from) return;
+  const price = b.planPrices[to];
+  if (!price) {
+    console.error(`subscription ${row.id}: ${to} has no price; the Stripe price was left as is`);
+    return;
+  }
+  const cur = await stripeCall(b, "GET", `/subscriptions/${encodeURIComponent(row.id)}`);
+  const items = Array.isArray(obj(cur.items).data) ? obj(cur.items).data.map(obj) : [];
+  const item = idOf(items[0]);
+  if (!item) throw new Error(`subscription ${row.id} has no item`);
+  const sub = priceOfItem(items[0]!) === price ? cur : await stripeCall(b, "POST", `/subscriptions/${encodeURIComponent(row.id)}`, {
+    items: [{ id: item, price }],
+    metadata: { plan: to },
+    proration_behavior: "none",
+  });
+  await upsertFromSub(env.DB, sub, row.user, to, Math.max(now, row.event_at), now);
+}
+
 /** A Stripe billing portal session (update the card, see invoices) for this customer. */
 export async function portalUrl(b: Billing, customer: string, returnUrl: string, configuration?: string): Promise<string> {
   // Our own portal settings (scripts/stripe_setup.py) when set; otherwise the dashboard's default.

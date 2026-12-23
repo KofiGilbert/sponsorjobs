@@ -161,7 +161,7 @@ describe("the gifted month through refunds, disputes and the end of the plan", (
 describe("a refunded or disputed upgrade", () => {
   /** A Standard plan with 20 of 30 days left, and a Stripe stub for the switch and the lookups a
    * refund or dispute makes. */
-  async function upgraded(o: { spend?: boolean } = {}) {
+  async function upgraded(o: { spend?: boolean; failReprice?: boolean } = {}) {
     const a = await signedInAccount();
     const sub = `sub_up_${++seq}`;
     const end = now() + 20 * DAY_SECONDS;
@@ -170,19 +170,28 @@ describe("a refunded or disputed upgrade", () => {
     const before = (await userRow(a.id))!;
     const invoice = `in_up_${++seq}`;
     const pi = `pi_up_${++seq}`;
+    // Stripe's side of the subscription: its price, and every price change asked for.
+    const stripe = { price: "price_standard_m", plan: "standard_monthly", posts: [] as Record<string, string>[] };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const req = new Request(input as RequestInfo, init as RequestInit);
       const u = new URL(req.url);
       const path = `${u.origin}${u.pathname}`;
       if (path === `${STRIPE_API}/subscriptions/${sub}`) {
-        const form = req.method === "POST"
-          ? Object.fromEntries([...(await req.formData()).entries()].map(([k, v]) => [k, String(v)])) : {};
+        if (req.method === "POST") {
+          const form = Object.fromEntries([...(await req.formData()).entries()].map(([k, v]) => [k, String(v)]));
+          // The reversal's move (proration "none"); the switch itself is always_invoice.
+          if (o.failReprice && form.proration_behavior === "none") {
+            return Response.json({ error: { message: "stripe is down" } }, { status: 500 });
+          }
+          stripe.posts.push(form);
+          stripe.price = form["items[0][price]"] || stripe.price;
+          stripe.plan = form["metadata[plan]"] || stripe.plan;
+        }
         return Response.json({ id: sub, object: "subscription", customer: `cus_${a.id}`, status: "active",
                                cancel_at_period_end: false, latest_invoice: invoice,
-                               metadata: { user: a.id, plan: form["metadata[plan]"] || "standard_monthly" },
+                               metadata: { user: a.id, plan: stripe.plan },
                                items: { data: [{ id: `si_${a.id}`, current_period_start: end - 30 * DAY_SECONDS,
-                                                 current_period_end: end,
-                                                 price: { id: form["items[0][price]"] || "price_standard_m" } }] } });
+                                                 current_period_end: end, price: { id: stripe.price } }] } });
       }
       if (path === `${STRIPE_API}/checkout/sessions`) return Response.json({ object: "list", data: [] });
       if (path === `${STRIPE_API}/invoice_payments`) {
@@ -212,7 +221,8 @@ describe("a refunded or disputed upgrade", () => {
     expect(await env.DB.prepare("SELECT kind, plan, from_plan, packages, seconds FROM paid_grants WHERE payment_intent = ?")
       .bind(`invoice:${invoice}`).first()).toEqual({ kind: "upgrade", plan: "pro_monthly", from_plan: "standard_monthly",
                                                      packages: extra.packages, seconds: extra.seconds });
-    return { a, sub, end, invoice, pi, before, after, extra };
+    expect(stripe).toMatchObject({ price: "price_pro_m", plan: "pro_monthly" });
+    return { a, sub, end, invoice, pi, before, after, extra, stripe };
   }
   const refunded = (pi: string, amount: number, refundedCents: number) => ({
     id: `evt_${++seq}`, type: "charge.refunded", created: now(),
@@ -221,14 +231,33 @@ describe("a refunded or disputed upgrade", () => {
     id: `evt_${++seq}`, type, created: now(),
     data: { object: { id: `dp_${pi}`, object: "dispute", charge: `ch_${pi}`, payment_intent: pi, amount: 3333, status } } });
 
+  const subRow = (id: string) => env.DB.prepare("SELECT plan FROM subscriptions WHERE id = ?").bind(id).first<{ plan: string }>();
+
   it("a full refund moves the account back to the old plan and takes the extra allowance; a replay takes nothing more", async () => {
-    const { a, pi, before } = await upgraded();
+    const { a, sub, pi, before, stripe } = await upgraded();
     await deliver(refunded(pi, 3333, 3333));
     const after = (await userRow(a.id))!;
     expect(after).toEqual(before);                                           // Standard, Standard's allowance, same end
+    // Stripe goes back to the Standard price from the next renewal, with nothing charged now.
+    expect(stripe.posts.at(-1)).toMatchObject({ "items[0][id]": `si_${a.id}`, "items[0][price]": "price_standard_m",
+                                                "metadata[plan]": "standard_monthly", proration_behavior: "none" });
+    expect(stripe.price).toBe("price_standard_m");
+    expect((await subRow(sub))!.plan).toBe("standard_monthly");
+    const posts = stripe.posts.length;
     await deliver(refunded(pi, 3333, 3333));
     await deliver({ ...refunded(pi, 3333, 3333), id: `evt_${++seq}` });
     expect(await userRow(a.id)).toEqual(before);
+    expect(stripe.posts).toHaveLength(posts);                                // a replay moves no price
+  });
+
+  it("a Stripe failure while moving the price is logged; the account's reversal still applies", async () => {
+    const { a, sub, pi, before, stripe } = await upgraded({ failReprice: true });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await deliver(refunded(pi, 3333, 3333));                                 // still answered 200
+    expect(await userRow(a.id)).toEqual(before);
+    expect(stripe.price).toBe("price_pro_m");
+    expect((await subRow(sub))!.plan).toBe("pro_monthly");
+    expect(errors.mock.calls.some((c) => String(c[0]).includes("the Stripe price was not moved"))).toBe(true);
   });
 
   it("the charge naming its invoice (older API versions) finds the upgrade without asking Stripe", async () => {
@@ -239,11 +268,29 @@ describe("a refunded or disputed upgrade", () => {
     expect(await userRow(a.id)).toEqual(before);
   });
 
-  it("a partial refund takes the same share of the extra allowance and keeps the plan", async () => {
-    const { a, pi, after, extra } = await upgraded();
+  it("a partial refund takes the same share of the extra allowance and keeps the plan, on Stripe too", async () => {
+    const { a, pi, after, extra, stripe } = await upgraded();
+    const posts = stripe.posts.length;
     await deliver(refunded(pi, 3332, 1666));
     expect(await userRow(a.id)).toEqual({ ...after, pass_packages: after.pass_packages - Math.round(extra.packages / 2),
                                           pass_seconds: after.pass_seconds - Math.round(extra.seconds / 2) });
+    expect(stripe.posts).toHaveLength(posts);
+    expect(stripe.price).toBe("price_pro_m");
+  });
+
+  it("a won dispute moves Stripe back up only if the hold moved it down", async () => {
+    const { a, sub, pi, stripe } = await upgraded();
+    // The person moved down to Standard themselves before the dispute: the hold finds the account
+    // no longer on Pro, so it moves neither the plan nor Stripe, and the win moves nothing up.
+    await env.DB.prepare("UPDATE users SET plan = 'standard_monthly' WHERE user = ?").bind(a.id).run();
+    await env.DB.prepare("UPDATE subscriptions SET plan = 'standard_monthly' WHERE id = ?").bind(sub).run();
+    stripe.price = "price_standard_m";
+    const posts = stripe.posts.length;
+    await deliver(dispute(pi, "charge.dispute.created", "needs_response"));
+    await deliver(dispute(pi, "charge.dispute.closed", "won"));
+    expect(stripe.posts).toHaveLength(posts);
+    expect(stripe.price).toBe("price_standard_m");
+    expect((await userRow(a.id))!.plan).toBe("standard_monthly");
   });
 
   it("only what is unspent is taken back, and a won dispute gives back exactly what the hold took", async () => {
@@ -260,12 +307,22 @@ describe("a refunded or disputed upgrade", () => {
   it("a dispute holds the upgrade while open; won gives it back, lost keeps it taken; replays change nothing", async () => {
     const one = await upgraded();
     await deliver(dispute(one.pi, "charge.dispute.created", "needs_response"));
+    expect(one.stripe).toMatchObject({ price: "price_standard_m" });         // the hold moves Stripe down
+    const posts = one.stripe.posts.length;
     await deliver(dispute(one.pi, "charge.dispute.created", "needs_response"));
+    expect(one.stripe.posts).toHaveLength(posts);
     expect(await userRow(one.a.id)).toEqual(one.before);
     await deliver(dispute(one.pi, "charge.dispute.closed", "won"));
     expect(await userRow(one.a.id)).toEqual(one.after);
+    // Won: back up to the upgraded price, again with nothing charged now.
+    expect(one.stripe.posts.at(-1)).toMatchObject({ "items[0][price]": "price_pro_m", "metadata[plan]": "pro_monthly",
+                                                    proration_behavior: "none" });
+    expect((await subRow(one.sub))!.plan).toBe("pro_monthly");
+    const afterWon = one.stripe.posts.length;
+    await deliver(dispute(one.pi, "charge.dispute.closed", "won"));           // replayed
     await deliver(dispute(one.pi, "charge.dispute.closed", "lost"));          // a later close: nothing
     expect(await userRow(one.a.id)).toEqual(one.after);
+    expect(one.stripe.posts).toHaveLength(afterWon);
     vi.restoreAllMocks();
 
     const two = await upgraded();
@@ -273,6 +330,7 @@ describe("a refunded or disputed upgrade", () => {
     await deliver(dispute(two.pi, "charge.dispute.closed", "lost"));
     await deliver(dispute(two.pi, "charge.dispute.closed", "won"));
     expect(await userRow(two.a.id)).toEqual(two.before);
+    expect(two.stripe.price).toBe("price_standard_m");                        // lost: stays down
     vi.restoreAllMocks();
 
     // A close that arrives before its open takes it all at once.
@@ -283,7 +341,7 @@ describe("a refunded or disputed upgrade", () => {
   });
 
   it("a refund after the next renewal leaves the new period (paid on its own) alone", async () => {
-    const { a, sub, end, pi } = await upgraded();
+    const { a, sub, end, pi, stripe } = await upgraded();
     const next = end + 30 * DAY_SECONDS;
     await deliver({ id: `evt_${++seq}`, type: "invoice.paid", created: now(),
                     data: { object: { id: `in_ren_${++seq}`, object: "invoice", subscription: sub, customer: `cus_${a.id}`,
@@ -292,7 +350,9 @@ describe("a refunded or disputed upgrade", () => {
                                       lines: { data: [{ period: { start: end, end: next }, price: { id: "price_pro_m" } }] } } } });
     const renewed = (await userRow(a.id))!;
     expect(renewed).toMatchObject({ plan: "pro_monthly", pass_until: next, pass_packages: PLANS.pro_monthly!.packages });
+    const posts = stripe.posts.length;
     await deliver(refunded(pi, 3333, 3333));
     expect(await userRow(a.id)).toEqual(renewed);
+    expect(stripe.posts).toHaveLength(posts);
   });
 });

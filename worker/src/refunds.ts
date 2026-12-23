@@ -172,9 +172,11 @@ function planStep(g: PaidGrant, r: Reversal, u: Account | null, room: number, no
 }
 
 /** Apply one refund or dispute step to the grant its payment bought. Returns what happened, or
- * null when the payment bought none of these (or the step was already applied). */
+ * null when the payment bought none of these (or the step was already applied). `setPlan`: the plan
+ * this step moved the account to (an upgrade taken back, or given back by a won dispute), else null;
+ * the caller moves the Stripe price to match (subscriptions.repriceAfterReversal). */
 export async function reverseGrant(db: D1Database, b: Billing, r: Reversal, event: unknown, now: number,
-                                   attempts = 8): Promise<{ grant: PaidGrant; ppm: number } | null> {
+                                   attempts = 8): Promise<{ grant: PaidGrant; ppm: number; setPlan: string | null } | null> {
   const found = await findGrant(db, b, r.paymentIntent, event);
   if (!found) return null;
   for (let i = 0; i < attempts; i++) {
@@ -215,7 +217,7 @@ export async function reverseGrant(db: D1Database, b: Billing, r: Reversal, even
             .bind(plan.delta.seconds, plan.delta.packages, plan.delta.time, g.user, g.payment_intent, step, plan.setPlan));
     }
     const [res] = await db.batch(stmts);
-    if (res!.results.length) return { grant: g, ppm: plan.ppm };
+    if (res!.results.length) return { grant: g, ppm: plan.ppm, setPlan: u ? plan.setPlan : null };
   }
   throw new Error(`paid grant ${found.payment_intent}: the reversal lost ${attempts} races`);
 }

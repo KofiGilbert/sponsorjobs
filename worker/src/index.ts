@@ -54,7 +54,7 @@ import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
 import { reverseGrant } from "./refunds";
-import { applySubscriptionEvent, customerOf, endLapsedStudentPrice, freeSwitchPreview, liveSub, paidAbove, portalUrl, previewSwitch, setCanceling, subById, subView, switchIsUp, switchPlan } from "./subscriptions";
+import { applySubscriptionEvent, customerOf, endLapsedStudentPrice, freeSwitchPreview, liveSub, paidAbove, portalUrl, previewSwitch, repriceAfterReversal, setCanceling, subById, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import { createConversation, endConversation, transcript } from "./tavus";
 import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate } from "./support";
@@ -1141,6 +1141,19 @@ async function applyCreditReversal(env: Env, b: Billing, event: unknown): Promis
     if (back) {
       console.log(`${back.grant.kind} of ${back.grant.user}: ${r.kind === "refund" ? "refund" : `dispute ${r.step}`}; ` +
                   `${back.ppm >= 0 ? "took back" : "gave back"} ${Math.abs(back.ppm) / 10_000}%`);
+      // An upgrade taken back (a whole refund, a dispute's hold) or given back (a won dispute):
+      // the Stripe price follows, so the next renewal is charged and granted at the plan the
+      // account is on. The account's reversal above already stands, so a Stripe failure is logged
+      // and the event still succeeds (a redelivery would find the step applied and do nothing).
+      if (back.grant.kind === "upgrade" && back.setPlan) {
+        const from = back.setPlan === back.grant.from_plan ? back.grant.plan : back.grant.from_plan;
+        try {
+          await repriceAfterReversal(env, b, back.grant.user, from, back.setPlan, Math.floor(Date.now() / 1000));
+        } catch (err) {
+          console.error(`upgrade ${back.grant.payment_intent}: the Stripe price was not moved to ${back.setPlan}:`,
+                        err instanceof Error ? err.message : err);
+        }
+      }
     }
     return;
   }
