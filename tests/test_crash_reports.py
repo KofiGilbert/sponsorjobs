@@ -94,13 +94,14 @@ def test_the_shell_logs_the_engine_and_sends_only_on_send_report():
     assert 'render-process-gone' in main and "reloadWithNotice(\"page\")" in main and "onEngineGone(" in main
 
 
-def test_the_pop_up_is_the_plan_prompt_card_with_plain_words():
+def test_the_pop_up_is_the_apps_pop_up_card_with_plain_words():
     html = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
     box = html[html.index('id="crashAsk"'):]
     box = box[:box.index("</div>\n  </div>")]
-    for cls in ("down-card", "down-h", "down-p", "down-actions", "btn btn-ghost", "btn btn-primary", "down-x"):
+    assert '<div class="upg welcome-overlay cf-ov" id="crashAsk"' in html
+    for cls in ("welcome-pass cf", "welcome-pass-h", "welcome-pass-sub", "cf-btns", "btn btn-ghost", "btn btn-primary", "welcome-pass-x"):
         assert cls in box, cls
-    assert "SponsorJobs closed unexpectedly" in box and "Send a report so we can fix it?" in box
+    assert "SponsorJobs quit unexpectedly" in box and "Send a report so we can fix it?" in box
     assert "Send report" in box and "Not now" in box
     js = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     page = js[js.index("(function crashAsk()"):]

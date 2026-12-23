@@ -2960,7 +2960,7 @@
   "orb.ptr.apply": "Apply",
   "orb.ptr.drag": "Drag a card along",
   "orb.ptr.mock": "Round 1, then Round 2",
-  "crash.h": "SponsorJobs closed unexpectedly",
+  "crash.h": "SponsorJobs quit unexpectedly",
   "crash.p": "Send a report so we can fix it?",
   "crash.send": "Send report",
   "crash.sent": "Report sent. Thank you.",
