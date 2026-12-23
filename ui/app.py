@@ -21713,9 +21713,16 @@ def agent_ask():
         # never counted against the chat's hourly cap
         # (only from the Orb's chat: other callers keep the assistant's own status answers)
         question = "" if person or body.get("change") or not body.get("orb") else _orb_rules().orb_question(text)
+        # (2026-12-23) "open the interview page and start a recorded interview": Maud does it (help
+        # answers can act), not the Orb's canned practice line
+        from orb.help import asks_to_open
+        opens = not person and not body.get("change") and asks_to_open(text)
+        if opens and question == "practice":
+            question = ""
         # (2026-12-16) a question about how the app works: Maud's help answers, free for every
         # account (20 a day, the broker counts them), never counted against the chat's hourly cap
-        help_first = not person and not body.get("change") and question in ("", "how") and _home_help_question(text)
+        help_first = not person and not body.get("change") and question in ("", "how") and (
+            opens or _home_help_question(text))
         if not person:
             prior = orb.turns()
             if not question:
@@ -21732,8 +21739,9 @@ def agent_ask():
         return jsonify({"ok": True, "kind": "agent", "intent": {"intent": "support"}, "mode": "support", **out})
     page = str(body.get("page") or "")
     lang = str(body.get("lang") or "")            # the app's language (ui/static/i18n.js), for Maud's help answers
+    screen = body.get("screen") if isinstance(body.get("screen"), dict) else None   # what is on screen
     if help_first or question == "how":
-        out = _help_reply(text, page, prior, lang)
+        out = _help_reply(text, page, prior, lang, screen)
         if out is not None:
             _orb_turn("assistant", out.get("text") or "")
             intent = {"intent": "orb_how" if question == "how" else "help"}
@@ -21753,7 +21761,7 @@ def agent_ask():
         # not a request to act goes to the help answers, which every account has.
         refused = _paid_only_refusal(credit_ok=True)
         if refused:
-            out = _help_reply(text, page, prior, lang) if parse_request_rules(text)["intent"] == "other" else None
+            out = _help_reply(text, page, prior, lang, screen) if parse_request_rules(text)["intent"] == "other" else None
             if out is None:
                 return refused
             _orb_turn("assistant", out.get("text") or "")
@@ -21764,7 +21772,7 @@ def agent_ask():
         intent = parse_request_rules(text)
     if intent.get("intent") == "other" and not body.get("change"):
         # (2026-12-16) "other" used to get a canned line: Maud's help answers it now
-        out = _help_reply(text, page, prior, lang)
+        out = _help_reply(text, page, prior, lang, screen)
         if out is not None:
             _orb_turn("assistant", out.get("text") or "")
             return jsonify({"ok": True, "kind": "agent", "intent": intent, "mode": "help", **out})
@@ -21800,30 +21808,170 @@ def _help_llm():
         return None
 
 
-def _help_ask(question: str, page: str = "", history: list | None = None, lang: str = "") -> dict:
+# (2026-12-23, the owner) Maud knows the app: with each help question the page sends what is on the
+# screen (ui/static/maud_screen.js), and the engine looks up the few facts the question may need
+# (RECORDS): the job the person means and its resume, how many resumes and Tracker jobs they have,
+# their plan. Short facts from the stores the pages already read, never a dump.
+_TRACKER_COLUMNS = (("To apply", ("saved", "in_progress", "approved")), ("Applied", ("applied",)),
+                    ("Interviewing", ("interviewing",)), ("Offer", ("offer",)), ("Closed", ("rejected", "archived")))
+
+
+def _screen_job_id(screen) -> str:
+    sid = str((screen or {}).get("job_id") or "").strip() if isinstance(screen, dict) else ""
+    return sid if 0 < len(sid) <= 200 and "\n" not in sid else ""
+
+
+def _maud_target(screen) -> dict:
+    """The job and resume "this job" means: {job_id, title, company, session, how}. ``how``: "screen"
+    (the job open on Jobs or the Tracker), "recent" (the resume chat worked on last), or "" (none).
+    ``session``: that job's current resume session row, or None."""
+    store = _session_store()
+    sid = _screen_job_id(screen)
+    if sid:
+        try:
+            row = store.current_by_job([sid]).get(sid)
+        except Exception:      # noqa: BLE001
+            row = None
+        title = company = ""
+        w = _watchlist()
+        try:
+            b = w.board_job(sid) or w.get_job(sid) or {}
+            title, company = b.get("title") or "", b.get("company") or ""
+        except Exception:      # noqa: BLE001
+            pass
+        finally:
+            w.close()
+        if row:
+            title, company = title or row.get("role") or "", company or row.get("company") or ""
+        return {"job_id": sid, "title": title, "company": company, "session": row, "how": "screen"}
+    live = _SESSION.get("s")
+    if live is not None:
+        try:
+            _save_live_session(live)
+        except Exception:      # noqa: BLE001 - the stored rows still answer
+            pass
+    try:
+        rows = store.list(limit=1)
+    except Exception:          # noqa: BLE001
+        rows = []
+    if rows:
+        r = rows[0]
+        return {"job_id": r.get("job_id") or "", "title": r.get("role") or "", "company": r.get("company") or "",
+                "session": r, "how": "recent"}
+    return {"job_id": "", "title": "", "company": "", "session": None, "how": ""}
+
+
+def _maud_records(screen, access: dict | None = None) -> str:
+    """RECORDS for a help question: short facts from this computer's stores. "" when none could be read."""
+    bits = []
+    try:
+        t = _maud_target(screen)
+    except Exception:          # noqa: BLE001
+        t = {"how": ""}
+    what = (f'"{t["title"]}" at {t["company"]}' if t.get("title") and t.get("company")
+            else f'"{t.get("title")}"' if t.get("title") else "a job")
+    row = t.get("session")
+    when = ""
+    if row and isinstance(row.get("updated_at"), (int, float)):
+        from datetime import datetime
+        when = datetime.fromtimestamp(float(row["updated_at"])).strftime("%b %d").replace(" 0", " ")
+    if t.get("how") == "screen":
+        bits.append(f"The job open on screen: {what}. " + (
+            f"It already has a tailored resume (last worked on {when}, {_session_status(row).replace('_', ' ')})."
+            if row else "It has no tailored resume yet."))
+    elif t.get("how") == "recent":
+        bits.append(f"No job is open on screen. The resume worked on most recently: {what} ({when}). "
+                    "That is \"this job\" unless the conversation names another.")
+    else:
+        bits.append("No job is open on screen, and the person has no tailored resume yet.")
+    try:
+        recs = _records()
+        try:
+            n = recs.count()
+        finally:
+            recs.close()
+        bits.append(f"Resumes on the Resumes page: {n}.")
+    except Exception:          # noqa: BLE001
+        pass
+    try:
+        w = _watchlist()
+        try:
+            stages = [j.get("stage") for j in w.board_jobs()]
+        finally:
+            w.close()
+        cols = [f"{name} {sum(1 for x in stages if x in group)}" for name, group in _TRACKER_COLUMNS]
+        bits.append(f"Tracker: {len(stages)} jobs ({', '.join(cols)}).")
+    except Exception:          # noqa: BLE001
+        pass
+    acc = access if isinstance(access, dict) else {}
+    tr = acc.get("trial") or {}
+    if acc.get("access") == "trial" and tr.get("state") == "active":
+        left = tr.get("resumes_left")
+        bits.append("Free trial running" + (f", ends {str(tr.get('ends_at'))[:10]}" if tr.get("ends_at") else "")
+                    + (f", {left} trial resumes left" if isinstance(left, int) else "") + ".")
+    if isinstance(acc.get("credit_cents"), int) and acc["credit_cents"] > 0:
+        bits.append(f"Pay as you go credit: ${acc['credit_cents'] / 100:.2f}.")
+    return " ".join(bits)
+
+
+# (2026-12-23, the owner) What Maud may do for the person (orb.help.ACTIONS), as the action the page's
+# own navigation runs (app.js orbGo): a page, a resume's session, or an interview's setup with the job
+# filled in. Nothing here spends anything: an interview stops on its setup step for Start interview.
+_MAUD_PAGES = {"open_home": "dashboard", "open_resumes": "cvs", "open_jobs": "jobs", "open_tracker": "tracker",
+               "open_projects": "projects", "open_interview": "prep", "open_profile": "profile"}
+_MAUD_INTERVIEWS = {"interview_recorded": "rec", "interview_live": "live", "interview_full": "full"}
+
+
+def _maud_go(action: str | None, screen) -> dict | None:
+    """The page's action for one of Maud's actions, or None (no action, or nothing to open: a resume
+    asked for with none made yet)."""
+    if not action:
+        return None
+    if action in _MAUD_PAGES:
+        return {"nav": _MAUD_PAGES[action]}
+    try:
+        t = _maud_target(screen)
+    except Exception:          # noqa: BLE001
+        t = {"session": None, "job_id": ""}
+    if action == "open_resume":
+        row = t.get("session")
+        return {"session": row["id"]} if row and row.get("id") else None
+    if action in _MAUD_INTERVIEWS:
+        return {"do": "practice", "sid": t.get("job_id") or None, "mode": _MAUD_INTERVIEWS[action]}
+    return None
+
+
+def _help_ask(question: str, page: str = "", history: list | None = None, lang: str = "",
+              screen: dict | None = None) -> dict:
     """One help answer: orb.help.answer with the person's context (trial or plan, the page open,
-    the app's language)."""
+    the app's language), what is on the screen (SCREEN) and the facts the app looked up (RECORDS)."""
     from orb import help as H
     llm = _help_llm()
     if llm is None:
         return {"ok": False, "message": H.FALLBACK_TEXT, "escalate": False, "escalate_reason": None,
                 "sources": [], "source_titles": [], "model": None, "reason": "unavailable",
-                "language": None, "rateable": False, "fixed": "fallback"}
+                "language": None, "rateable": False, "fixed": "fallback", "action": None}
     try:
         access = _access_state()
     except Exception:                  # noqa: BLE001 - the context is optional
         access = None
-    return H.answer(llm, question, context=H.person_context(access, page, lang), history=history, lang=lang)
+    try:
+        records = _maud_records(screen, access)
+    except Exception:                  # noqa: BLE001 - the answer goes on without them
+        records = ""
+    return H.answer(llm, question, context=H.person_context(access, page, lang), history=history, lang=lang,
+                    screen=H.screen_line(screen, page), records=records)
 
 
-def _help_reply(text: str, page: str = "", history: list | None = None, lang: str = "") -> dict | None:
+def _help_reply(text: str, page: str = "", history: list | None = None, lang: str = "",
+                screen: dict | None = None) -> dict | None:
     """The help answer as one reply of the assistant ({text, buttons, sources, source_titles,
     escalate, ...}), or None when there is no help model at all (the caller's older answer
     stands). The day's 20 used, or an outage, is still a reply: it says so in plain words.
     (2026-12-17, Part 3) ``help_fixed`` names a fixed line the page shows in its own language;
     ``rate_id`` puts "Helpful" / "Not helpful" under a real answer; an answer handed off because no
     article had it is reported to the team's list by itself (no click)."""
-    got = _help_ask(text, page, history, lang)
+    got = _help_ask(text, page, history, lang, screen)
     if not got.get("ok") and got.get("reason") in ("unavailable", "empty"):
         return None
     out = {"text": got["message"], "buttons": [], "sources": got["sources"],
@@ -21844,6 +21992,10 @@ def _help_reply(text: str, page: str = "", history: list | None = None, lang: st
     out.pop("summary", None)
     if out.get("escalate"):
         out["handoff"] = {"reason": out.get("escalate_reason") or "no_answer"}
+    # (2026-12-23) asked to open something: the page does it as soon as the answer shows
+    go = _maud_go(got.get("action"), screen) if got.get("ok") else None
+    if go:
+        out["go"] = go
     return out
 
 
@@ -21925,8 +22077,10 @@ def help_feedback():
 @app.post("/api/help/ask")
 @_guard
 def help_ask():
-    """Maud's help answer to one question: {question, page?, lang?, keep?} -> {message, escalate,
-    escalate_reason, sources, source_titles, model, language, fixed, rate_id?}. Maud's chat in help
+    """Maud's help answer to one question: {question, page?, lang?, keep?, screen?} -> {message, escalate,
+    escalate_reason, sources, source_titles, model, language, fixed, rate_id?, action, go}. ``screen``:
+    what is on the screen (ui/static/maud_screen.js); ``go``: what the page opens at once when the
+    person asked Maud to open something (app.js orbGo), else None. Maud's chat in help
     mode (Help in the account menu, or her chat while it is locked; keep: true) and the eval
     (orb/kb_eval/run_eval.py) use it. Any account, no plan needed (the broker's purpose "help", 20 a
     day). Always 200 with a message; ``reason`` says why there was no model answer
@@ -21936,7 +22090,9 @@ def help_ask():
     if not question:
         return jsonify({"error": "Ask a question about SponsorJobs."}), 400
     history = body.get("history") if isinstance(body.get("history"), list) else None
-    got = _help_ask(question, str(body.get("page") or ""), history, str(body.get("lang") or ""))
+    screen = body.get("screen") if isinstance(body.get("screen"), dict) else None
+    got = _help_ask(question, str(body.get("page") or ""), history, str(body.get("lang") or ""), screen)
+    go = _maud_go(got.get("action"), screen) if got.get("ok") else None
     # (2026-12-17) Maud's chat in help mode keeps its questions and answers with her turns, so a case
     # opened next carries the last few, and a real answer gets "Helpful" / "Not helpful"
     rate_id = None
@@ -21949,7 +22105,8 @@ def help_ask():
                     "escalate_reason": got["escalate_reason"], "sources": got["sources"], "rate_id": rate_id,
                     "source_titles": got["source_titles"], "model": got.get("model"),
                     "reason": got.get("reason"), "language": got.get("language"), "fixed": got.get("fixed"),
-                    "stop_reason": got.get("stop_reason"), "parsed": got.get("parsed")})
+                    "stop_reason": got.get("stop_reason"), "parsed": got.get("parsed"),
+                    "action": got.get("action"), "go": go})
 
 
 # ---------------------------------------------------------------- talk to a person (orb/support.py)

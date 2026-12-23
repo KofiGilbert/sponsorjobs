@@ -28,7 +28,8 @@ OUT = ROOT / "worker" / "src" / "site_kb.generated.ts"
 WEBSITE = """WEBSITE (this section comes last and wins over anything above it)
 You are answering a visitor on the SponsorJobs website, sponsorjobs.ai, in the chat on its pages.
 The visitor may not have the app yet. PERSON CONTEXT says which website page is open and the
-browser's language; there is no plan or trial to read.
+browser's language; there is no plan or trial to read. There is no SCREEN or RECORDS here, and
+you cannot open anything for the visitor: leave out "action" and never say you opened something.
 
 What to answer here:
 - Questions about SponsorJobs, and questions that help the visitor decide whether to use it: what

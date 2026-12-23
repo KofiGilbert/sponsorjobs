@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 KB_DIR = ROOT / "kb"
 PROMPT_FILE = ROOT / "help_prompt.md"
+APP_MAP_FILE = ROOT / "app_map.generated.md"   # scripts/build_app_map.py
 LOCALES_DIR = ROOT.parent / "ui" / "static" / "locales"   # the app's own words (ui/static/i18n.js)
 
 # The app's languages (ui/static/i18n.js LANGS), by code, in English for the prompt.
@@ -84,14 +85,25 @@ def titles() -> dict:
     return {a["id"]: a["title"] for a in articles()}
 
 
+def app_map() -> str:
+    """orb/app_map.generated.md (scripts/build_app_map.py): every page and its main controls with
+    their exact labels, read from the app's own code. Its lines after the generated-file header."""
+    try:
+        raw = APP_MAP_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    return re.sub(r"\A\s*<!--.*?-->\s*", "", raw, flags=re.S).strip()
+
+
 @functools.lru_cache(maxsize=1)
 def system_prompt() -> str:
-    """help_prompt.md between its two ===== lines, with every article in place of {kb_articles}."""
+    """help_prompt.md between its two ===== lines, with every article in place of {kb_articles} and
+    the app map (orb/app_map.generated.md) in place of {app_map}."""
     raw = PROMPT_FILE.read_text(encoding="utf-8")
     parts = raw.split("\n=====\n")
     body = parts[1] if len(parts) >= 3 else raw
     kb = "\n\n".join(f"[{a['id']}] {a['title']}\n{a['body']}" for a in articles())
-    return body.replace("{kb_articles}", kb).strip()
+    return body.replace("{kb_articles}", kb).replace("{app_map}", app_map()).strip()
 
 
 def estimate_tokens(text: str | None = None) -> int:
@@ -127,15 +139,98 @@ def person_context(access: dict | None = None, page: str = "", lang: str = "") -
     elif acc == "preview":
         bits.append("No plan and no free trial running (the 10 job preview).")
     # (2026-12-18) the page by the name the person sees, so an answer can start where they are
-    page = str(page or "").strip()
-    page = PAGE_NAMES.get(page, page)
-    page = re.sub(r"[^A-Za-z ']", "", page)[:40].strip()
+    page = page_name(page)
     if page:
         bits.append(f"Page open: {page}.")
     code = app_language(lang)
     if code:
         bits.append(f"App language: {LANGUAGES[code]}.")
     return " ".join(bits) or "none"
+
+
+# ----------------------------------------------------------------------------- what Maud can see
+
+# (2026-12-23, the owner) With each question the app sends what is on the screen
+# (ui/static/maud_screen.js): the open dialog, the page's main headings and the visible buttons and
+# links, labels only. They ride in the user turn as SCREEN, so the cached prompt never changes.
+# Never trusted: every label is cut, and anything that looks like an address or a number is dropped.
+SCREEN_MAX_CONTROLS = 40
+SCREEN_MAX_HEADINGS = 3
+SCREEN_MAX_LABEL = 60
+SCREEN_MAX_HEADING = 80
+_DATA_LIKE = re.compile(r"@|https?:|www\.|\d{4,}|\d{3}[-. )]\d{3}", re.I)
+
+
+def _label(v, cap: int) -> str:
+    t = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(v or "")).split()).replace('"', "'")
+    if not t or len(t) > cap or _DATA_LIKE.search(t) or not re.search(r"[^\W\d_]", t):
+        return ""
+    return t
+
+
+def page_name(page: str = "") -> str:
+    """The page the app says is open (its view name), as the left bar names it."""
+    page = str(page or "").strip()
+    page = PAGE_NAMES.get(page, page)
+    return re.sub(r"[^A-Za-z ']", "", page)[:40].strip()
+
+
+def screen_line(screen: dict | None, page: str = "") -> str:
+    """SCREEN for the user turn: the page, an open dialog or menu, the main headings and the visible
+    buttons and links with their exact labels. "" when the app sent nothing usable."""
+    if not isinstance(screen, dict):
+        return ""
+    bits = []
+    name = page_name(page)
+    if name:
+        bits.append(f"Page: {name}.")
+    dialog = _label(screen.get("dialog"), SCREEN_MAX_HEADING)
+    if dialog:
+        bits.append(f'Open over the page: "{dialog}".')
+    heads = [h for h in (_label(x, SCREEN_MAX_HEADING) for x in (screen.get("headings") or [])[:10]
+                         if isinstance(x, str)) if h][:SCREEN_MAX_HEADINGS]
+    if heads:
+        bits.append("Headings: " + "; ".join(f'"{h}"' for h in heads) + ".")
+    seen, ctrls = set(), []
+    for x in (screen.get("controls") or [])[:100] if isinstance(screen.get("controls"), list) else []:
+        t = _label(x, SCREEN_MAX_LABEL + 6) if isinstance(x, str) else ""
+        if t and t not in seen:
+            seen.add(t)
+            ctrls.append(t)
+        if len(ctrls) >= SCREEN_MAX_CONTROLS:
+            break
+    if ctrls:
+        bits.append("Buttons and links on screen: " + "; ".join(f'"{c}"' for c in ctrls) + ".")
+    elif bits:
+        bits.append("No buttons were read.")
+    return " ".join(bits)
+
+
+# (2026-12-23, the owner) Maud acts, not only explains: when the person asks her to open a page, a
+# resume or an interview, the answer's "action" names one of these, and the app does it at once
+# through its own navigation (app.js orbGo). Nothing here spends a plan's allowance or credit: an
+# interview opens on its setup step, filled in, and the person presses Start interview.
+ACTIONS = ("open_home", "open_resumes", "open_jobs", "open_tracker", "open_projects", "open_interview",
+           "open_profile", "open_resume", "interview_recorded", "interview_live", "interview_full")
+
+
+# A request to open or start something ("open my resume", "take me to the Tracker", "start a recorded
+# interview for this job"): it goes to the help answers, which can act, and never to the paid chat's
+# request parser or the Orb's canned practice answer. Which action, if any, is the model's call.
+_OPENS = re.compile(r"^(?:please |pls |ok |okay |hey |maud,? |can you |could you |would you |will you )*"
+                    r"(?:open|reopen|go to|go back to|get me to|take me|bring me|bring up|navigate|"
+                    r"start|launch|set up|show me (?:my|the) (?:resume|interview|tracker|resumes))\b", re.I)
+
+
+def asks_to_open(text: str) -> bool:
+    """Does the person ask Maud to open, take them to, or start something in the app?"""
+    t = " ".join(str(text or "").lower().replace("\u2019", "'").split()).strip()
+    return bool(t) and len(t) <= 300 and bool(_OPENS.search(t))
+
+
+def _action(v) -> str | None:
+    a = str(v or "").strip().lower()
+    return a if a in ACTIONS else None
 
 
 # ----------------------------------------------------------------------------- the app's own words
@@ -189,9 +284,16 @@ def glossary_line(code: str) -> str:
     return f"APP WORDS (English = {LANGUAGES[code]}): " + "; ".join(f"{e} = {t}" for e, t in pairs)
 
 
-def messages_for(question: str, context: str = "none", history: list | None = None, lang: str = "") -> list[dict]:
+# (2026-12-23) the last line of every question: with SCREEN and RECORDS in the turn, the model
+# sometimes answered in plain prose (16 of 51 in the first real eval), which drops "action"
+REPLY_AS = "Reply with the one JSON object from OUTPUT, nothing else."
+
+
+def messages_for(question: str, context: str = "none", history: list | None = None, lang: str = "",
+                 screen: str = "", records: str = "") -> list[dict]:
     """The conversation for one question: a few earlier turns (oldest first, first one a person's),
-    then the question with the person's context (and, in another app language, its APP WORDS)."""
+    then the question with the person's context, what is on the screen (SCREEN), the facts the app
+    looked up for it (RECORDS) and, in another app language, its APP WORDS."""
     out: list[dict] = []
     for h in (history or [])[-HISTORY_TURNS:]:
         if not isinstance(h, dict):
@@ -205,7 +307,9 @@ def messages_for(question: str, context: str = "none", history: list | None = No
     q = " ".join(str(question or "").split())[:MAX_QUESTION_CHARS]
     words = glossary_line(lang)
     words = f"{words}\n\n" if words else ""
-    out.append({"role": "user", "content": f"PERSON CONTEXT: {context}\n\n{words}QUESTION: {q}"})
+    seen = f"SCREEN: {screen}\n\n" if screen else ""
+    facts = f"RECORDS: {records}\n\n" if records else ""
+    out.append({"role": "user", "content": f"PERSON CONTEXT: {context}\n\n{seen}{facts}{words}QUESTION: {q}\n\n{REPLY_AS}"})
     return out
 
 
@@ -272,14 +376,17 @@ def _lenient(raw: str):
     d["sources"] = re.findall(r'"([a-z0-9-]+)"', srcs.group(1)) if srcs else []
     lang = re.search(r'"language"\s*:\s*"([A-Za-z]{2})"', rest)
     d["language"] = lang.group(1) if lang else None
+    act = re.search(r'"action"\s*:\s*"([a-z_]+)"', rest)
+    d["action"] = act.group(1) if act else None
     summ = re.search(r'"summary"\s*:\s*"(.*?)"\s*,\s*"sources"', rest, re.S)
     d["summary"] = summ.group(1).replace('\\"', '"') if summ else None
     return d
 
 
 def parse_answer(raw: str) -> dict:
-    """{message, escalate, escalate_reason, summary, sources, language} from what the model wrote
-    (language: the code the model says it answered in, None when it says none). Never trusts it:
+    """{message, escalate, escalate_reason, summary, sources, language, action} from what the model
+    wrote (language: the code the model says it answered in, None when it says none; action: one of
+    ACTIONS, else None, and never with a hand-off). Never trusts it:
     sources keep only real article ids (in order, once each), a reason outside the list becomes
     "no_answer", and a reply that is not the JSON object becomes a plain line (its words when it is
     plain prose, else the safe fallback)."""
@@ -291,7 +398,8 @@ def parse_answer(raw: str) -> dict:
         text = str(raw or "").strip()
         plain = text and "{" not in text and "}" not in text and len(text.split()) <= 200
         return {"message": clean_text(text) if plain else FALLBACK_TEXT, "escalate": False,
-                "escalate_reason": None, "summary": None, "sources": [], "language": None, "parsed": False}
+                "escalate_reason": None, "summary": None, "sources": [], "language": None, "action": None,
+                "parsed": False}
     escalate = d.get("escalate") is True or str(d.get("escalate")).lower() == "true"
     reason = str(d.get("escalate_reason") or "").strip().lower() if escalate else ""
     if escalate and reason not in REASONS:
@@ -306,7 +414,7 @@ def parse_answer(raw: str) -> dict:
     summary = clean_text(d.get("summary"))[:MAX_SUMMARY] if escalate and isinstance(d.get("summary"), str) else ""
     return {"message": clean_text(d.get("message"), language), "escalate": escalate,
             "escalate_reason": reason or None, "summary": summary or None, "sources": sources,
-            "language": language, "parsed": True}
+            "language": language, "action": None if escalate else _action(d.get("action")), "parsed": True}
 
 
 # Maud's fixed lines, by the key the app translates them with (ui/static/locales, "help.fixed.<key>")
@@ -318,24 +426,27 @@ def _with_fixed(out: dict) -> dict:
     return {**out, "fixed": FIXED.get(out.get("message") or "")}
 
 
-def answer(llm, question: str, *, context: str = "none", history: list | None = None, lang: str = "") -> dict:
+def answer(llm, question: str, *, context: str = "none", history: list | None = None, lang: str = "",
+           screen: str = "", records: str = "") -> dict:
     """Maud's answer to one help question: {ok, message, escalate, escalate_reason, summary, sources,
     source_titles, model, reason, language, rateable, fixed}. An escalated answer is the model's words
     only: the app offers the handoff to a person under it (orb/support.py). ``ok`` is False when no
     answer came from the model (no model, the day's 20 used, an outage); ``message`` then says so in
     plain words, and ``reason`` is "unavailable" (no help model at all), "help_daily_limit", or the
     broker's reason. ``rateable``: a real answer from an article (not a handoff, not the off-topic
-    redirect or a fixed line), which the app asks "Was this helpful?" about. ``fixed``: see FIXED."""
+    redirect or a fixed line), which the app asks "Was this helpful?" about. ``fixed``: see FIXED.
+    ``screen`` and ``records``: the SCREEN and RECORDS lines (screen_line, the app's records facts).
+    ``action``: what the person asked Maud to open (ACTIONS), else None."""
     q = " ".join(str(question or "").split())
     base = {"escalate": False, "escalate_reason": None, "summary": None, "sources": [], "source_titles": [], "model": None,
-            "language": None, "rateable": False}
+            "language": None, "rateable": False, "action": None}
     if not q:
         return _with_fixed({**base, "ok": False, "message": EMPTY_TEXT, "reason": "empty"})
     call = getattr(llm, "help_complete", None)
     if not callable(call):
         return _with_fixed({**base, "ok": False, "message": FALLBACK_TEXT, "reason": "unavailable"})
     try:
-        out = call(system_prompt(), messages_for(q, context, history, lang), max_tokens=MAX_OUTPUT_TOKENS)
+        out = call(system_prompt(), messages_for(q, context, history, lang, screen, records), max_tokens=MAX_OUTPUT_TOKENS)
     except Exception as exc:             # noqa: BLE001 - the person gets a plain line, never a trace
         why = str(getattr(exc, "reason", "") or "")
         if why == "help_daily_limit":
@@ -358,7 +469,7 @@ def answer(llm, question: str, *, context: str = "none", history: list | None = 
     return _with_fixed({"ok": True, "message": got["message"], "escalate": got["escalate"],
                         "escalate_reason": got["escalate_reason"], "summary": got.get("summary"), "sources": got["sources"],
                         "source_titles": [names[s] for s in got["sources"]], "model": model, "reason": None,
-                        "language": got.get("language"), "rateable": rateable,
+                        "language": got.get("language"), "rateable": rateable, "action": got.get("action"),
                         "stop_reason": out.get("stop_reason"), "parsed": bool(got.get("parsed"))})
 
 
@@ -369,7 +480,7 @@ def fake_answer(system: str, messages: list[dict]) -> str:
     title and body share the most words with the question. A request for a person, or money,
     escalates; a question no article touches is declined. Deterministic, offline."""
     last = str((messages or [{}])[-1].get("content") or "")
-    q = last.split("QUESTION:", 1)[-1].lower()
+    q = last.split("QUESTION:", 1)[-1].split(REPLY_AS, 1)[0].lower()
     words = {w for w in re.findall(r"[a-z]{3,}", q)} - {
         "the", "and", "how", "what", "can", "does", "for", "you", "with", "are", "this", "that", "have",
         "where", "why", "when", "who", "use", "get", "about", "there", "your", "from"}
@@ -377,6 +488,10 @@ def fake_answer(system: str, messages: list[dict]) -> str:
         return json.dumps({"message": "A person on the team can help with this.", "escalate": True,
                            "escalate_reason": "human_requested", "sources": ["contact-support"],
                            "summary": "The person asked to talk to someone on the team."})
+    act = fake_action(q)
+    if act:
+        return json.dumps({"message": "Opening it now.", "escalate": False, "escalate_reason": None,
+                           "sources": [], "action": act})
     best, score = None, 0
     for a in articles():
         title = set(re.findall(r"[a-z]{3,}", a["title"].lower()))
@@ -391,3 +506,30 @@ def fake_answer(system: str, messages: list[dict]) -> str:
     return json.dumps({"message": first, "escalate": money, "escalate_reason": "billing" if money else None,
                        "summary": f"The person asked about a payment: {q.strip()[:200]}" if money else None,
                        "sources": [best["id"]]})
+
+
+
+_FAKE_PAGES = (("tracker", "open_tracker"), ("projects", "open_projects"), ("jobs", "open_jobs"),
+               ("resumes", "open_resumes"), ("home", "open_home"), ("profile", "open_profile"))
+
+
+def fake_action(q: str) -> str | None:
+    """FakeLLM's action for a request to open something (tests only): a resume, an interview (recorded,
+    live or the full mock) or a page. None for a question."""
+    t = " ".join(str(q or "").lower().split())
+    if not asks_to_open(t):
+        return None
+    if "interview" in t:
+        if "live" in t:
+            return "interview_live"
+        if "record" in t:
+            return "interview_recorded"
+        if "mock" in t or "full" in t:
+            return "interview_full"
+        return "open_interview"
+    if re.search(r"\bresume\b", t):
+        return "open_resume"
+    for word, act in _FAKE_PAGES:
+        if word in t:
+            return act
+    return None
