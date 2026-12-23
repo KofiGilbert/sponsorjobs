@@ -2,7 +2,8 @@
 // into what an account may use, plus cancel, resume, the billing portal and renewal reminders.
 //
 // Entitlement: an account is on its plan until the end of the period it has PAID for. Each paid
-// invoice for a whole period (invoice.paid; an upgrade's prorated invoice is not one) starts a
+// invoice for a whole period (invoice.paid; an upgrade's prorated invoice is not one: switchPlan
+// grants the upgrade and records it under that invoice, kind 'upgrade') starts a
 // period with fresh allowances, once per invoice id
 // (store.grantSubscriptionPeriodOnce), and access runs to that invoice's period end. Nothing else
 // extends access: a failed renewal (invoice.payment_failed) just marks the plan so the app can
@@ -100,9 +101,15 @@ export function subPlan(sub: Record<string, any>, b: Billing): string | null {
   return null;
 }
 
-/** Whether an invoice line is a proration (a mid-period plan change), in both API shapes. */
-export const isProration = (l: Record<string, any>): boolean =>
-  l.proration === true || obj(obj(l.parent).subscription_item_details).proration === true;
+/** Whether an invoice line is a proration (a mid-period plan change), in both API shapes. Since
+ * 2025-03 the flag sits under the line's parent: `subscription_item_details` for a subscription
+ * item's line, `invoice_item_details` for the pending invoice items a price change creates (which
+ * is how an upgrade's prorated lines arrive). */
+export const isProration = (l: Record<string, any>): boolean => {
+  const parent = obj(l.parent);
+  return l.proration === true || obj(parent.subscription_item_details).proration === true ||
+    obj(parent.invoice_item_details).proration === true;
+};
 
 /** The subscription an invoice belongs to, its metadata, its paid period end and its price.
  * `fullPeriodEnd` is the end of the period its whole-period lines pay for, 0 when every line is a
@@ -480,8 +487,7 @@ export async function previewSwitch(b: Billing, row: SubRow, target: string, now
     subscription_details: { items: [{ id: item, price }], proration_behavior: "always_invoice", proration_date: now },
   });
   const lines = Array.isArray(obj(inv.lines).data) ? obj(inv.lines).data.map(obj) : [];
-  const prorated = lines.filter((l: Record<string, any>) =>
-    l.proration === true || obj(obj(l.parent).subscription_item_details).proration === true);
+  const prorated = lines.filter(isProration);
   const amount = prorated.length ? prorated.reduce((t: number, l: Record<string, any>) => t + num(l.amount), 0) : num(inv.amount_due);
   const customer = obj(cur.customer);
   const card = cardOf(cur.default_payment_method) || cardOf(cur.default_source)
@@ -518,13 +524,59 @@ export async function switchPlan(env: Env, b: Billing, row: SubRow, target: stri
     // Stripe charges the price difference for the time left in the period, so the extra allowance
     // is the same share of the difference.
     const share = periodShareLeft(sub, row, from.days, prorationDate ?? now);
-    await env.DB.prepare(
+    const packages = Math.round(Math.max(0, to.packages - from.packages) * share);
+    const seconds = Math.round(Math.max(0, to.avatarSecondsIncluded - from.avatarSecondsIncluded) * share);
+    const db = env.DB;
+    const stmts = [db.prepare(
       "UPDATE users SET plan = ?1, pass_packages = MAX(0, pass_packages) + ?2, pass_seconds = MAX(0, pass_seconds) + ?3 " +
       "WHERE user = ?4 AND plan = ?5",
-    ).bind(target, Math.round(Math.max(0, to.packages - from.packages) * share),
-           Math.round(Math.max(0, to.avatarSecondsIncluded - from.avatarSecondsIncluded) * share), row.user, row.plan).run();
+    ).bind(target, packages, seconds, row.user, row.plan)];
+    // The upgrade is paid by the invoice always_invoice just created (the subscription's latest
+    // invoice). Its grant is recorded under that invoice in the same batch, before the account
+    // changes, so a refund or dispute of the prorated charge takes back exactly this upgrade: the
+    // extra allowance as far as unspent and, for a whole refund or a dispute, the plan itself for
+    // the rest of the period (src/refunds.ts); a dispute that is won gives it back.
+    const invoice = idOf(sub.latest_invoice);
+    if (invoice) {
+      stmts.unshift(db.prepare(
+        `INSERT INTO paid_grants(payment_intent, user, kind, plan, from_plan, seconds, packages, days, period_end, chain, at)
+         SELECT ?1, user, 'upgrade', ?2, ?3, ?4, ?5, 0, ?6, grant_epoch, ?7 FROM users WHERE user = ?8 AND plan = ?3
+         ON CONFLICT(payment_intent) DO NOTHING`,
+      ).bind(`invoice:${invoice}`, target, row.plan, seconds, packages, subPeriodEnd(sub) || row.current_period_end,
+             now, row.user));
+    } else {
+      console.error(`subscription ${row.id}: the upgrade to ${target} named no invoice; a refund of it cannot be matched`);
+    }
+    await db.batch(stmts);
   }
   return upsertFromSub(env.DB, sub, row.user, target, Math.max(now, row.event_at), now);
+}
+
+/** After a reversal moved the account between an upgrade's two plans (`from` -> `to`: back down on a
+ * whole refund or a dispute's hold, up again on a won dispute), move the running subscription's
+ * Stripe price the same way, with nothing charged or credited now (proration "none"), so the next
+ * renewal is charged and granted at `to`. Does nothing when the subscription is no longer on `from`
+ * (the person switched since, or it ended), and is safe to repeat: a price already at `to` is only
+ * mirrored. Throws on a Stripe failure; the caller logs it. */
+export async function repriceAfterReversal(env: Env, b: Billing, user: string, from: string, to: string,
+                                           now: number): Promise<void> {
+  const row = await liveSub(env.DB, user);
+  if (!row || row.plan !== from) return;
+  const price = b.planPrices[to];
+  if (!price) {
+    console.error(`subscription ${row.id}: ${to} has no price; the Stripe price was left as is`);
+    return;
+  }
+  const cur = await stripeCall(b, "GET", `/subscriptions/${encodeURIComponent(row.id)}`);
+  const items = Array.isArray(obj(cur.items).data) ? obj(cur.items).data.map(obj) : [];
+  const item = idOf(items[0]);
+  if (!item) throw new Error(`subscription ${row.id} has no item`);
+  const sub = priceOfItem(items[0]!) === price ? cur : await stripeCall(b, "POST", `/subscriptions/${encodeURIComponent(row.id)}`, {
+    items: [{ id: item, price }],
+    metadata: { plan: to },
+    proration_behavior: "none",
+  });
+  await upsertFromSub(env.DB, sub, row.user, to, Math.max(now, row.event_at), now);
 }
 
 /** A Stripe billing portal session (update the card, see invoices) for this customer. */

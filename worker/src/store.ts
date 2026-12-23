@@ -701,11 +701,16 @@ export async function addCreditOnce(db: D1Database, key: string, user: string, s
 /** Start the paid period of a renewing plan, once per `key` (the Stripe invoice id); returns false
  * when the key was already applied. The period ends at `periodEnd` (Stripe's period end for that
  * invoice) and its allowances are the plan's, refilled: nothing rolls over from the last period,
- * and it starts a new users.grant_epoch. Two exceptions, both in the same single statement:
+ * and it starts a new users.grant_epoch. users.paid_until records the period's end. Exceptions, all
+ * in the same single statement:
  *   - a one-time pass still running is not lost: its remaining interviews and packages are added
  *     to the first period, and access runs to whichever ends later (the same epoch);
- *   - an invoice for a period that is not newer than the one already applied (a late delivery)
- *     changes nothing, so an old event can never shorten or refill a newer period.
+ *   - access the account has beyond the last paid period (an admin's gifted month, a pass bought on
+ *     top of the plan) is kept on top: the new period's access runs that much past `periodEnd`;
+ *   - an invoice for a period that does not end after the last one granted (users.paid_until; a late
+ *     or older delivery) changes nothing, so an old event can never shorten or refill a newer
+ *     period. Before 2026-12-23 this compared pass_until, which a gift moves out, so a gifted
+ *     subscriber's next real renewal (a month of 30 days or fewer) was skipped as stale.
  * `grantId` (the payment, or "invoice:<id>" when the invoice does not name it) records what the
  * period gave in paid_grants in the same batch; a late delivery records nothing (it gave nothing). */
 export async function grantSubscriptionPeriodOnce(db: D1Database, key: string, user: string, planName: string,
@@ -715,22 +720,26 @@ export async function grantSubscriptionPeriodOnce(db: D1Database, key: string, u
   if (!plan || !SUBSCRIPTION_PLANS.includes(planName)) throw new Error(`unknown plan: ${planName}`);
   const subs = SUBSCRIPTION_PLANS.map((n) => `'${n}'`).join(", ");     // our own constants, not input
   const passes = ONE_TIME_PASSES.map((n) => `'${n}'`).join(", ");
-  const staleOf = (t: string) => `(${t}.plan IN (${subs}) AND ${t}.pass_until >= ?4)`;
+  const staleOf = (t: string) => `(${t}.paid_until >= ?4)`;
   const carryOf = (t: string) => `(${t}.plan IN (${passes}) AND ${t}.pass_until > ?7)`;
   const stale = staleOf("users"), carry = carryOf("users");
+  // What is left of the account's access beyond the last paid period (a gift, a pass on top of the
+  // plan): it runs after the new period instead of alongside it.
+  const onTop = `(CASE WHEN users.plan IN (${subs}) THEN MAX(0, users.pass_until - MAX(users.paid_until, ?7)) ELSE 0 END)`;
   const stmts = [
     db.prepare(
-      `INSERT INTO users(user, plan, pass_until, pass_seconds, pass_packages, grant_epoch)
-       SELECT ?2, ?3, ?4, ?5, ?6, 1 WHERE ${notProcessed}
+      `INSERT INTO users(user, plan, pass_until, pass_seconds, pass_packages, grant_epoch, paid_until)
+       SELECT ?2, ?3, ?4, ?5, ?6, 1, ?4 WHERE ${notProcessed}
        ON CONFLICT(user) DO UPDATE SET
          plan = CASE WHEN ${stale} THEN users.plan ELSE excluded.plan END,
          pass_until = CASE WHEN ${stale} THEN users.pass_until
-                           WHEN ${carry} THEN MAX(users.pass_until, ?4) ELSE ?4 END,
+                           WHEN ${carry} THEN MAX(users.pass_until, ?4) ELSE ?4 + ${onTop} END,
          pass_seconds = CASE WHEN ${stale} THEN users.pass_seconds
                              WHEN ${carry} THEN MAX(0, users.pass_seconds) + ?5 ELSE ?5 END,
          pass_packages = CASE WHEN ${stale} THEN users.pass_packages
                               WHEN ${carry} THEN MAX(0, users.pass_packages) + ?6 ELSE ?6 END,
-         grant_epoch = CASE WHEN ${stale} OR ${carry} THEN users.grant_epoch ELSE users.grant_epoch + 1 END`,
+         grant_epoch = CASE WHEN ${stale} OR ${carry} THEN users.grant_epoch ELSE users.grant_epoch + 1 END,
+         paid_until = CASE WHEN ${stale} THEN users.paid_until ELSE ?4 END`,
     ).bind(key, user, planName, Math.trunc(periodEnd), plan.avatarSecondsIncluded, plan.packages, now),
     markProcessed(db, key, now),
   ];
@@ -750,11 +759,15 @@ export async function grantSubscriptionPeriodOnce(db: D1Database, key: string, u
 
 /** End a renewing plan's access now (a subscription that was cancelled immediately, or ended
  * unpaid), unless the account has another live subscription. A period that already ended is left
- * as it is. */
+ * as it is. Access beyond the last paid period (an admin's gifted month, a pass bought on top) is
+ * not the subscription's to end: that much still runs from now. The paid period ends now too
+ * (users.paid_until), so a new subscription's first period is never taken for a stale one. */
 export async function endSubscriptionAccess(db: D1Database, user: string, subId: string, now: number): Promise<void> {
   const subs = SUBSCRIPTION_PLANS.map((n) => `'${n}'`).join(", ");
   await db.prepare(
-    `UPDATE users SET pass_until = MIN(pass_until, ?1) WHERE user = ?2 AND plan IN (${subs})
+    `UPDATE users SET pass_until = MIN(pass_until, ?1 + MAX(0, pass_until - MAX(paid_until, ?1))),
+       paid_until = MIN(paid_until, ?1)
+     WHERE user = ?2 AND plan IN (${subs})
      AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE user = ?2 AND id != ?3
                      AND status IN ('active', 'trialing', 'past_due'))`,
   ).bind(now, user, subId).run();
