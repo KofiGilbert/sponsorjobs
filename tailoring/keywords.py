@@ -705,6 +705,38 @@ def spellings(forms: list[str], pairs: dict[str, str] | None = None) -> list[str
     return list(dict.fromkeys(out))
 
 
+def number_forms(term: str) -> list[str]:
+    """The term with its last word in the other grammatical number, for a simple English plural:
+    "Product roadmaps" -> ["Product roadmap"], "user story" -> ["user stories"],
+    "process" -> ["processes"]. An acronym ("APIs", "SQL") and a short word are left to
+    ``spellings``. (2026-12-23) The coverage report listed "Product roadmaps" as missing on a page
+    whose bullets said "product roadmap"."""
+    m = re.match(r"^(.*?)([A-Za-z]+)$", str(term or "").strip())
+    if not m:
+        return []
+    head, word = m.groups()
+    low = word.lower()
+    if len(low) < 4 or sum(c.isupper() for c in word) > 1 or low.endswith("ics"):
+        return []                      # an acronym, or a field name (analytics, statistics)
+    out: list[str] = []
+    if low.endswith("is"):             # analysis -> analyses
+        out.append(word[:-2] + "es")
+    elif low.endswith("ies") and len(low) > 4:
+        out.append(word[:-3] + "y")
+    elif re.search(r"(?:ss|x|ch|sh)es$", low):
+        out.append(word[:-2])
+    elif low.endswith("s") and not re.search(r"(?:ss|us|is)$", low):
+        out.append(word[:-1])
+    else:
+        if re.search(r"[^aeiou]y$", low):
+            out.append(word[:-1] + "ies")
+        elif re.search(r"(?:s|x|ch|sh)$", low):
+            out.append(word + "es")
+        else:
+            out.append(word + "s")
+    return [head + w for w in out]
+
+
 def term_backed(term: str, text: str, jd_text: str = "") -> bool:
     """Does ``text`` show ``term`` in any of its spellings? "Artificial Intelligence" is backed
     by "AI Senior Business Intelligence Manager" and "AI-assisted", and "ML" by "machine
@@ -737,6 +769,8 @@ def build_coverage_report(
                 report.requirements.append(t)
             continue
         said = spellings(forms, pairs)
+        # one term in either number: "Product roadmaps" is on a page that says "product roadmap"
+        said += [n for f in list(said) for n in number_forms(f) if n not in said]
         in_cv = any(term_present(f, cv_text) for f in said)
         in_profile = any(term_present(f, prof) for f in said)
         if in_cv:

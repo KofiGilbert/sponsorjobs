@@ -26,6 +26,7 @@ from .keywords import CoverageReport, build_coverage_report, supported_skills
 from .fact_gate import flag_new_figures
 from .latex_text import escape_latex
 from .latex_template import LatexTemplate
+from .linefit import split_terms as _lf_split_terms
 
 try:                                     # the live activity feed (ui/activity.py): a no-op off a run
     from ui.activity import step as _say
@@ -1873,7 +1874,7 @@ def _shrink_once(profile: dict, trims: list | None = None, keep=None,
     skills = profile.get("skills", {})
     changed = False
     for k, v in list(skills.items()):
-        items = [x.strip() for x in str(v).split(",") if x.strip()]
+        items = _lf_split_terms(v)
         if len(items) > 8 and not cuts.kept("skills", str(k), str(v)):
             cuts.add("skills", "skills", str(k), str(v), cut=", ".join(items[8:]))
             skills[k] = ", ".join(items[:8])
@@ -2244,7 +2245,7 @@ def _role_notes_for(material, org: str) -> list[str]:
 def _listed_skills(profile: dict) -> list[str]:
     """Every skill the person listed, once, in their order."""
     lines = (_norm_skills(profile.get("skills")) or {}).values()
-    return list(dict.fromkeys(x.strip() for v in lines for x in str(v).split(",") if x.strip()))
+    return list(dict.fromkeys(x.strip() for v in lines for x in _lf_split_terms(v) if x.strip()))
 
 
 def written_problems(new: str, role_text: str, siblings, jd_text: str = "",
@@ -3365,6 +3366,7 @@ def assemble_cv(
     fill_writes: bool | None = None,
     skill_cap: int | None = None,
     skill_keep=(),
+    skill_stated=(),
     role_terms: dict | None = None,
     facts: dict | None = None,
 ) -> AssembleResult:
@@ -3421,7 +3423,8 @@ def assemble_cv(
     cap = int(skill_cap or _lfm.SKILL_LINES_MAX)
     if isinstance(full_profile.get("skills"), dict):
         full_profile["skills"] = _lfm.cap_skill_block(
-            _lfm.clean_skill_block(full_profile["skills"]), cap, jd_text=jd_text, keep=skill_keep)
+            _lfm.clean_skill_block(full_profile["skills"]), cap, jd_text=jd_text, keep=skill_keep,
+            stated=skill_stated)
     source_material = full_profile           # every figure the person actually supplied
     # Pick the roles this JD actually cares about BEFORE tailoring. A full career on one
     # page is not a resume, it is an index: every role gets squeezed to a single line and
@@ -3536,7 +3539,7 @@ def assemble_cv(
             known=known_material(*gate_material), known_figures=source_figures(*gate_material),
             origins=origins, rounds=_lf.FIT_ROUNDS if fit_rounds is None else fit_rounds,
             fit_bullets=llm is not None, jobname=jobname, fill_goal=FILL_GOAL,
-            skill_cap=cap, skill_keep=skill_keep)
+            skill_cap=cap, skill_keep=skill_keep, skill_stated=skill_stated)
         if fo.result is not result:
             used, result = fo.profile, fo.result
         # The packer may have drawn a near-duplicate from the pool ("Excel" next to "Microsoft

@@ -6,6 +6,20 @@
   const el = (t, c) => { const n = document.createElement(t); if (c) n.className = c; return n; };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, m =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  // (2026-12-23) A skills list split on the commas between skills, never inside brackets:
+  // "SQL, Python (pandas, NumPy)" is two skills, not three (ui/tailoring linefit.split_outside_parens).
+  const splitSkills = (s, seps = ",") => {
+    const out = []; let depth = 0, cur = "";
+    for (const ch of String(s == null ? "" : s)) {
+      if ("([{".includes(ch)) depth++;
+      else if (")]}".includes(ch) && depth) depth--;
+      if (!depth && seps.includes(ch)) { out.push(cur); cur = ""; } else cur += ch;
+    }
+    out.push(cur);
+    return out.map(t => t.trim()).filter(Boolean);
+  };
+  // An open bracket not yet closed: a comma typed there belongs to the skill ("Python (pandas,").
+  const openBracket = s => (String(s).match(/[([{]/g) || []).length > (String(s).match(/[)\]}]/g) || []).length;
   // (2026-11-23) A link built from outside data (the job feed, a contact, a posting) is a link
   // only when it is http(s); anything else (javascript:, data:, a relative oddity) becomes "#".
   // (2026-11-24) THE one switch for the multi-step apply agent (ui/app.py _apply_agent_enabled,
@@ -7891,7 +7905,7 @@
           value: (st.skills_input || []).length ? `<span class="mem-tags">${st.skills_input.map(s => `<span class="mem-tag">${esc(s)}</span>`).join("")}</span>` : `<span class="mem-dim">${esc(MT("mem.noneNamed", "None. The Skills section is packed from your resume."))}</span>`,
           noForget: !(st.skills_input || []).length, what: MT("mem.namedWhat", "the skills you named") });
     parts.push(`<div class="ans-list mem-rows">${groups.map(([k, v]) => `<div class="ans-row mem-row"><div class="ans-row-main"><div class="ans-q">${esc(k)}</div>
-        <div class="ans-a"><span class="mem-tags">${String(v).split(",").map(x => x.trim()).filter(Boolean).map(x => `<span class="mem-tag">${esc(x)}</span>`).join("")}</span></div>
+        <div class="ans-a"><span class="mem-tags">${splitSkills(v).map(x => `<span class="mem-tag">${esc(x)}</span>`).join("")}</span></div>
         <div class="ans-meta">${esc(MT("mem.fromResume", "From your resume"))}</div></div></div>`).join("")}${named}</div>`);
     // Summary, interests, and what the person skipped on purpose.
     const one = (fid, label, val, ph, rows) => MEM.editing === fid ? `<div class="ans-row mem-row is-editing" data-id="${fid}">
@@ -8628,7 +8642,7 @@
     let changed = false;
     for (const [which, sel] of [["titles", "#obTitles input"], ["cities", "#obCities input"], ["skills", "#obSkills input"]]) {
       const inp = $(sel);
-      if (inp && inp.value.trim()) { inp.value.split(/[,;]/).forEach(p => { changed = obAddTag(which, p) || changed; }); inp.value = ""; }
+      if (inp && inp.value.trim()) { splitSkills(inp.value, ",;").forEach(p => { changed = obAddTag(which, p) || changed; }); inp.value = ""; }
     }
     if (changed) { obPaintStep(); obPaintRight(); obJobsSoon(); }
   }
@@ -8801,7 +8815,7 @@
   function obProfSkills(p) {
     const out = [];
     // split on the commas between skills, not the ones inside "Python (pandas, scikit-learn)"
-    for (const v of Object.values((p && p.skills) || {})) String(v || "").split(/,(?![^()]*\))/).forEach(t => { t = t.trim(); if (t) out.push(t); });
+    for (const v of Object.values((p && p.skills) || {})) splitSkills(v).forEach(t => out.push(t));
     for (const t of (p && p.skills_input) || []) if (String(t).trim()) out.push(String(t).trim());
     return [...new Map(out.map(t => [t.toLowerCase(), t])).values()];
   }
@@ -9223,7 +9237,8 @@
     const inp = e.target.closest(".ob-tags input");
     if (!inp) return;
     const which = inp.closest("[data-ob-tags]").dataset.obTags;
-    if ((e.key === "Enter" || e.key === ",") && inp.value.trim()) {
+    // a comma inside an open bracket is part of the skill: "Python (pandas, NumPy)" is one tag
+    if ((e.key === "Enter" || (e.key === "," && !openBracket(inp.value))) && inp.value.trim()) {
       e.preventDefault();
       if (obAddTag(which, inp.value)) { obPaintStep(); obPaintRight(); if (which === "titles") obJobsSoon(); }
       inp.value = "";
@@ -9443,7 +9458,7 @@
     } else {
       const fid = row.dataset.id.split(":")[1];
       if (fid === "declined") st.declined = [...row.querySelectorAll("[data-dec]:checked")].map(x => x.dataset.dec);
-      else if (fid === "skills_input") st.skills_input = row.querySelector("[data-car]").value.split(",").map(x => x.trim()).filter(Boolean);
+      else if (fid === "skills_input") st.skills_input = splitSkills(row.querySelector("[data-car]").value);
       else st[fid] = row.querySelector("[data-car]").value.trim();
     }
     const note = row.querySelector("[data-mem-note]");

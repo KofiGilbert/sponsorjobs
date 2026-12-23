@@ -100,7 +100,8 @@ def reworded_bullets(base: dict, page: dict) -> list[dict]:
 def _skill_items(value) -> list[str]:
     if isinstance(value, (list, tuple)):
         return [str(x).strip() for x in value if str(x).strip()]
-    return [x.strip() for x in str(value or "").split(",") if x.strip()]
+    from .linefit import split_terms
+    return split_terms(value)
 
 
 def _skills_dict(profile: dict) -> dict:
