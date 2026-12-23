@@ -104,18 +104,43 @@ def parse_role_lists(out: str, n_roles: int):
             break
         except (json.JSONDecodeError, TypeError):
             continue
+    if data is None:
+        # One JSON value PER ROLE, each in its own fenced block (Haiku 4.5 on the trial, 2026-12-23:
+        # every plan retry and adjustment came back this way, so none of them reached the page and
+        # it stayed short). Read the values one after another; they are the roles.
+        dec, parts, at = json.JSONDecoder(), [], 0
+        while True:
+            a = min([i for i in (text.find("[", at), text.find("{", at)) if i != -1], default=-1)
+            if a == -1:
+                break
+            try:
+                val, at = dec.raw_decode(text, a)
+            except json.JSONDecodeError:
+                break
+            parts.append(val)
+        if len(parts) == n_roles and all(isinstance(p, (list, dict)) for p in parts):
+            data = parts
     if isinstance(data, dict):
         data = data.get("roles") or data.get("experience") or next(
             (v for v in data.values() if isinstance(v, list)), None)
     if not isinstance(data, list):
         return None
+
+    def one(v):
+        # A version: a string, {"text": ...}, or a string wrapped in a one-item array.
+        while isinstance(v, list) and len(v) == 1:
+            v = v[0]
+        if isinstance(v, dict):
+            v = v.get("text") or v.get("bullet") or ""
+        return str(v if isinstance(v, str) else "").strip()
+
     def versions(b):
         # A bullet: a string, an array of versions, or {"versions": [...]} / {"text": ...}.
         if isinstance(b, dict):
             b = (b.get("versions") or b.get("options") or b.get("text") or b.get("bullet")
                  or next((v for v in b.values() if isinstance(v, (list, str))), ""))
         if isinstance(b, list):
-            return [str(v.get("text") if isinstance(v, dict) else v).strip() for v in b]
+            return [one(v) for v in b]
         return str(b or "").strip()
 
     rows = []

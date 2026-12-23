@@ -525,5 +525,8 @@ def test_plan_then_write_fills_the_experience_section_in_one_call(template_sourc
     assert res.ok and res.compile.pages == 1 and res.compile.overfull_count == 0
     c = _counts(res.profile_used)
     assert all(b < a for a, b in zip(c, c[1:])) and c[-1] >= 2, c
-    assert 1 <= llm.calls <= 3
+    # One call, its retries, and (2026-12-23) one adjustment that steps the staircase up at the
+    # top when every bullet is already on two lines and the page is still short.
+    assert 1 <= llm.calls <= 4
+    assert res.fill_ratio >= A.FILL_GOAL, res.fill_ratio
     assert any(a["kind"] == "written" for a in res.added)
