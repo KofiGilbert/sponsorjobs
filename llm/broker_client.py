@@ -119,7 +119,7 @@ PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_on
 # The reason an out_of_credit refusal had before credit existed (the broker's "cause"): it words
 # the pop-up (a plan's month used up, or no plan at all).
 CREDIT_CAUSES = ("package_limit", "trial_ended", "trial_not_started", "no_interviews",
-                 "pass_required", "trial_interview_used")
+                 "pass_required", "trial_interview_used", "recorded_limit", "trial_recorded_used")
 
 
 def credit_fields(body) -> dict:
@@ -127,7 +127,7 @@ def credit_fields(body) -> dict:
     price_cents}, each only when the broker sent it in a usable shape."""
     d = body if isinstance(body, dict) else {}
     out: dict = {}
-    if d.get("what") in ("resume", "interview"):
+    if d.get("what") in ("resume", "interview", "recorded"):
         out["what"] = d["what"]
     if d.get("cause") in CREDIT_CAUSES:
         out["cause"] = d["cause"]

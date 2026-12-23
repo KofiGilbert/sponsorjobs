@@ -34,7 +34,7 @@ import { storeEvents } from "./stoplog";
 import {
   type AccountState, accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, CREDIT_INTERVIEW_CENTS,
   CREDIT_TOKENS_USED_MESSAGE, DEFAULT_MAX_OUTPUT_TOKENS, type LlmFunding, llmRoom, maxOutputTokens,
-  CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
+  CREDIT_RECORDED_CENTS, CREDIT_RECORDED_TOKENS, CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   trialCallSafety, trialCaps, trialInterviewGiveBack, trialInterviewsUsed, trialView, recordedAllowance,
@@ -487,7 +487,7 @@ const llmPackage: Handler = async ({ req, env, now, nowMs }) => {
  * had before credit existed (package_limit, trial_ended, no_interviews, trial_interview_used, ...),
  * so the app can still say which allowance ran out. An account without a confirmed e-mail cannot buy
  * credit (or a plan) before signing in, so it gets that older answer unchanged. */
-async function outOfCredit(env: Env, user: string, s: AccountState, now: number, what: "resume" | "interview",
+async function outOfCredit(env: Env, user: string, s: AccountState, now: number, what: "resume" | "interview" | "recorded",
                            cause: string, extra: Record<string, unknown>): Promise<Response> {
   const access = accessOf(s, now);
   if (!s.hasEmail) {
@@ -496,11 +496,13 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
       no_interviews: "this plan's live interviews are used up",
       pass_required: "live interviews come with a paid plan",
       trial_interview_used: "Your free trial's live interview is used. Choose a plan to keep going.",
+      recorded_limit: "this month's recorded practice interviews are used",
+      trial_recorded_used: "this month's free recorded practice interview is used",
     } as Record<string, string>)[cause] ?? previewRefusal(s, now).message;
     return json({ error: message, reason: cause, access, ...extra }, 402);
   }
   const wallet = await walletOf(env.DB, user, now);
-  const price = what === "resume" ? CREDIT_RESUME_CENTS : CREDIT_INTERVIEW_CENTS;
+  const price = what === "resume" ? CREDIT_RESUME_CENTS : what === "recorded" ? CREDIT_RECORDED_CENTS : CREDIT_INTERVIEW_CENTS;
   // An invited tester (src/testers.ts) is never offered credit or a plan. A test that is over (its
   // days or its resumes) is thanked ("Your test is complete"); a running test says what it has used
   // up (reason "tester_limit"). The app offers "Send feedback" for both.
@@ -512,7 +514,8 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
     }
     if (tv.state === "active") {
       const used = what === "resume" ? "You've used your tailored resumes for this test."
-                                     : "You've used your live interview for this test.";
+                 : what === "recorded" ? "You've used your recorded interviews for this test."
+                 : "You've used your live interview for this test.";
       return json({ error: used, reason: TESTER_LIMIT, what, cause, access, tester: true, ...extra }, 402);
     }
   }
@@ -523,6 +526,11 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
        : ended === "paid_before" ? "Your subscription was cancelled. Renew or add credit to keep going."
        : trialActive(s, now) ? "Add credit or choose a plan to tailor more resumes."
        : "Your free trial has ended. Add credit or choose a plan to keep going.")
+    : what === "recorded"
+    ? (paid ? "This month's recorded practice interviews are used. Add credit for another one."
+       : cause === "trial_recorded_used" ? "Your free trial's recorded practice interview is used. Add credit or choose a plan to keep going."
+       : ended === "paid_before" ? "Your subscription was cancelled. Renew or add credit for a recorded practice interview."
+       : "Add credit or choose a plan for a recorded practice interview.")
     : (paid ? "This plan's live interviews are used. Add credit for another one."
        : cause === "trial_interview_used" ? "Your free trial's live interview is used. Add credit or choose a plan to keep going."
        : ended === "paid_before" ? "Your subscription was cancelled. Renew or add credit for a live interview."
@@ -542,12 +550,21 @@ const PAID_ONLY_PURPOSES = new Set(["agent"]);
 /** Purposes a paid plan or a running free trial includes: Maud (the Orb chat), Autofill, assisted apply. */
 const TRIAL_OK_PURPOSES = new Set(["orb", "chat", "autofill", "apply"]);
 
-/** The app calls this ONCE when a recorded practice interview is scored (Round 1). The free trial
- * includes 1 scored recorded interview per calendar month; the renewing plans their own number
- * (Student and Standard 20, Pro 40, owner decision 2026-12-10). Counted here in one guarded
- * statement; 402 recorded_limit when used up, with the month's total and the day it resets, so
- * the app can say so. Only the retired one-time passes are unlimited: nothing is counted and
- * recorded_left is null. */
+/** POST /interview/recorded (no body): count ONE scored recorded practice interview (Round 1).
+ * What pays, in order:
+ *  1. the month's allowance: the free trial's 1 a calendar month, a renewing plan's own number
+ *     (Student and Standard 20, Pro 40, owner decision 2026-12-10), counted in one guarded
+ *     statement. 200 {recorded_left, tier} (+ recorded_total and month_reset on a plan), as before;
+ *  2. none left, or no plan or trial at all (pay as you go, a lapsed plan): credit (owner decision
+ *     2026-12-23), CREDIT_RECORDED_CENTS from the wallet, which buys CREDIT_RECORDED_TOKENS of AI
+ *     for its questions, scoring and report card. 200 {recorded_left: 0, tier, paid_with: "credit",
+ *     credit} (+ recorded_total and month_reset on a plan);
+ *  3. not enough credit: 402 out_of_credit with what "recorded" (outOfCredit), cause recorded_limit
+ *     (a plan's month), trial_recorded_used (the trial's) or the preview's reason.
+ * The app calls it when the interview is scored while an allowance pays, and when it STARTS
+ * (before the questions are written) when /me/usage shows none left, so the tokens credit buys
+ * are there for the first model call; it never calls it twice for one interview. Only the retired
+ * one-time passes are unlimited: nothing is counted and recorded_left is null. */
 const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
@@ -555,23 +572,24 @@ const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
   const { state } = await loadState(env.DB, user, period, dayOf(nowMs), now);
   const tier = tierFor(state, now);
   if (recordedLeft(state, now) === null) return json({ recorded_left: null, tier });
-  if (accessOf(state, now) === "preview") {
-    const e = previewRefusal(state, now);
-    return json({ error: e.message, reason: e.reason, tier, recorded_left: 0 }, 402);
-  }
+  const paid = passActive(state, now);
   const allowance = recordedAllowance(state, now) ?? 0;
-  const used = await takeRecorded(env.DB, user, period, allowance);
-  if (used === null) {
-    if (!passActive(state, now)) {
-      return json({ error: "this month's free recorded practice interview is used", reason: "recorded_limit",
-                    tier, recorded_left: 0 }, 402);
-    }
-    return json({ error: "this month's recorded practice interviews are used", reason: "recorded_limit",
-                  tier, recorded_left: 0, recorded_total: allowance, month_reset: monthResets(nowMs) }, 402);
+  const month = paid ? { recorded_total: allowance, month_reset: monthResets(nowMs) } : {};
+  let cause: string;
+  if (accessOf(state, now) === "preview") {
+    cause = previewRefusal(state, now).reason;
+  } else {
+    const used = await takeRecorded(env.DB, user, period, allowance);
+    if (used !== null) return json({ recorded_left: recordedLeft({ ...state, recordedUsed: used }, now), tier, ...month });
+    cause = paid ? "recorded_limit" : "trial_recorded_used";
   }
-  const left = recordedLeft({ ...state, recordedUsed: used }, now);
-  if (!passActive(state, now)) return json({ recorded_left: left, tier });
-  return json({ recorded_left: left, tier, recorded_total: allowance, month_reset: monthResets(nowMs) });
+  // None left from a plan or the trial: credit pays, if the wallet holds enough.
+  const bal = await spendCredit(env.DB, user, CREDIT_RECORDED_CENTS, now, { tokens: CREDIT_RECORDED_TOKENS });
+  if (bal !== null) {
+    const after = { ...state, creditCents: bal, creditTokens: (state.creditTokens ?? 0) + CREDIT_RECORDED_TOKENS };
+    return json({ recorded_left: 0, tier, ...month, paid_with: "credit", credit: creditView(after) });
+  }
+  return outOfCredit(env, user, state, now, "recorded", cause, { tier, recorded_left: 0, ...month });
 };
 
 /** The app calls this ONCE when a project build STARTS (Projects tab). A paid plan includes that

@@ -115,7 +115,7 @@ describe("/me/usage", () => {
       avatar_seconds_left: 0, trial_interview_seconds: 300, llm_model: "claude-haiku-4-5", subscription: null,
       access: "trial", preview_size: 10,
       trial: { state: "active", ends_at: expect.any(Number), resumes_left: 3, resumes_total: 3, ended_reason: null },
-      credit: { balance_cents: 0, next_expiry: null, resume_cents: 150, interview_cents: 1200 } });
+      credit: { balance_cents: 0, next_expiry: null, resume_cents: 150, interview_cents: 1200, recorded_cents: 100 } });
     await givePass(id, "pass90");
     const b = (await call("/me/usage", { token })).data;
     expect(b.plan).toBe("pass90");
@@ -427,7 +427,7 @@ describe("/llm/package", () => {
     expect((await call("/llm/package", { method: "POST" })).status).toBe(401);
   });
 
-  it("free: 1 scored recorded practice interview a month, then 402 recorded_limit; it resets with the month", async () => {
+  it("free: 1 scored recorded practice interview a month, then 402 trial_recorded_used; it resets with the month", async () => {
     const { id, token } = await newAccount();
     expect((await call("/interview/recorded", { method: "POST" })).status).toBe(401);
     const first = await call("/interview/recorded", { token, method: "POST" });
@@ -436,8 +436,9 @@ describe("/llm/package", () => {
     expect((await call("/me/usage", { token })).data.recorded_left).toBe(0);
     const again = await call("/interview/recorded", { token, method: "POST" });
     expect(again.status).toBe(402);
+    // No e-mail (it cannot buy credit): the answer it got before credit paid for these, with the cause.
     expect(again.data).toEqual({ error: "this month's free recorded practice interview is used",
-                                 reason: "recorded_limit", tier: "free", recorded_left: 0 });
+                                 reason: "trial_recorded_used", access: "trial", tier: "free", recorded_left: 0 });
     // The free tailored packages are a separate count: using the interview does not touch them.
     expect((await call("/me/usage", { token })).data.packages_left).toBe(3);
     // A new calendar month is a new row: move this month's count to last month and it is back.

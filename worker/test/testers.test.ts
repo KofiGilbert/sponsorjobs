@@ -274,6 +274,16 @@ describe("the Tester allowance", () => {
     expect(third.data.balance_cents).toBeUndefined();
   });
 
+  it("recorded interviews: the tester's 3, then tester_limit, never credit or a plan", async () => {
+    const a = await tester();
+    for (let i = 0; i < 3; i++) expect((await call("/interview/recorded", { token: a.token, method: "POST" })).status).toBe(200);
+    const over = await call("/interview/recorded", { token: a.token, method: "POST" });
+    expect(over.status).toBe(402);
+    expect(over.data).toMatchObject({ reason: "tester_limit", what: "recorded", cause: "trial_recorded_used", tester: true,
+                                      error: "You've used your recorded interviews for this test." });
+    expect(over.data.price_cents).toBeUndefined();
+  });
+
   it("an ended tester's start is thanked, never offered credit", async () => {
     const a = await tester({ ago: 15 * DAY_SECONDS });
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => { throw new Error("Tavus must not be called"); });

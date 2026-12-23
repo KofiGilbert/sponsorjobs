@@ -1208,6 +1208,9 @@ FREE_RECORDED_USED_LINE = "You've used this month's practice interview. Plans in
 # interviews and 3 project builds a month, Pro 40 and 6. Out of one: one plain line, what ran out
 # and when it resets. No plans offered (the app does not point a plan at a higher one for resumes).
 PLAN_RECORDED_USED_LINE = "You've used this month's {n} practice interviews. They reset on {date}."
+# None left (or no plan or trial) and not enough credit for one (2026-12-23): the top-up pop-up
+# opens with what it uses; this is the line on the screen behind it.
+RECORDED_CREDIT_LINE = "Add credit to start this practice interview."
 PLAN_BUILDS_USED_LINE = "You've used this month's {n} project builds. They reset on {date}."
 # The free trial's 1 project build of its own (2026-12-10), apart from its 3 resumes. Out of it: the
 # trial's line and "See plans", like the trial's recorded practice interview.
@@ -1303,6 +1306,54 @@ def _recorded_used_up() -> dict | None:
     if isinstance(left, int) and not isinstance(left, bool) and left <= 0:
         return usage
     return None
+
+
+def _recorded_on_credit(usage: dict):
+    """No scored recorded practice interview left (the month's are used, or no plan or trial):
+    credit pays for one (owner decision 2026-12-23) when the balance holds its price. Returns None
+    when it will (the start then pays with _pay_recorded_credit, before the first model call), or
+    the refusal: not enough credit -> out_of_credit (the page opens the top-up pop-up); an invited
+    tester (never offered credit) or a broker that does not sell credit -> the used-up line, as
+    before."""
+    tr = usage.get("trial") if isinstance(usage.get("trial"), dict) else {}
+    credit = _credit_of(usage)
+    if tr.get("tester") is True or credit is None:
+        return _recorded_refusal(usage)
+    if credit["balance_cents"] >= credit["recorded_cents"]:
+        return None
+    acc = usage.get("access")
+    cause = ("recorded_limit" if acc == "paid" else "trial_recorded_used" if acc == "trial"
+             else "trial_ended" if tr.get("state") == "ended" else None)
+    return _recorded_out_of_credit({"balance_cents": credit["balance_cents"],
+                                    "price_cents": credit["recorded_cents"],
+                                    **({"cause": cause} if cause else {})}, _on_paid_plan(usage))
+
+
+def _recorded_out_of_credit(data: dict, on_plan: bool | None = None):
+    """The reply when a recorded practice interview needs credit and the balance is short: the
+    same shape as the live interview's (`reason: "out_of_credit"`, which makes the page open the
+    top-up pop-up), with what "recorded"."""
+    from llm.broker_client import credit_fields
+    d = data if isinstance(data, dict) else {}
+    if on_plan is None:
+        on_plan = d.get("cause") == "recorded_limit" if d.get("cause") else _on_paid_plan(d)
+    return jsonify({"error": RECORDED_CREDIT_LINE, "reason": "out_of_credit", "on_plan": on_plan,
+                    **credit_fields(d), "what": "recorded"}), 402
+
+
+def _pay_recorded_credit():
+    """Pay for a recorded practice interview with credit when it STARTS (_recorded_on_credit said
+    it will), so the AI it buys is there for writing the questions. The broker counts it (the
+    month's allowance first, should one have come back since) and the screen is marked counted, so
+    scoring never counts it again. Returns (counted, refusal). An unreachable broker, or one too
+    old to know the route, never blocks the start: it is then counted at scoring, as before."""
+    st, data = _broker_post("/interview/recorded", {})
+    d = data if isinstance(data, dict) else {}
+    if st == 200:
+        return True, None
+    if st == 402:
+        return False, (_recorded_out_of_credit(d) if d.get("reason") == "out_of_credit" else _recorded_refusal(d))
+    return False, None
 
 
 def _count_recorded() -> dict | None:
@@ -13814,11 +13865,13 @@ def screens_create():
     if b.get("drill") is not None and not drill:
         return jsonify({"error": "Pick 1 to 5 questions to drill."}), 400
     # 1 scored recorded practice interview a month on the trial, 20 or 40 on a plan (the broker
-    # counts it when it is scored). Once they are used, another one does not start: one line (and
-    # the plans on the trial), before any model call.
+    # counts it when it is scored). Once they are used, or with no plan or trial, credit pays for
+    # one (2026-12-23), paid below before any model call; not enough credit: the top-up pop-up.
     used_up = _recorded_used_up()
     if used_up is not None:
-        return _recorded_refusal(used_up)
+        refused = _recorded_on_credit(used_up)
+        if refused is not None:
+            return refused
     extra = bool(b.get("extra_time"))
     if drill:
         qs = drill
@@ -13829,6 +13882,12 @@ def screens_create():
             n = _SCREEN_DEFAULT_Q
         if not (_SCREEN_MIN_Q <= n <= _SCREEN_MAX_Q):
             return jsonify({"error": f"Pick between {_SCREEN_MIN_Q} and {_SCREEN_MAX_Q} questions."}), 400
+    counted = False
+    if used_up is not None:
+        counted, refused = _pay_recorded_credit()
+        if refused is not None:
+            return refused
+    if not drill:
         kinds = _screen_mix(n)
         profile = (_memory().load("default") or {}).get("profile") or {}
         llm = _make_llm()       # no model -> fails loudly here (CLAUDE.md §13), never a silent fallback
@@ -13850,7 +13909,7 @@ def screens_create():
          "company": prep.get("company", ""), "answers": answers, "result": None, "passed": False,
          "created": int(time.time()), "extra_time": extra, "drill": bool(drill),
          "prep_s": _SCREEN_PREP_S * mult, "answer_s": _SCREEN_ANSWER_S * mult,
-         "retakes": _SCREEN_RETAKES}
+         "retakes": _SCREEN_RETAKES, **({"counted": True} if counted else {})}
     screens = _load_screens()
     screens.append(s)
     _save_screens(screens)
@@ -14173,6 +14232,8 @@ def _score_screen(sid: str):
     if not s.get("counted") and not s.get("result"):
         refused = _count_recorded()
         if refused is not None:
+            if refused.get("reason") == "out_of_credit":
+                return None, _recorded_out_of_credit(refused)
             return None, _recorded_refusal(refused)
         with _SCREENS_LOCK:
             screens = _load_screens()
@@ -15210,8 +15271,8 @@ def billing_offers():
 
 def _credit_of(d) -> dict | None:
     """The account's pay-as-you-go credit from a broker answer (/me/usage or offers.current):
-    {balance_cents, next_expiry, resume_cents, interview_cents}, or None from a broker that does
-    not sell credit (the page then shows no credit at all)."""
+    {balance_cents, next_expiry, resume_cents, interview_cents, recorded_cents}, or None from a
+    broker that does not sell credit (the page then shows no credit at all)."""
     c = d.get("credit") if isinstance(d, dict) else None
     if not isinstance(c, dict):
         return None
@@ -15221,7 +15282,8 @@ def _credit_of(d) -> dict | None:
     exp = c.get("next_expiry")
     return {"balance_cents": _n(c.get("balance_cents"), 0),
             "next_expiry": exp if isinstance(exp, int) and not isinstance(exp, bool) and exp > 0 else None,
-            "resume_cents": _n(c.get("resume_cents"), 150), "interview_cents": _n(c.get("interview_cents"), 1200)}
+            "resume_cents": _n(c.get("resume_cents"), 150), "interview_cents": _n(c.get("interview_cents"), 1200),
+            "recorded_cents": _n(c.get("recorded_cents"), 100)}
 
 
 def _credit_packs(raw) -> list:

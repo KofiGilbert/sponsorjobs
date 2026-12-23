@@ -30,7 +30,8 @@ CSS = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
 LOCALES = {f.stem: json.loads(f.read_text(encoding="utf-8"))
            for f in sorted((ROOT / "ui" / "static" / "locales").glob("*.json"))}
 
-CREDIT = {"balance_cents": 450, "next_expiry": 1796774400, "resume_cents": 150, "interview_cents": 1200}
+CREDIT = {"balance_cents": 450, "next_expiry": 1796774400, "resume_cents": 150, "interview_cents": 1200,
+          "recorded_cents": 100}
 PACKS = [{"id": "credit_15", "cents": 1500, "label": "$15"}, {"id": "credit_30", "cents": 3000, "label": "$30"},
          {"id": "credit_60", "cents": 6000, "label": "$60"}]
 
@@ -98,7 +99,7 @@ def test_offers_carry_credit_packs_and_the_wallet(engine, monkeypatch):
     d = c.get("/api/billing/offers").get_json()
     assert [p["id"] for p in d["credit_packs"]] == ["credit_15", "credit_30", "credit_60"]
     assert d["current"]["credit"] == {"balance_cents": 0, "next_expiry": None, "resume_cents": 150,
-                                      "interview_cents": 1200}
+                                      "interview_cents": 1200, "recorded_cents": 100}
     assert d["plans"][1]["id"] == "pro_monthly"
     # an older broker: no credit_packs, no current.credit
     raw2 = {k: v for k, v in raw.items() if k != "credit_packs"}
