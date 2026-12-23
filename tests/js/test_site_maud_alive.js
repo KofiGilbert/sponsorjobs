@@ -133,7 +133,9 @@ async function wire(ctx, media) {
     assert(w[0] === 120 && w[1] <= 390, "phone: 120 px box, no sideways scroll: " + w);
     await shot(p4, "alive-phone");
     await until(p4, () => window.__maudAlive().cur === "sleep", null, 12000);
-    await p4.touchscreen.tap(30, 200);
+    // tap plain text, well clear of any link (a tap near one follows it and leaves the page)
+    const t4 = await p4.evaluate(() => { const r = document.querySelector(".foot-story").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    await p4.touchscreen.tap(t4[0], t4[1]);
     await until(p4, () => ["wake", "rest"].includes(window.__maudAlive().cur), null, 3000);
     assert((await state(p4)).looking === null, "phone: no gaze to follow");
     await ctx4.close();
