@@ -3,7 +3,7 @@
 Resolved from the code on 2026-12-16: board scope (Sponsors only is the default, All jobs exists),
 LaTeX (installers carry it since 2026-11-06), credit prices ($15/$30/$60), cancel path (Manage plan,
 then the billing page), alerts (badge + desktop notification or Maud, no email), live round without
-Round 1 (allowed), recorded interviews on credit (not available), account deletion (email only, no
+Round 1 (allowed), recorded interviews on credit (10 credits each since 2026-12-23), account deletion (email only, no
 button), reply time (Kofi: "usually within a day"), help questions (free, 20 a day).
 
 Still open:

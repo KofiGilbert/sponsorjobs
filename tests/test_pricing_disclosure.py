@@ -166,7 +166,8 @@ def test_the_compare_table_is_the_decided_rows_in_groups():
         assert len(cells) == 5 and 'class="rec"' in cells[3], tr
         assert all('class="rec"' not in c for i, c in enumerate(cells) if i != 3), tr
     # the marks are drawn or a check, never a dash character
-    assert table.count('<span class="no" role="img" aria-label="Not included"></span>') == 3
+    # (2026-12-23) recorded practice interviews are on pay as you go credit, so two "Not included" marks
+    assert table.count('<span class="no" role="img" aria-label="Not included"></span>') == 2
 
 
 def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
@@ -182,7 +183,8 @@ def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
         assert not re.search(r"\$9(?!\d)", page), name
     assert _row("Tailored one-page resumes") == ["3 in total", "15 credits each", "60 a month", "100 a month"]
     # A month on the plans (2026-12-10), never "Unlimited"; projects the same way.
-    assert _row("Recorded practice interviews, scored") == ["1", "Not included", "20 a month", "40 a month"]
+    # On pay as you go credit since 2026-12-23, 10 credits each.
+    assert _row("Recorded practice interviews, scored") == ["1", "10 credits each", "20 a month", "40 a month"]
     # The free trial's 1 project build of its own (2026-12-10), not one of its resumes.
     assert _row("Projects built for your resume") == ["1", "15 credits each", "3 a month", "6 a month"]
     cards = PRICING[PRICING.index('<div class="plans">'):PRICING.index('class="student-line"')]

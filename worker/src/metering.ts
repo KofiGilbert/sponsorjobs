@@ -183,18 +183,23 @@ export const isPass = (p: Plan): boolean => p.days > 0;
 // ---- pay as you go: a dollar credit balance (owner decision 2026-12-09) ----------------------- //
 //
 // Credit pays for AI actions only: a tailored resume (CREDIT_RESUME_CENTS, about $0.45 of AI at
-// 78k to 103k tokens on the Standard model) and a live interview of 20 minutes
-// (CREDIT_INTERVIEW_CENTS, about $7.40 of Tavus). It is spent only when the plan's or the trial's
+// 78k to 103k tokens on the Standard model), a live interview of 20 minutes
+// (CREDIT_INTERVIEW_CENTS, about $7.40 of Tavus) and a scored recorded practice interview
+// (CREDIT_RECORDED_CENTS, owner decision 2026-12-23: question writing, scoring and the report card,
+// about $0.40 of AI on the Standard model). It is spent only when the plan's or the trial's
 // allowance has none left, so a subscriber can buy it as a top-up. A purchase expires CREDIT_DAYS
 // after it was granted (migrations/0023_credit_wallet.sql). Credit never unlocks the full job board,
-// daily alerts, Autofill, the apply agent or scored recorded practice: those stay with a plan or the
-// trial.
+// daily alerts, Autofill or the apply agent: those stay with a plan or the trial.
 
 export const CREDIT_RESUME_CENTS = 150;
 export const CREDIT_INTERVIEW_CENTS = 1200;
 /** AI tokens one tailored resume paid from credit buys: the run (about 75k), rebuilds after edits,
  * and chat with Maud about it. Drawn down by any model call no plan or trial covers. */
 export const CREDIT_RESUME_TOKENS = 200_000;
+export const CREDIT_RECORDED_CENTS = 100;
+/** AI tokens one recorded practice interview paid from credit buys: writing its questions, scoring
+ * the answers and the report card. Spent when it STARTS, before the first model call. */
+export const CREDIT_RECORDED_TOKENS = 120_000;
 export const CREDIT_DAYS = 365;
 /** Credit products on sale: id -> cents. Each is sold when its STRIPE_PRICE_CREDIT_* is set. */
 export const CREDIT_PACKS: Record<string, number> = { credit_15: 1500, credit_30: 3000, credit_60: 6000 };
@@ -667,7 +672,8 @@ export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: 
 /** The wallet as the app shows it (/me/usage and /billing/offers `current.credit`). */
 export function creditView(s: AccountState) {
   return { balance_cents: Math.max(0, s.creditCents ?? 0), next_expiry: s.creditNextExpiry ?? null,
-           resume_cents: CREDIT_RESUME_CENTS, interview_cents: CREDIT_INTERVIEW_CENTS };
+           resume_cents: CREDIT_RESUME_CENTS, interview_cents: CREDIT_INTERVIEW_CENTS,
+           recorded_cents: CREDIT_RECORDED_CENTS };
 }
 
 /** Calendar-month key for the free monthly counters, in UTC like the Python broker. */

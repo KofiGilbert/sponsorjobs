@@ -118,6 +118,10 @@ monthly row as the free packages, so it resets with them) and `402 recorded_limi
 2026-12-10 the renewing plans are counted the same way: Student and Standard 20 a month, Pro 40;
 only the retired one-time passes stay unlimited. `GET /me/usage` reports `recorded_left` (null =
 unlimited), `recorded_total` and `month_reset`, which the app reads before starting another one.
+Since 2026-12-23 credit pays for one when none is left (or with no plan or trial): 100 cents, which
+buys 120k AI tokens. The app then calls `POST /interview/recorded` when the interview STARTS, before
+the questions are written, and does not count it again at scoring; not enough credit is
+`402 out_of_credit` with `what: "recorded"`.
 
 **Project builds** (2026-12-10): Student and Standard 3 a calendar month, Pro 6, and the free
 trial 1 of its own, apart from its 3 tailored resumes (`usage.project_builds`, migration 0027). The
