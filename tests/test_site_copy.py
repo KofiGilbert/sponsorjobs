@@ -389,7 +389,15 @@ def test_home_reviews_are_real_and_honest():
     names = re.findall(r"<strong>([^<]+)</strong>", sec)
     assert names[:4] == ["Kobe", "Luka", "Aravind", "AJ"]
     assert set(names) == {"Kobe", "Luka", "Aravind", "AJ"}
-    assert "rv-stars" not in sec and "out of 5" not in sec and "<img" not in sec
+    assert "rv-stars" not in sec and "out of 5" not in sec
+    # (2026-12-23) real photos only, sent by Kofi; everyone else keeps the plain placeholder
+    PHOTOS = {"Aravind": "img/rv-aravind-f3160c64.webp"}
+    for li in re.findall(r'<li class="rv"[^>]*>(.*?)</li>', sec, re.S):
+        who = re.search(r"<strong>([^<]+)</strong>", li).group(1)
+        imgs = re.findall(r'<img src="([^"]+)"', li)
+        assert imgs == ([PHOTOS[who]] if who in PHOTOS else []), (who, imgs)
+    for src in PHOTOS.values():
+        assert (SITE / src).exists()
     # the first row's repeats and the whole second row are hidden from screen readers
     first = re.search(r'<ul class="rv-row">(.*?)</ul>', sec, re.S).group(1)
     assert first.count('<li class="rv">') == 4 and first.count('<li class="rv" aria-hidden="true">') == 4
