@@ -246,12 +246,16 @@
 .tdemo .tab h3 .tx{all:unset;cursor:pointer}
 .tdemo .tab h3 .tx:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:2px}
 .tdemo .tab .lm:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.tdemo-dlg{padding:0;border:0;border-radius:14px;width:min(1100px,calc(100vw - 32px));background:#000;overflow:visible}
+/* (2026-12-23) sized by the window's height too: on a laptop Chrome's bars leave ~650-760px, and the close
+   button sits 52px above the video, so the video keeps 136px of the height free (the video is 16:10) */
+.tdemo-dlg{padding:0;border:0;border-radius:14px;width:min(1100px,calc(100vw - 32px),calc((100vh - 136px) * 1.6));width:min(1100px,calc(100vw - 32px),calc((100dvh - 136px) * 1.6));background:#000;overflow:visible}
 .tdemo-dlg::backdrop{background:rgba(10,12,20,.72)}
 .tdemo-dlg video{display:block;width:100%;height:auto;border-radius:14px}
 .tdemo-x{position:absolute;top:-52px;right:0;width:44px;height:44px;border:0;border-radius:22px;background:#fff;color:#111;cursor:pointer;display:grid;place-items:center}
 .tdemo-x svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .tdemo-x:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* a phone on its side: no room above the video, so the close button sits inside its corner */
+@media (max-height:520px){.tdemo-dlg{width:min(1100px,calc(100vw - 32px),calc((100dvh - 32px) * 1.6))}.tdemo-x{top:8px;right:8px;z-index:1}}
 /* the site's own .nav, .card and .chip rules (styles.css) must not reach the drawing of the app */
 .tdemo .side .nav{height:auto}
 .tdemo .card{border:0;color:inherit}
