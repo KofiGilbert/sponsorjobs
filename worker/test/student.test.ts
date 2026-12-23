@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
 import {
-  ACADEMIC_SUFFIXES, eligibleThrough, GUESSES_PER_DAY, MAX_CODE_ATTEMPTS, monthIndex, schoolDomain, SENDS_PER_HOUR, studentEligible,
+  ACADEMIC_SUFFIXES, canonicalSchoolEmail, eligibleThrough, GUESSES_PER_DAY, MAX_CODE_ATTEMPTS, monthIndex, schoolBaseDomain, schoolDomain, SENDS_PER_HOUR, studentEligible,
   studentStatus,
 } from "../src/student";
 import { call, env, freshIp, newAccount, signedInAccount, resetMailBudget } from "./helpers";
@@ -253,6 +253,31 @@ describe("verifying a school e-mail", () => {
     const r = await start(b.token, tagged);
     expect(r.status).toBe(409);
     expect(r.data.reason).toBe("email_used");
+  });
+
+  it("sub-domain and case forms of a verified school address count as the same address (finding 31)", async () => {
+    const mails = stubResend();
+    const a = await signedInAccount();
+    const email = school("uni.ac.uk");
+    await start(a.token, email);
+    expect((await verify(a.token, codeIn(mails[0]!))).status).toBe(200);
+    const local = email.split("@")[0]!;
+    for (const other of [`${local}@mail.uni.ac.uk`, `${local}+x@cs.mail.uni.ac.uk`, `${local.toUpperCase()}@UNI.AC.UK`]) {
+      const r = await start((await signedInAccount()).token, other);
+      expect(r.status, other).toBe(409);
+      expect(r.data.reason, other).toBe("email_used");
+    }
+    // Another school, or another person at the same school, is a different address.
+    expect((await start((await signedInAccount()).token, `${local}@other.ac.uk`)).status).toBe(200);
+    expect((await start((await signedInAccount()).token, `x${local}@uni.ac.uk`)).status).toBe(200);
+  });
+
+  it("canonicalSchoolEmail reads the host as the school's own domain", () => {
+    expect(canonicalSchoolEmail("A.B+tag@Mail.CS.Uni.EDU")).toBe("a.b@uni.edu");
+    expect(canonicalSchoolEmail("a@uni.edu")).toBe("a@uni.edu");
+    expect(canonicalSchoolEmail("a@alumni.uni.edu.au")).toBe("a@uni.edu.au");
+    expect(canonicalSchoolEmail("a@x.y.ox.ac.uk")).toBe("a@ox.ac.uk");
+    expect(schoolBaseDomain("example.com")).toBe("example.com");
   });
 
   it("after the 12 months the person confirms a school email again and gets a fresh 12 months", async () => {

@@ -30,7 +30,7 @@
 // code, #error=invite_required for Google) and no account is made or changed. Asking for a code
 // answers the same for every address, so nobody can learn who is invited without the inbox.
 
-import { accountByEmail, identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
+import { accountByEmail, identify, plainEmail, resolve, sha256Hex, signInWithEmail, TOKEN_TTL_SECONDS, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
 import { countToday, giveBack, networkKey, type Slot, takeAll, takeDaily, takeHourly } from "./limits";
@@ -62,12 +62,9 @@ export const CODE_FAILS_PER_DAY = 20;
 export const CODE_FAILS_PER_NETWORK_PER_DAY = 10;   // guesses per address from one client network a day; then that network waits
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
-/** Trimmed and lowercased, or null when it is not a plausible address. */
-export function normaliseEmail(v: unknown): string | null {
-  const e = String(v ?? "").trim().toLowerCase();
-  if (e.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(e)) return null;
-  return e;
-}
+/** Trimmed and lowercased, or null unless it is one bare address (accounts.ts plainEmail: no
+ * display name, brackets, quotes or comments, so the stored string is the mailbox the code goes to). */
+export const normaliseEmail = (v: unknown): string | null => plainEmail(v);
 
 /** A uniform 6-digit code (rejection sampling, so no digit pattern is likelier than another). */
 export function newCode(): string {
@@ -285,6 +282,11 @@ export async function googleStart(req: Request, env: Env, now: number): Promise<
   // A device token on the start request (e.g. the desktop shell's loadURL extraHeaders) means
   // "attach to this account" if the Google e-mail is new; a plain browser visit just signs in.
   const caller = await identify(req, env);
+  // Which token started it, so the callback can check that token is still live (a sign-out
+  // everywhere, a suspension or a deletion in between ends the attach). NULL without a token.
+  const auth = req.headers.get("Authorization") ?? "";
+  const bearer = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
+  const tokenHash = caller && bearer && (await resolve(env.DB, bearer, now)) === caller ? await sha256Hex(bearer) : null;
   const state = tokenUrlsafe(24);
   const verifier = tokenUrlsafe(48);
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
@@ -293,8 +295,10 @@ export async function googleStart(req: Request, env: Env, now: number): Promise<
     // The app's device hash (src/trial.ts) rides along to the callback, which is a browser redirect
     // and cannot carry the header itself. The header when the app loads this page itself; the
     // `device` query parameter when it opens the system browser (which cannot send a header).
-    env.DB.prepare("INSERT INTO oauth_states(state_hash, redirect, account_id, verifier, expires, device_hash) VALUES(?, ?, ?, ?, ?, ?)")
-      .bind(await sha256Hex(state), target, caller, verifier, now + OAUTH_STATE_TTL_SECONDS, deviceFrom(req) ?? deviceFromQuery(req)),
+    env.DB.prepare("INSERT INTO oauth_states(state_hash, redirect, account_id, verifier, expires, device_hash, token_hash) " +
+                   "VALUES(?, ?, ?, ?, ?, ?, ?)")
+      .bind(await sha256Hex(state), target, caller, verifier, now + OAUTH_STATE_TTL_SECONDS, deviceFrom(req) ?? deviceFromQuery(req),
+            tokenHash),
   ]);
   const q = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID!,
@@ -343,6 +347,23 @@ const expiredPage = () => new Response(
   { status: 400, headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store",
                             "Set-Cookie": cookie("", 0) } });
 
+/** Is the account that started a Google sign-in still the starter's? With a token hash: that token
+ * still exists, is inside its lifetime, and its account exists and is not suspended. Without one
+ * (only the DEV_HEADER_AUTH fallback stores an account with no token): the account exists and is
+ * not suspended, and the dev fallback is still on. */
+async function starterLive(env: Env, accountId: string, tokenHash: string | null, now: number): Promise<boolean> {
+  if (!tokenHash) {
+    if (env.DEV_HEADER_AUTH !== "1") return false;
+    return Boolean(await env.DB.prepare("SELECT 1 AS ok FROM accounts WHERE account_id = ? AND suspended_at IS NULL")
+      .bind(accountId).first());
+  }
+  return Boolean(await env.DB.prepare(
+    "SELECT 1 AS ok FROM tokens t JOIN accounts a ON a.account_id = t.account_id " +
+    "WHERE t.token_hash = ? AND t.account_id = ? AND a.suspended_at IS NULL " +
+    "AND (t.last_used_at IS NULL OR t.last_used_at = 0 OR ? - t.last_used_at <= ?)")
+    .bind(tokenHash, accountId, now, TOKEN_TTL_SECONDS).first());
+}
+
 export async function googleCallback(req: Request, env: Env, now: number): Promise<Response> {
   if (!googleOn(env)) return googleOff();
   const p = new URL(req.url).searchParams;
@@ -350,9 +371,9 @@ export async function googleCallback(req: Request, env: Env, now: number): Promi
   if (!state) return expiredPage();
   // One-time: the row is consumed by this lookup, whatever happens next.
   const row = await env.DB.prepare(
-    "DELETE FROM oauth_states WHERE state_hash = ? RETURNING redirect, account_id, verifier, expires, device_hash")
+    "DELETE FROM oauth_states WHERE state_hash = ? RETURNING redirect, account_id, verifier, expires, device_hash, token_hash")
     .bind(await sha256Hex(state)).first<{ redirect: string; account_id: string | null; verifier: string; expires: number;
-                                          device_hash: string | null }>();
+                                          device_hash: string | null; token_hash: string | null }>();
   if (!row || row.expires <= now) return expiredPage();
   const clear = { "Set-Cookie": cookie("", 0) };
   const fail = (why: string) => redirect(`${row.redirect}#error=${why}`, clear);
@@ -379,6 +400,10 @@ export async function googleCallback(req: Request, env: Env, now: number): Promi
   }
   if (!email) return fail("signin_failed");
   if (!(await maySignIn(env, email))) return fail(INVITE_REQUIRED);
+  // A flow started with a token attaches to that account only while the token still is what it
+  // was at the start: not signed out (one device or everywhere), not expired, its account not
+  // suspended or deleted. Otherwise the flow fails; nothing is attached and no token is given.
+  if (row.account_id && !(await starterLive(env, row.account_id, row.token_hash, now))) return fail("signin_failed");
   const { account_id, token } = await signInWithEmail(env.DB, email, row.account_id);
   await startTrialAfterSignIn(env.DB, account_id, now, row.device_hash);
   return redirect(`${row.redirect}#token=${encodeURIComponent(token)}`, clear);

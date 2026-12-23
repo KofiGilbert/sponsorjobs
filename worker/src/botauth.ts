@@ -50,6 +50,9 @@
 //  - The authority must be a job application site (src/applysites.ts, the app's own lists): a
 //    hiring system's host, or the application site of the apply run the request belongs to. The
 //    app sends that run's apply host as `site`; the authority must be that host or on its domain.
+//    A run's site that is not a hiring system must be a known employer career site
+//    (applysites.ts CAREER_SITE_HOSTS, the job list's career-site lane): the server decides which
+//    employer sites qualify, never the client (security batch 3, 2026-12-22).
 //    The job boards that forbid automation are never signed for.
 //  - The request must belong to an apply run this account opened first (POST /agent/run {site}):
 //    the run's id is sent with each signing request, and the broker keeps which account and which
@@ -62,7 +65,7 @@
 //    account or the whole service passing round numbers of signatures in a day.
 
 import { identify, tokenUrlsafe } from "./accounts";
-import { bareHost, isAtsHost, isProhibitedHost, onSite, siteKey } from "./applysites";
+import { bareHost, isAtsHost, isCareerSite, isProhibitedHost, onSite, siteKey } from "./applysites";
 import { type Env, intVar } from "./env";
 import { isPass, PLANS } from "./metering";
 
@@ -82,9 +85,10 @@ export const SIGNATURE_AGENT = "https://sponsorjobs.ai";  // where the directory
 export const REQUEST_TTL_SECONDS = 60;                     // a signed request is good this long
 export const DIRECTORY_TTL_SECONDS = 3600;                 // the directory's signature and cache life
 export const SIGNS_PER_MINUTE = 120;                       // per account
-export const SIGNS_PER_ACCOUNT_PER_DAY = 3000;             // defaults; each a Worker var too
+export const SIGNS_PER_ACCOUNT_PER_DAY = 1500;             // defaults; each a Worker var too (one person
+                                                           // applying: ~25 applications of ~50 page requests)
 export const SIGNS_PER_IP_PER_DAY = 10000;                 // a campus shares one network
-export const SIGN_SITES_PER_DAY = 60;                      // distinct application sites per account
+export const SIGN_SITES_PER_DAY = 25;                      // distinct application sites per account
 export const RUN_TTL_SECONDS = 4 * 3600;                   // an apply run may be signed for this long
 export const RUNS_PER_ACCOUNT_PER_DAY = 200;               // apply runs opened per account a day
 const LOG_EVERY = 1000;                                    // log an account's daily count at each multiple
@@ -338,7 +342,9 @@ export async function agentRun(req: Request, env: Env, now: number): Promise<Res
   if (isProhibitedHost(s)) return refuse("prohibited_site", 403, "this site does not allow automated applications");
   const ats = isAtsHost(s);
   const k = siteKey(s);
-  if (!ats && !k) return refuse("not_apply_site", 403, "only a job application site of an apply run is signed");
+  // Not a hiring system: only a known employer career site (applysites.ts CAREER_SITE_HOSTS, the
+  // job list's own). The server decides, not the client's say-so; any other site goes unsigned.
+  if (!ats && (!k || !isCareerSite(s))) return refuse("not_apply_site", 403, "only a job application site of an apply run is signed");
   const day = dayOfSeconds(now);
   const [, counted] = await env.DB.batch<{ n: number }>([
     env.DB.prepare("DELETE FROM sign_daily WHERE day < ?").bind(day),

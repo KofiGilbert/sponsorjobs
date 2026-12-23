@@ -183,12 +183,30 @@ export async function studentGet(req: Request, env: Env, now: number): Promise<R
 /** POST /account/student/start {email}: send a code to the school address. A grad_month in the body
  * (the app sends one so an older broker accepts the check) is ignored. Allowed again once an older
  * check no longer earns the student price. */
-/** The school address as one mailbox: the local part's +tag removed. */
+/** The school's own domain: the one name in front of its academic suffix ("mail.cs.uni.ac.uk" ->
+ * "uni.ac.uk", "alumni.uni.edu" -> "uni.edu"), or the domain as it is when it is not a school's. */
+export function schoolBaseDomain(domain: string): string {
+  const d = domain.toLowerCase();
+  let best = "";
+  for (const s of ACADEMIC_SUFFIXES) if (d.endsWith(`.${s}`) && s.length > best.length) best = s;
+  if (!best) return d;
+  const name = d.slice(0, -(best.length + 1)).split(".").filter(Boolean).at(-1);
+  return name ? `${name}.${best}` : d;
+}
+
+/** The school address as one mailbox, for the one-school-e-mail-one-account rule: lowercased, the
+ * local part's +tag removed (as the trial's canonical e-mail does, src/trial.ts), and the host read
+ * as the school's own domain, so "a@uni.edu", "a@mail.uni.edu" and "a+2@cs.uni.edu" are one. A
+ * school that delivers one mailbox at several hosts is then counted once; the price of that is that
+ * two people with the same local part on two of one school's sub-domains count as one address too
+ * (rare: schools give one address space). Dots stay: only Gmail is known to ignore them, and the
+ * trial's rule drops them for gmail.com alone. */
 export function canonicalSchoolEmail(email: string): string {
-  const at = email.lastIndexOf("@");
-  if (at < 0) return email;
-  const local = email.slice(0, at), plus = local.indexOf("+");
-  return `${plus > 0 ? local.slice(0, plus) : local}${email.slice(at)}`;
+  const e = email.trim().toLowerCase();
+  const at = e.lastIndexOf("@");
+  if (at < 0) return e;
+  const local = e.slice(0, at), plus = local.indexOf("+");
+  return `${plus > 0 ? local.slice(0, plus) : local}@${schoolBaseDomain(e.slice(at + 1))}`;
 }
 
 export async function studentStart(req: Request, env: Env, now: number): Promise<Response> {
@@ -205,8 +223,9 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
   if (studentEligible(await studentRow(env.DB, user), now)) {
     return json({ error: "you are already verified", reason: "already_verified" }, 409);
   }
-  // One mailbox, one account: the hash is of the address without a +tag ("a+2@x.edu" is "a@x.edu"),
-  // so tagged forms of one school address cannot each verify another account.
+  // One mailbox, one account: the hash is of the address without a +tag and on the school's own
+  // domain ("a+2@mail.x.edu" is "a@x.edu"), so tagged or sub-domain forms of one school address
+  // cannot each verify another account.
   const emailHash = await sha256Hex(canonicalSchoolEmail(email));
   const owner = await env.DB.prepare("SELECT user FROM student_verifications WHERE email_hash = ?").bind(emailHash)
     .first<{ user: string }>();

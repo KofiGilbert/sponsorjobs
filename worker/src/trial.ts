@@ -83,13 +83,24 @@ export async function startTrialIfEligible(db: D1Database, accountId: string, no
   // An invited tester (src/testers.ts, 2026-12-17) gets the Tester allowance instead of the trial,
   // whatever this computer or a company address would say: the owner chose them by e-mail. Not on a
   // plan or after one. The e-mail is claimed, so it never gets a free trial afterwards.
+  // Once per invited e-mail, not per account: the allowance starts only when the e-mail's claim is
+  // new or already this account's. The claim outlives the account (src/account_delete.ts blanks its
+  // account id), so deleting the account and signing in again with the same inbox gives no second
+  // Tester allowance; that account is marked 'email', like a second free trial.
   if (!(row.plan && PASSES.includes(row.plan)) && await isInvited(db, row.email)) {
     const [, started] = await db.batch([
-      db.prepare("INSERT OR IGNORE INTO trial_claims(key, account_id, at) VALUES(?, ?, ?)").bind(e, accountId, now),
-      db.prepare("UPDATE accounts SET trial_started_at = ?, tester = 1 WHERE account_id = ? " +
-                 "AND trial_started_at IS NULL AND trial_ended_reason IS NULL").bind(now, accountId),
+      db.prepare("INSERT OR IGNORE INTO trial_claims(key, account_id, at) VALUES(?1, ?2, ?3)").bind(e, accountId, now),
+      db.prepare("UPDATE accounts SET trial_started_at = ?3, tester = 1 WHERE account_id = ?2 " +
+                 "AND trial_started_at IS NULL AND trial_ended_reason IS NULL " +
+                 "AND EXISTS (SELECT 1 FROM trial_claims WHERE key = ?1 AND account_id = ?2)").bind(e, accountId, now),
+      db.prepare("UPDATE accounts SET trial_ended_reason = 'email' WHERE account_id = ?2 " +
+                 "AND trial_started_at IS NULL AND trial_ended_reason IS NULL " +
+                 "AND EXISTS (SELECT 1 FROM trial_claims WHERE key = ?1 AND account_id != ?2)").bind(e, accountId),
     ]);
-    return (started!.meta.changes ?? 0) > 0 ? "started" : "skipped";
+    if ((started!.meta.changes ?? 0) > 0) return "started";
+    const after = await db.prepare("SELECT trial_ended_reason FROM accounts WHERE account_id = ?")
+      .bind(accountId).first<{ trial_ended_reason: string | null }>();
+    return after?.trial_ended_reason === "email" ? "email" : "skipped";
   }
   if (onCompanyDomain(row.email)) {
     // A company address is staff, not a person trying the app.
