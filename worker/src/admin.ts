@@ -28,7 +28,8 @@ import { type Env, intVar } from "./env";
 import { type AiState, aiStatus, describeAi } from "./outage";
 import { dayOf, INTERVIEW_SECONDS, PASSES, periodOf, PLANS, priceCents, SUBSCRIPTION_PLANS } from "./metering";
 import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride } from "./store";
-import { ActionError, accountAction, formOf, sameOrigin, setFreePool, testAlert } from "./admin_actions";
+import { ActionError, accountAction, formOf, sameOrigin, setFreePool, setMailLimit, testAlert } from "./admin_actions";
+import { mailDailyLimit, mailLimitSetting } from "./mail_budget";
 import {
   aiCostSeries, aiStatusRow, auditCounts, auditLog, recentAlerts, emailDays, emailDomains, feed, githubRuns, HAS_EMAIL, listUsers, monthly, poolDays, poolSetting,
   RANGES, type RangeKey, rangeBounds, rangeCounts, recentActivity, revenue, revenueSeries, signupNetworks, spend, statusSql, totalUsersSeries,
@@ -57,13 +58,14 @@ export const ADMIN_HOST_DEFAULT = "admin.sponsorjobs.ai";
 // src/admin_data.ts: Anthropic list prices blended at 80% input, Tavus at $0.35 a minute.
 export { INPUT_SHARE, RATES, TAVUS_PER_MINUTE } from "./admin_data";
 
-// Resend free plan (resend.com/pricing): 100 e-mails a day, 3,000 a month. Pro is $20/month with no
-// daily cap. The dashboard turns amber at 70 a day and red at 90.
-export const RESEND_DAILY_CAP = 100;
-export const RESEND_MONTHLY_CAP = 3000;
-export const RESEND_AMBER = 70;
-export const RESEND_RED = 90;
-export const RESEND_ADVICE = "Resend free plan: 100 a day. Upgrade to Pro ($20/month, no daily cap) before this fills.";
+// The e-mail plan's daily limit is one number (src/mail_budget.ts mailDailyLimit): 100 on Resend's
+// free plan (resend.com/pricing: 100 a day, 3,000 a month), or what an admin set on the Health page.
+// The month counts as 30 days of it. The dashboard turns amber at 70% of the day and red at 90%.
+export const MAIL_MONTH_DAYS = 30;
+export const MAIL_AMBER_SHARE = 0.7;
+export const MAIL_RED_SHARE = 0.9;
+export const mailAdvice = (limit: number) =>
+  `Daily e-mail limit: ${limit.toLocaleString("en-US")}. Upgrade the e-mail plan before this fills, then set the new limit on the Health page.`;
 
 
 /** A person who arrived lately (the right sidebar's Contacts). */
@@ -140,7 +142,7 @@ export interface Stats {
   sign_in_emails: {
     day: string; today: number; daily_cap: number;
     month: number; monthly_cap: number;
-    level: "ok" | "amber" | "red";         // amber from 70 a day, red from 90 (or the month at 90%)
+    level: "ok" | "amber" | "red";         // amber from 70% of the day's limit, red from 90% (or the month at 90%)
     advice: string;
   };
   recent_users: RecentUser[];
@@ -233,8 +235,10 @@ export async function collectStats(env: Env, nowMs: number): Promise<Stats> {
 
   const mailsToday = one(13);
   const mailsMonth = one(14);
-  const mailLevel = mailsToday >= RESEND_RED || mailsMonth >= 0.9 * RESEND_MONTHLY_CAP ? "red"
-    : mailsToday >= RESEND_AMBER || mailsMonth >= 0.7 * RESEND_MONTHLY_CAP ? "amber" : "ok";
+  const mailCap = await mailDailyLimit(env);
+  const mailMonthCap = mailCap * MAIL_MONTH_DAYS;
+  const mailLevel = mailsToday >= MAIL_RED_SHARE * mailCap || mailsMonth >= MAIL_RED_SHARE * mailMonthCap ? "red"
+    : mailsToday >= MAIL_AMBER_SHARE * mailCap || mailsMonth >= MAIL_AMBER_SHARE * mailMonthCap ? "amber" : "ok";
 
   const recent = rows<{ account_id: string; email: string; email_at: number | null; status: UserStatus }>(12)
     .map((r): RecentUser => ({ email: r.email, account_id: r.account_id, email_at: r.email_at ?? null, status: r.status }));
@@ -263,8 +267,8 @@ export async function collectStats(env: Env, nowMs: number): Promise<Stats> {
     },
     free_pool_today: { day: today, tokens: poolToday, cap,
                        percent: cap > 0 ? round2((100 * poolToday) / cap) : 0 },
-    sign_in_emails: { day: today, today: mailsToday, daily_cap: RESEND_DAILY_CAP, month: mailsMonth,
-                      monthly_cap: RESEND_MONTHLY_CAP, level: mailLevel, advice: RESEND_ADVICE },
+    sign_in_emails: { day: today, today: mailsToday, daily_cap: mailCap, month: mailsMonth,
+                      monthly_cap: mailMonthCap, level: mailLevel, advice: mailAdvice(mailCap) },
     recent_users: recent,
     assumptions: {
       rates_per_million: RATES, input_share: INPUT_SHARE, tavus_per_minute: TAVUS_PER_MINUTE,
@@ -469,6 +473,14 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
         throw e;
       }
     }
+    if (path === "/settings/mail-limit") {
+      try {
+        return back(withFlash("/health", "ok", await setMailLimit(env, admin, await formOf(req), now)) + "#mail-limit");
+      } catch (e) {
+        if (e instanceof ActionError) return back(withFlash("/health", "err", e.message) + "#mail-limit");
+        throw e;
+      }
+    }
     if (path === "/settings/free-pool") {
       try {
         return back(withFlash("/usage", "ok", await setFreePool(env, admin, await formOf(req), now)));
@@ -546,9 +558,9 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   }
   if (path === "/health") {
     const todayStart = Math.floor(Date.parse(`${dayOf(nowMs)}T00:00:00Z`) / 1000);
-    const [rd, eDays, sw] = await Promise.all([railData(env, nowMs), emailDays(env.DB, todayStart, 7),
-      stopWrites(env.DB, dayOf(nowMs), dayOf(nowMs - 6 * 86_400_000)).catch(() => undefined)]);
-    return page("health", "Health", healthPage({ stats: rd.stats, revenue: rd.revenue, env, now, emailDays: eDays, cf: rd.cf, stops: sw }), { rd });
+    const [rd, eDays, sw, mail] = await Promise.all([railData(env, nowMs), emailDays(env.DB, todayStart, 7),
+      stopWrites(env.DB, dayOf(nowMs), dayOf(nowMs - 6 * 86_400_000)).catch(() => undefined), mailLimitSetting(env)]);
+    return page("health", "Health", healthPage({ stats: rd.stats, revenue: rd.revenue, env, now, emailDays: eDays, cf: rd.cf, stops: sw, mail }), { rd });
   }
   if (path === "/stops") {
     const type = (EVENT_TYPES as readonly string[]).find((t) => t === url.searchParams.get("type")) ?? "";

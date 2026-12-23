@@ -146,7 +146,7 @@ export async function alertTeam(env: Env, now: number, c: Pick<SupportCase, "ref
   try {
     const mailer = mailerFrom(env);
     if (!mailer) return;
-    if (!(await takeMail(env.DB, budget, now))) {
+    if (!(await takeMail(env, budget, now))) {
       console.log(`support alert for ${c.ref} not e-mailed: the day's ${budget} mail budget is used`);
       return;
     }
@@ -397,7 +397,7 @@ async function emailVisitor(env: Env, now: number, c: SupportCase, text: string)
   try {
     const mailer = mailerFrom(env);
     if (!mailer || !c.email) return false;
-    if (!(await takeMail(env.DB, "visitor_reply", now))) {
+    if (!(await takeMail(env, "visitor_reply", now))) {
       console.log(`visitor reply for ${c.ref} not e-mailed: the day's visitor_reply mail budget is used`);
       return false;
     }

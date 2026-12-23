@@ -10,7 +10,8 @@ import {
   studentStatus,
 } from "../src/student";
 import { call, env, freshIp, newAccount, signedInAccount, resetMailBudget } from "./helpers";
-import { KIND_DAILY } from "../src/mail_budget";
+import { DEFAULT_MAIL_DAILY_LIMIT, mailBudgets } from "../src/mail_budget";
+const BUDGET = mailBudgets(DEFAULT_MAIL_DAILY_LIMIT);
 
 afterEach(() => vi.restoreAllMocks());
 beforeEach(resetMailBudget);
@@ -220,7 +221,7 @@ describe("verifying a school e-mail", () => {
     const mails = stubResend();
     const a = await signedInAccount();
     const day = new Date().toISOString().slice(0, 10);
-    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:student', ?, ?)").bind(day, KIND_DAILY.student).run();
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:student', ?, ?)").bind(day, BUDGET.kind.student).run();
     const r = await start(a.token, school());
     expect(r.status).toBe(429);
     expect(r.data.reason).toBe("rate_limited");

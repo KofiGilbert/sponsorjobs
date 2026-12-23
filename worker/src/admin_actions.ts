@@ -15,6 +15,7 @@
 //                    person's own "Delete account" uses): any plan is cancelled on Stripe at once,
 //                    every row keyed to it goes, signed out everywhere. Needs DELETE typed.
 //   set_free_pool    the free trial's shared daily token limit: the deploy's value, a number, or 0 (paused)
+//   set_mail_limit   the e-mail plan's daily limit (src/mail_budget.ts), which every mail budget is a share of
 //   test_alert       a test row the Notifications column shows for ten minutes (src/outage.ts)
 //
 // Refunds and disputes stay in Stripe: the dashboard links there and never moves money.
@@ -24,6 +25,7 @@ import { DeleteBlocked, deleteAccount } from "./account_delete";
 import { INTERVIEW_SECONDS, PLANS, SUBSCRIPTION_PLANS } from "./metering";
 import { sendTestAlert } from "./outage";
 import { addCreditOnce, FREE_POOL_CAP_KEY, grantPassOnce } from "./store";
+import { MAIL_LIMIT_KEY, MAX_MAIL_DAILY_LIMIT, MIN_MAIL_DAILY_LIMIT } from "./mail_budget";
 
 export const REASON_MAX = 300;
 export const MAX_INTERVIEWS = 10;
@@ -157,6 +159,26 @@ export async function setFreePool(env: Env, admin: string, f: URLSearchParams, n
     audit(db, now, admin, "set_free_pool", "", value === 0 ? "paused" : String(value), reason),
   ]);
   return value === 0 ? "The trial AI is paused. Paid plans are not affected." : "The trial AI limit is changed.";
+}
+
+/** The e-mail plan's daily limit (Health page): a whole number from 10 to 1,000,000. Every daily
+ * mail budget and the 80% alert follow it at once, with no deploy. */
+export async function setMailLimit(env: Env, admin: string, f: URLSearchParams, now: number): Promise<string> {
+  const db = env.DB;
+  const raw = (f.get("limit") ?? "").replace(/[,_\s]/g, "");
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  const range = `${MIN_MAIL_DAILY_LIMIT.toLocaleString("en-US")} to ${MAX_MAIL_DAILY_LIMIT.toLocaleString("en-US")}`;
+  if (!Number.isInteger(value) || value < MIN_MAIL_DAILY_LIMIT || value > MAX_MAIL_DAILY_LIMIT) {
+    throw new ActionError(`Enter a whole number from ${range}.`);
+  }
+  const reason = reasonOf(f);
+  await db.batch([
+    db.prepare("INSERT INTO admin_settings(key, value, updated_at, updated_by) VALUES(?, ?, ?, ?) " +
+               "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by")
+      .bind(MAIL_LIMIT_KEY, String(value), now, admin),
+    audit(db, now, admin, "set_mail_limit", "", String(value), reason),
+  ]);
+  return `The daily e-mail limit is now ${value.toLocaleString("en-US")}.`;
 }
 
 /** The Health page's test alert, logged with what happened. */

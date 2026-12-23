@@ -10,6 +10,7 @@ import {
 import { GIFT_LABEL, GIFT_PLANS, MAX_INTERVIEWS } from "./admin_actions";
 import { type CfUsage, type CfVerdict, cfCard } from "./admin_cf";
 import type { Env } from "./env";
+import { type MailLimitSetting, MAX_MAIL_DAILY_LIMIT, MIN_MAIL_DAILY_LIMIT } from "./mail_budget";
 import { type CreditView, usd2 } from "./ai_credit";
 import type { SiteChatStats } from "./site_chat";
 import { BILLING_URL } from "./outage";
@@ -407,7 +408,8 @@ export function usagePage(o: { stats: Stats; pool: PoolSetting; poolDays: Array<
 // ---- Health ------------------------------------------------------------------------------------- //
 
 export function healthPage(o: { stats: Stats; revenue: Revenue; env: Env; now: number; emailDays: Array<{ label: string; value: number }>;
-                                cf?: { usage: CfUsage; verdict: CfVerdict }; stops?: { today: number; peak: number } }): string {
+                                cf?: { usage: CfUsage; verdict: CfVerdict }; stops?: { today: number; peak: number };
+                                mail?: MailLimitSetting }): string {
   const { stats: s, env } = o;
   const e = s.sign_in_emails;
   const ok = (v: unknown) => (v ? badge("On", "ok") : badge("Off", "bad"));
@@ -427,7 +429,27 @@ export function healthPage(o: { stats: Stats; revenue: Revenue; env: Env; now: n
     card("Services", table(["Service", "Status"], rows, ""), { span: 2 }) +
     card("Sign-in E-mails", barChart(o.emailDays.map((d) => ({ label: d.label.slice(5), value: d.value })),
       { aria: "E-mails sent per day, last 14 days", single: true }), { span: 2, aside: `<span class="muted small">limit ${num(e.daily_cap)} a day</span>` }) +
+    mailLimitCard(o.mail, o.now) +
     (o.cf ? cfCard(o.cf.usage, o.cf.verdict, o.now, o.stops) : "");
+}
+
+/** The e-mail plan's daily limit (src/mail_budget.ts): the number in force, who set it and when, and
+ * the form to change it. Every daily mail budget is a share of it. */
+function mailLimitCard(m: MailLimitSetting | undefined, now: number): string {
+  if (!m) return "";
+  const rows: Array<[string, string]> = [
+    ["Daily limit", `<b>${num(m.limit)}</b>`],
+    ["Set by", m.override !== null && m.updated_by ? esc(m.updated_by) : "Default"],
+    ["Changed", m.override !== null && m.updated_at ? esc(when(m.updated_at, now)) : "Never"],
+  ];
+  const form = `<form class="act" method="post" action="/settings/mail-limit"><div class="row">` +
+    `<input type="text" name="limit" inputmode="numeric" required placeholder="E-mails a day" aria-label="E-mails a day" ` +
+    `value="${esc(String(m.limit))}" style="flex:0 1 140px">` +
+    `<input type="text" name="reason" required minlength="3" maxlength="300" placeholder="Reason" aria-label="Reason">` +
+    `<button class="btn primary" type="submit">Save</button></div>` +
+    `<p class="muted small">This must match the e-mail plan's daily limit. ` +
+    `Whole number, ${num(MIN_MAIL_DAILY_LIMIT)} to ${num(MAX_MAIL_DAILY_LIMIT)}.</p></form>`;
+  return card("Daily E-mail Limit", mini(rows) + form, { span: 2, id: "mail-limit" });
 }
 
 // ---- Job feed ----------------------------------------------------------------------------------- //

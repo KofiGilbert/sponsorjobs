@@ -289,6 +289,43 @@ describe("the trial AI limit (kill switch)", () => {
   });
 });
 
+describe("the daily e-mail limit (Health page)", () => {
+  const mailRow = () => env.DB.prepare("SELECT value, updated_by FROM admin_settings WHERE key = 'mail_daily_limit'").first();
+
+  it("saves a whole number, logs who and why, and every mail number follows it", async () => {
+    await env.DB.prepare("DELETE FROM admin_settings").run();
+    expect((await get("/health")).text).toContain("This must match the e-mail plan's daily limit.");
+    const r = await post("/settings/mail-limit", { limit: "3,000", reason: "plan upgrade" });
+    expect(r.location.endsWith("#mail-limit")).toBe(true);
+    expect(flashOf(r.location)).toEqual({ ok: "The daily e-mail limit is now 3,000.", err: null, path: "/health" });
+    expect(await mailRow()).toEqual({ value: "3000", updated_by: ADMIN });
+    const log = (await env.DB.prepare("SELECT admin, action, target, detail, reason FROM admin_actions WHERE action = 'set_mail_limit' ORDER BY id DESC LIMIT 1").first());
+    expect(log).toEqual({ admin: ADMIN, action: "set_mail_limit", target: "", detail: "3000", reason: "plan upgrade" });
+    const page = (await get("/health")).text;
+    expect(page).toContain("<b>3,000</b>");
+    expect(page).toContain(ADMIN);
+    const stats = JSON.parse((await get("/admin/api/stats")).text);
+    expect(stats.sign_in_emails).toMatchObject({ daily_cap: 3000, monthly_cap: 90_000 });
+    expect((await get("/audit")).text).toContain("Daily e-mail limit");
+    await env.DB.prepare("DELETE FROM admin_settings").run();
+  });
+
+  it("refuses bad numbers, a missing reason and another site, and changes nothing", async () => {
+    await env.DB.prepare("DELETE FROM admin_settings").run();
+    const logged = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM admin_actions WHERE action = 'set_mail_limit'").first<{ n: number }>())?.n ?? 0;
+    const before = await logged();
+    for (const limit of ["abc", "9", "1000001", "12.5", "-50", ""]) {
+      expect(flashOf((await post("/settings/mail-limit", { limit, reason: "test it" })).location).err, limit)
+        .toBe("Enter a whole number from 10 to 1,000,000.");
+    }
+    expect(flashOf((await post("/settings/mail-limit", { limit: "500", reason: "" })).location).err).toBe("Type a short reason first.");
+    expect((await post("/settings/mail-limit", { limit: "500", reason: "test it" }, { origin: "https://evil.example" })).status).toBe(403);
+    expect(await mailRow()).toBeNull();
+    expect(await logged()).toBe(before);
+    expect((await get("/health")).text).toContain("<b>100</b>");
+  });
+});
+
 describe("revenue (Stripe)", () => {
   it("nets out refunds, labels products by price, shows buyers' e-mails, flags disputes, and checks the webhook count", async () => {
     const now = Math.floor(Date.now() / 1000);

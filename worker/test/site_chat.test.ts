@@ -17,7 +17,8 @@ import {
 import { SITE_SYSTEM_PROMPT } from "../src/site_kb.generated";
 import { SUPPORT_ALERT_TO } from "../src/support";
 import { call, env, resetMailBudget, signedInAccount } from "./helpers";
-import { KIND_DAILY } from "../src/mail_budget";
+import { DEFAULT_MAIL_DAILY_LIMIT, mailBudgets } from "../src/mail_budget";
+const BUDGET = mailBudgets(DEFAULT_MAIL_DAILY_LIMIT);
 
 const SITE = "https://sponsorjobs.ai";
 const TEST_SECRET = "1x0000000000000000000000000000000AA";   // Cloudflare's always-pass test secret
@@ -558,7 +559,7 @@ describe("security batch 1: networks, the bot check and mail", () => {
   });
 
   it("past the day's website-alert share, a hand-off is still saved but no alert e-mail goes (finding 7)", async () => {
-    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:site_alert', ?, ?)").bind(day(), KIND_DAILY.site_alert).run();
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:site_alert', ?, ?)").bind(day(), BUDGET.kind.site_alert).run();
     const s = newSession(), ip = newIp();
     replies = [{ text: answer({}) }];
     await ask(s, "hi", { ip });
