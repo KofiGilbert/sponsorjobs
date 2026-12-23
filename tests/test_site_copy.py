@@ -394,3 +394,14 @@ def test_home_reviews_are_real_and_honest():
     first = re.search(r'<ul class="rv-row">(.*?)</ul>', sec, re.S).group(1)
     assert first.count('<li class="rv">') == 4 and first.count('<li class="rv" aria-hidden="true">') == 4
     assert html.index('id="product"') < html.index('class="section reviews"') < html.index('class="section home-plans"')
+
+
+def test_security_txt():
+    # (2026-12-22) RFC 9116: how to report a security problem. Expires must stay within a year; renew it.
+    import datetime
+    txt = (SITE / ".well-known" / "security.txt").read_text(encoding="utf-8")
+    assert "Contact: mailto:support@sponsorjobs.ai" in txt
+    exp = re.search(r"^Expires: (\S+)$", txt, re.M).group(1)
+    when = datetime.datetime.fromisoformat(exp.replace("Z", "+00:00"))
+    now = datetime.datetime.now(datetime.timezone.utc)
+    assert now < when <= now + datetime.timedelta(days=366), "security.txt Expires is past or more than a year out; renew it"

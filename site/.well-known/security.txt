@@ -1,0 +1,5 @@
+Contact: mailto:support@sponsorjobs.ai
+Expires: 2027-12-22T06:00:00.000Z
+Policy: https://github.com/KofiGilbert/sponsorjobs/blob/main/SECURITY.md
+Preferred-Languages: en
+Canonical: https://sponsorjobs.ai/.well-known/security.txt
