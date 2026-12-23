@@ -2002,10 +2002,27 @@ def restore_trim(profile: dict, trim: dict) -> bool:
         return False
     if kind == "skills_line":
         sk = profile.setdefault("skills", {})
-        if isinstance(sk, dict):
-            sk.setdefault(label, str(trim.get("value") or ""))
+        if not isinstance(sk, dict):
+            return False
+        if label in sk:
             return True
-        return False
+        # (2026-12-23) The line comes back with its own terms. The line fit may have placed some
+        # of them on other lines after the cut (a rebuild of Kofi's Mercy Health material printed
+        # "Power BI" on two lines):
+        # those move back home, so the page never shows a skill twice. A line left empty goes.
+        from .linefit import _tkey, split_terms
+        value = str(trim.get("value") or "")
+        home = {_tkey(t) for t in split_terms(value) if _tkey(t)}
+        for k in list(sk):
+            terms = split_terms(sk[k])
+            kept = [t for t in terms if _tkey(t) not in home]
+            if len(kept) != len(terms):
+                if kept:
+                    sk[k] = ", ".join(kept)
+                else:
+                    del sk[k]
+        sk[label] = value
+        return True
     return False
 
 
