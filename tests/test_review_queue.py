@@ -43,6 +43,9 @@ def _seed(tmp_path, monkeypatch, url="https://linkedin.com/jobs/1", status="read
     (tmp_path / "cv").mkdir(exist_ok=True)
     monkeypatch.setattr(app, "_PREFS_FILE", tmp_path / "prefs.json")
     monkeypatch.setattr(app, "_RATE_FILE", tmp_path / "rate.json")
+    # the apply mode's files live beside this one: never the repo's own data folder, where an
+    # earlier test (or a dev run) may have left "auto"
+    monkeypatch.setattr(app, "_AUTONOMOUS_FILE", tmp_path / "autonomous_submit")
     monkeypatch.setattr(app, "_SESSION", {})
     recs = CVRecords(app.DB_PATH)
     rid = recs.add("Engineer", "Acme", 70, "",
