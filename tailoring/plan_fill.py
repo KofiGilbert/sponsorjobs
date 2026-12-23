@@ -42,8 +42,9 @@ ADJUST_MOST = 4
 HOLE_TRIES = 2
 # Rounds of the one-call retry for bullets that missed their lines (each told by how much).
 RETRY_ROUNDS = 2
-# Rounds that move the plan by the lines the page is over or short.
-ADJUST_ROUNDS = 2
+# Rounds that move the plan by the lines the page is over or short (a third, 2026-12-23, so a
+# round whose two-line asks came back on one line is followed by one that steps the staircase up).
+ADJUST_ROUNDS = 3
 
 # An outcome a bullet asserts that the person's material must state to be said: "with none
 # skipped or lost" (a real write, 2026-11-10), "zero errors", "100% accuracy", "never missed".
@@ -141,6 +142,23 @@ def line_share(result, LF) -> tuple[float, float]:
 def strict(counts: list, floor: int) -> bool:
     """Every role fewer bullets than the newer one above it, the oldest at ``floor`` or more."""
     return bool(counts) and counts[-1] >= floor and all(b < a for a, b in zip(counts, counts[1:]))
+
+
+def step_role(counts: list):
+    """The role that takes the next bullet when a planned page is still short (the bullet fill's
+    order, tailoring/assembler.py ``_recency_fill``): the most recent role that can grow while
+    staying under the role above it. The top role stays at ``STAIR_SOFT_TOP`` while a role below it
+    can still take one, and goes on to ``STAIR_TOP`` once every role stands one step under the
+    one above. None when no role can grow."""
+    from . import assembler as A
+    if not counts:
+        return None
+    steps = all(a - b == 1 for a, b in zip(counts, counts[1:]))
+    top = A.STAIR_TOP if steps else min(A.STAIR_TOP, max(A.STAIR_SOFT_TOP, counts[0]))
+    for i, n in enumerate(counts):
+        if n < (top if i == 0 else counts[i - 1] - 1):
+            return i
+    return None
 
 
 def rebalance(counts: list, floor: int):
@@ -619,6 +637,8 @@ def run_plan(preamble: str, used: dict, result, *, llm, jd_text: str, source: di
     # old fill while the plan can still land (run 22: 2 pages, rolled back).
     _log(step="plan-check", label="experience", fill=res.fill_ratio,
          why=f"ok={res.ok} pages={res.pages} overfull={res.overfull_count}/{base_overfull}")
+    stretched: set = set()                                   # slots already asked for two lines
+    last_fill, last_flipped, no_stretch = None, False, False
     for _adj in range(ADJUST_ROUNDS):
         fill = res.fill_ratio or 0
         empty = {i: list(range(len(r["bullets"]), len(info[i]["targets"])))
@@ -636,15 +656,39 @@ def run_plan(preamble: str, used: dict, result, *, llm, jd_text: str, source: di
         else:
             k_off = 0
         k_off = min(k_off, 2 * ADJUST_MOST)
+        # Short again after a round of two-line asks that won no line: the writer has no more to
+        # say in those bullets, so this round adds bullets instead (``step_role``).
+        no_stretch = no_stretch or bool(under and last_flipped and last_fill is not None
+                                        and fill < last_fill + share / 2)
+        last_fill = fill
         flipped: dict = {}
         order = range(len(info) - 1, -1, -1) if over else range(len(info))
         for i in order:
             row = info[i]["targets"]
             for k in (range(len(row) - 1, -1, -1) if over else range(len(row))):
-                if k_off and row[k] == (2 if over else 1):
+                # A slot asked for two lines once and written back on one has no more material
+                # for a second line: it is not asked again (Kofi's Mercy Health page, 2026-12-23:
+                # the same three slots were flipped every round and the page stayed short).
+                if k_off and row[k] == (2 if over else 1) and (over or not no_stretch
+                                                               and (i, k) not in stretched):
                     row[k] = 1 if over else 2
                     flipped.setdefault(i, []).append(k)
+                    if under:
+                        stretched.add((i, k))
                     k_off -= 1
+        # Still short with no slot left to stretch: the staircase steps up, one 1-line bullet at a
+        # time (``step_role``), the most recent role first. 5/4/3/2 is where a page starts, not a
+        # cap (Kofi, 2026-12-23).
+        stepped: list = []
+        while under and k_off > 0 and len(stepped) < ADJUST_MOST:
+            i = step_role([len(ro["targets"]) for ro in info])
+            if i is None or len(roles[i][2]["bullets"]) != len(info[i]["targets"]):
+                break
+            info[i]["targets"].append(1)
+            stepped.append((i, len(info[i]["targets"]) - 1))
+            empty.setdefault(i, []).append(len(info[i]["targets"]) - 1)
+            k_off -= 1
+        last_flipped = bool(flipped) and under
         picks: dict = {i: list(ks) for i, ks in empty.items()}
         for i, ks in flipped.items():
             bl = roles[i][2]["bullets"]
@@ -672,6 +716,23 @@ def run_plan(preamble: str, used: dict, result, *, llm, jd_text: str, source: di
         res = compile_now(f"plan3-{_adj}")
         _log(step="plan-adjust", label="experience", fill=getattr(res, "fill_ratio", None),
              n=getattr(res, "pages", None), why=f"flipped {flipped}, asked {picks}")
+        # The bullets the step up added get the retry every first-written bullet gets, when they
+        # stop short of their lines (told by how much).
+        if stepped and res.ok and res.pages == 1:
+            miss, why = misses(res)
+            redo: dict = {}
+            for i, k in stepped:
+                if k < len(roles[i][2]["bullets"]) and k in miss.get(i, []):
+                    redo.setdefault(i, []).append(k)
+            if redo:
+                cur = [list(r["bullets"]) for _k, _e, r in roles]
+                out4 = ask(current=cur, only=redo,
+                           feedback={f"{i}:{k}": why.get((i, k), "") for i, ks in redo.items()
+                                     for k in ks})
+                if out4 is not None:
+                    place(out4, only=redo)
+                    res = compile_now(f"plan3-{_adj}-step")
+                    _log(step="plan-step-retry", label="experience", fill=res.fill_ratio)
     # A HOLE (a slot whose bullet was refused every time) breaks the staircase: up to
     # HOLE_TRIES more calls ask only for the missing bullets, each told exactly what was refused.
     for _try in range(HOLE_TRIES):
@@ -731,8 +792,14 @@ def run_plan(preamble: str, used: dict, result, *, llm, jd_text: str, source: di
             _log(step="plan-last-resort", label="experience",
                  n=[len(r["bullets"]) for _k, _e, r in roles])
         res = compile_now("plan5")
-    if not (res.ok and res.pages == 1 and res.overfull_count <= base_overfull
-            and (res.fill_ratio or 0) <= max_fill + 0.005):
+    # A plan that leaves the page shorter than it found it, still under the goal, is undone too
+    # (unless it mended a broken staircase): white space is never the trade. A re-plan after the
+    # repeat check on Kofi's Mercy Health page (2026-12-23) took it from 92.4 to 90.8 percent.
+    shorter = ((res.fill_ratio or 0) < fill_goal
+               and (res.fill_ratio or 0) < (before_result.fill_ratio or 0) - 1e-6
+               and strict([len(b) for b in before], A.OLDEST_FLOOR))
+    if shorter or not (res.ok and res.pages == 1 and res.overfull_count <= base_overfull
+                       and (res.fill_ratio or 0) <= max_fill + 0.005):
         for (_k, _e, r), bl in zip(roles, before):
             r["bullets"][:] = bl
         _log(step="plan-undone", label="experience", fill=getattr(res, "fill_ratio", None))

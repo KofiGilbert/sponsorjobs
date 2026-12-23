@@ -68,7 +68,9 @@ def test_a_polish_never_takes_the_page_under_the_goal_or_drops_a_figure(tmp_path
     src = inspect.getsource(A._polish_edges)
     assert "LINE_SHARE >= FILL_GOAL" in src                    # tighten only with a line to spare
     assert "lost a figure or the full stop" in src
-    assert ">= FILL_GOAL > (r.fill_ratio or 0)" in src          # never under the goal
+    assert "_costs_fill(result, r)" in src                     # never under the goal
+    from types import SimpleNamespace as _R
+    assert A._costs_fill(_R(fill_ratio=0.955), _R(fill_ratio=0.939))
 
 
 # --------------------------------------------------------------------------- a slot left empty

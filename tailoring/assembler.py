@@ -1471,6 +1471,14 @@ def _dedupe_page_bullets(profile: dict, strict_jobs: bool = False, llm=None) -> 
                 b, x = holders[i][j], holders[k][m]
             except (TypeError, ValueError, IndexError):
                 continue
+            # ``strict_jobs`` holds for the model's call too: a job's bullets go only for the same
+            # fact (the word pass above), never on a resemblance. Kofi's Mercy Health page
+            # (2026-12-23): the model named 6 of the 14 job bullets the plan had just written as
+            # repeats ("Analyzed SQL and Excel operational data ..." beside "Translated operational
+            # data findings into ... decisions"), the refills could not win the lines back, and the
+            # page shipped at 89 percent with the staircase broken (5/3/3/2).
+            if strict_jobs and any(holders[i] is h for h in jobs):
+                continue
             # Guards on the model's call, measured on Kofi's pages (2026-12-20): only within one
             # entry; two bullets that each state a figure the other lacks are two facts (280,000+
             # postings processed, 145,000+ roles matched); and the pair shares at least
@@ -2964,6 +2972,16 @@ def _chars_per_line(rep) -> float:
     return est[len(est) // 2] if est else 0.0
 
 
+def _costs_fill(before, after) -> bool:
+    """Would ``after`` leave white space that ``before`` did not? True when the page ends under
+    ``FILL_GOAL`` with less filled than before: a page at the goal never drops under it, and a short
+    page is never made shorter. A rewrite that tidies a stub line is not worth a line of empty
+    paper: his Mercy Health material, built offline (2026-12-23), went from 92 to 86 percent when
+    the polish gave three bullets back their shorter first wording to end their last lines fuller."""
+    b, a = (before.fill_ratio or 0), (after.fill_ratio or 0)
+    return a < FILL_GOAL and a < b - 1e-6
+
+
 def _polish_edges(preamble, used: dict, result, *, llm, jd_text: str, sections, headings,
                   workdir: Path, jobname: str, origins: dict, known: dict, known_figures: set,
                   tries: int = 2, projects_only: bool = False):
@@ -3108,8 +3126,9 @@ def _polish_edges(preamble, used: dict, result, *, llm, jd_text: str, sections, 
             if ok:
                 after = _lf.measure(getattr(r, "pdf_path", None), used)
                 ok = short_in(after, new) < short_in(rep, old)
-            # Never the page under the fill goal when it was at it.
-            if ok and (result.fill_ratio or 0) >= FILL_GOAL > (r.fill_ratio or 0):
+            # Never the page under the fill goal when it was at it, and never a short page made
+            # shorter (``_costs_fill``).
+            if ok and _costs_fill(result, r):
                 ok = False
             if ok:
                 result = r
@@ -3143,7 +3162,7 @@ def _polish_edges(preamble, used: dict, result, *, llm, jd_text: str, sections, 
         ok = clean(r)
         if ok:
             ok = short_in(_lf.measure(getattr(r, "pdf_path", None), used), bl) < short_in(rep, old)
-        if ok and (result.fill_ratio or 0) >= FILL_GOAL > (r.fill_ratio or 0):
+        if ok and _costs_fill(result, r):
             ok = False
         if ok:
             result = r
@@ -3685,6 +3704,33 @@ def assemble_cv(
         if rnd == 2 and _dedupe_page_bullets(used, strict_jobs=True):
             result = compile_tex(render_cv(preamble, used, sections, probe=True,
                                            headings=headings), workdir, jobname=f"{jobname}-dedupe")
+    # STILL SHORT, LAST (Kofi, 2026-12-23: a resume is never left with white space at the bottom).
+    # The loop above refills only after a repeat came off, so a page the plan and the polish left
+    # short (93.9 percent on his Mercy Health page) went out as it was. The plan writer goes first
+    # (it sizes every bullet to its lines, and keeps its page only when that page is fuller,
+    # plan_fill), then the bullet-by-bullet fill, whose new bullets are run to the edge.
+    if short(result):
+        _fill_log(step="short-at-end", label="page", fill=result.fill_ratio)
+        if plan_once is not None:
+            result, again = plan_once(result)
+            if again:
+                added = [a for a in added if a.get("section") != "experience"] + again
+                if _dedupe_page_bullets(used, strict_jobs=True):     # by words, as the last round
+                    result = compile_tex(render_cv(preamble, used, sections, probe=True,
+                                                   headings=headings), workdir,
+                                         jobname=f"{jobname}-dedupe")
+        if short(result):
+            result, more, more_notes = fill_page(result)
+            added += more
+            bullet_notes = list(dict.fromkeys(list(bullet_notes) + list(more_notes)))
+            if (more and fit_lines and callable(getattr(llm, "polish_role", None))
+                    and result and result.ok and result.pages == 1):
+                from .fact_gate import known_material, source_figures
+                result = _polish_edges(preamble, used, result, llm=llm, jd_text=jd_text,
+                                       sections=sections, headings=headings, workdir=workdir,
+                                       jobname=jobname, origins=origins,
+                                       known=known_material(*gate_material, jd_text),
+                                       known_figures=source_figures(*gate_material))
 
     # The grow, fill and restore passes compile under side jobnames (-full, -fill, -restore).
     # Whatever won must also exist under the REAL jobname, because that is the file the app serves (/api/cv.pdf?job=...);
