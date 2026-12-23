@@ -14748,8 +14748,9 @@
       const stuPrice = lay.three && tier === "standard" && (ctx.pays === "student" || !!(sub && String(sub.plan).startsWith("student_")));
       const ci = creditInfo();
       const pick = tier === "credit" ? creditPick() : null;
-      card.querySelector("[data-price]").textContent = tier === "credit" ? creditsOf(pick ? pick.cents : 1500).toLocaleString() : planPrice(stuPrice ? "student_monthly" : id);
-      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.unitCreditsFor", "credits for {amount}").replace("{amount}", pick ? (pick.label || fmtMoney(pick.cents, "usd")) : fmtMoney(1500, "usd")) : unitText(UPG_INTERVAL);
+      // (2026-12-23, Kofi) the dollar figure leads, like the plans: "$15 for 150 credits"
+      card.querySelector("[data-price]").textContent = tier === "credit" ? (pick ? (pick.label || fmtMoney(pick.cents, "usd")) : fmtMoney(1500, "usd")) : planPrice(stuPrice ? "student_monthly" : id);
+      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.unitCreditsFor", "for {n} credits").replace("{n}", creditsOf(pick ? pick.cents : 1500).toLocaleString()) : unitText(UPG_INTERVAL);
       const priceRow = card.querySelector(".upg-plan-price");
       priceRow.querySelector(".upg-price-tag")?.remove();     // the owner, 2026-12-09: no tag; the line under the cards says it
       card.querySelector("[data-feats]").innerHTML = tier === "credit" ? creditFeats() : tier === "pro" ? proFeats() : [
