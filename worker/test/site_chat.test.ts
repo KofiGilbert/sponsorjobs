@@ -16,7 +16,8 @@ import {
 } from "../src/site_chat";
 import { SITE_SYSTEM_PROMPT } from "../src/site_kb.generated";
 import { SUPPORT_ALERT_TO } from "../src/support";
-import { call, env, signedInAccount } from "./helpers";
+import { call, env, resetMailBudget, signedInAccount } from "./helpers";
+import { KIND_DAILY } from "../src/mail_budget";
 
 const SITE = "https://sponsorjobs.ai";
 const TEST_SECRET = "1x0000000000000000000000000000000AA";   // Cloudflare's always-pass test secret
@@ -72,6 +73,7 @@ beforeEach(async () => {
   await env.DB.prepare("DELETE FROM admin_settings WHERE key = ?").bind(SITE_CEILING_KEY).run();
   await env.DB.prepare("DELETE FROM admin_actions WHERE action IN ('site_chat_ceiling', 'set_site_chat_ceiling')").run();
   await env.DB.prepare("DELETE FROM support_cases WHERE account_id LIKE 'site:%'").run();
+  await resetMailBudget();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = new Request(input as RequestInfo, init as RequestInit);
     if (req.url === SITEVERIFY_URL) {
@@ -374,6 +376,8 @@ describe("past the visitor's AI questions", () => {
                                      subject: `Re: your question to SponsorJobs [${h.data.ref}]` });
     expect(mails[0].text).toContain("It runs on Mac and Windows only.");
     expect(mails[0].html).toContain("It runs on Mac and Windows only.");
+    // The address was never proven, so nothing the visitor wrote rides in the e-mail (finding 13).
+    for (const part of [mails[0].text, mails[0].html, mails[0].subject]) expect(part).not.toContain("Linux");
     await env.DB.prepare("UPDATE site_chat_sessions SET polled_at = 0 WHERE session = ?").bind(s).run();
     const after = await site(`/site/case?session=${s}`, { ip });
     expect(after.data.status).toBe("answered");
@@ -528,6 +532,43 @@ async function poll(s: string, ip: string) {
   await env.DB.prepare("UPDATE site_chat_sessions SET polled_at = 0 WHERE session = ?").bind(s).run();
   return site(`/site/case?session=${s}`, { ip });
 }
+
+describe("security batch 1: networks, the bot check and mail", () => {
+  const day = () => new Date().toISOString().slice(0, 10);
+
+  it("every address of one IPv6 /64 is one network for the per-network limits (finding 30)", async () => {
+    expect(await ipKeyOf(env as Env, "2001:db8:aa:1::1")).toBe(await ipKeyOf(env as Env, "2001:db8:aa:1:ffff:1:2:3"));
+    expect(await ipKeyOf(env as Env, "2001:db8:aa:1::1")).not.toBe(await ipKeyOf(env as Env, "2001:db8:aa:2::1"));
+    replies = [{ text: answer({}) }];
+    await setIp("2001:db8:aa:9::1", "questions", IP_DAILY_QUESTIONS);
+    const r = await ask(newSession(), "Is there a free trial?", { ip: "2001:db8:aa:9:1234::99" });
+    expect(r.data.mode).toBe("human");                         // the /64's questions are used up
+    expect(anthropic).toHaveLength(0);
+  });
+
+  it("a passed bot check holds only on the network that passed it (finding 30)", async () => {
+    replies = [{ text: answer({}) }];
+    const s = newSession(), ip = newIp();
+    expect((await ask(s, "hi", { ip })).status).toBe(200);
+    expect((await ask(s, "again", { ip, turnstile: null })).status).toBe(200);
+    const elsewhere = await ask(s, "from another network", { ip: newIp(), turnstile: null });
+    expect(elsewhere.status).toBe(403);
+    expect(elsewhere.data.reason).toBe("bot_check");
+    expect((await ask(s, "from another network", { ip: newIp() })).status).toBe(200);   // with a fresh check it goes on
+  });
+
+  it("past the day's website-alert share, a hand-off is still saved but no alert e-mail goes (finding 7)", async () => {
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:site_alert', ?, ?)").bind(day(), KIND_DAILY.site_alert).run();
+    const s = newSession(), ip = newIp();
+    replies = [{ text: answer({}) }];
+    await ask(s, "hi", { ip });
+    mails = [];
+    const h = await site("/site/handoff", { ip, body: { session: s, email: "dee@example.com", message: "Can a person help?" } });
+    expect(h.status).toBe(200);
+    expect(await env.DB.prepare("SELECT 1 FROM support_cases WHERE ref = ?").bind(h.data.ref).first()).toBeTruthy();
+    expect(mails).toHaveLength(0);
+  });
+});
 
 describe("team names and photos", () => {
   it("saves the chat name and photo from the Support page, and checks them on the server", async () => {

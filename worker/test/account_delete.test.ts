@@ -32,8 +32,9 @@ async function fillEverything(id: string, email: string) {
     db.prepare("INSERT INTO signin_codes(email, net, code_hash, salt, expires, created) VALUES(?, 'n', 'h', 's', ?, ?)").bind(email, t + 600, t),
     db.prepare("INSERT INTO send_limits(key, hour, n) VALUES(?, 1, 1), (?, 1, 1), (?, 1, 1), (?, 1, 1)")
       .bind(`e:${eh}`, `ei:${eh}:abc`, `su:${uh}`, `se:school_${id}`),
-    db.prepare("INSERT INTO limit_counts(key, day, n) VALUES(?, '2026-12-16', 1), (?, '2026-12-16', 1)")
-      .bind(`codefail:${eh}`, `codefailnet:${eh}:abc`),
+    db.prepare("INSERT INTO limit_counts(key, day, n) VALUES(?, '2026-12-16', 1), (?, '2026-12-16', 1), (?, '2026-12-16', 1), " +
+               "(?, '2026-12-16', 1), (?, '2026-12-16', 1)")
+      .bind(`codefail:${eh}`, `codefailnet:${eh}:abc`, `codesend:${eh}`, `stusend:${uh}`, `stufail:${uh}`),
     db.prepare("INSERT INTO oauth_states(state_hash, redirect, account_id, verifier, expires) VALUES(?, 'r', ?, 'v', ?)").bind(`st_${id}`, id, t + 600),
     db.prepare("INSERT INTO mail_aliases(local, user, forward_to, created_at) VALUES(?, ?, ?, ?)").bind(`l_${id}`, id, email, t),
     db.prepare("INSERT INTO mail_events(user, kind, at) VALUES(?, 'code', ?)").bind(id, t),

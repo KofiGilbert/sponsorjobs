@@ -1,15 +1,18 @@
 // Passwordless sign-in: e-mailed one-time codes and "Continue with Google". Resend and Google are
 // stubbed (no network); the code is read back out of the stubbed e-mail, as the person would.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
 import { allowedRedirect, CODE_FAILS_PER_DAY, CODE_FAILS_PER_NETWORK_PER_DAY, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, SENDS_PER_ADDRESS_PER_HOUR,
   STATE_COOKIE } from "../src/signin";
 
 let v6seq = 0;
-import { call, env, freshIp, givePass, newAccount } from "./helpers";
+import { call, env, freshIp, givePass, newAccount, resetMailBudget } from "./helpers";
+import { sha256Hex } from "../src/accounts";
+import { MAIL_DAILY_TOTAL, NEW_ADDRESS_SIGNIN_DAILY, OTHER_MAIL_DAILY } from "../src/mail_budget";
 
 afterEach(() => vi.restoreAllMocks());
+beforeEach(resetMailBudget);
 
 const MAIL: Partial<Env> = { RESEND_API_KEY: "re_test_not_real" };
 const GOOGLE: Partial<Env> = { GOOGLE_CLIENT_ID: "cid.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "gsecret" };
@@ -143,6 +146,55 @@ describe("e-mail code: issue", () => {
     expect((await start(freshEmail())).status).toBe(200);        // another network is fine
   });
 
+  it("a day, at most 12 code e-mails per network and 15 per address", async () => {
+    stubFetch();
+    const ip = freshIp();
+    const day = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES(?, ?, 12)").bind(`codesendnet:${await sha256Hex(ip)}`, day).run();
+    expect((await start(freshEmail(), ip)).data.reason).toBe("rate_limited");
+    const email = freshEmail();
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES(?, ?, 15)").bind(`codesend:${await sha256Hex(email)}`, day).run();
+    expect((await start(email)).data.reason).toBe("rate_limited");
+  });
+
+  it("addresses with no account share a daily ceiling; people with an account still get codes (finding 3)", async () => {
+    const { mails } = stubFetch();
+    const day = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:signin_new', ?, ?)").bind(day, NEW_ADDRESS_SIGNIN_DAILY).run();
+    const r = await start(freshEmail());
+    expect(r.status).toBe(429);
+    expect(r.data.reason).toBe("rate_limited");
+    expect(r.text).not.toMatch(/\d{2}/);                          // no counts or limits in the words
+    expect(mails).toHaveLength(0);
+    // The refused request counted nothing anywhere (all-or-nothing).
+    const all = await env.DB.prepare("SELECT n FROM limit_counts WHERE key = 'mail:all' AND day = ?").bind(day).first<{ n: number }>();
+    expect(all?.n ?? 0).toBe(0);
+    const a = await newAccount();
+    const email = freshEmail();
+    await env.DB.prepare("UPDATE accounts SET email = ? WHERE account_id = ?").bind(email, a.id).run();
+    expect((await start(email)).status).toBe(200);
+    expect(mails).toHaveLength(1);
+  });
+
+  it("other mail can use only its share of the day: sign-in codes keep the rest (finding 3)", async () => {
+    stubFetch();
+    const day = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:other', ?, ?), ('mail:all', ?, ?)")
+      .bind(day, OTHER_MAIL_DAILY, day, OTHER_MAIL_DAILY).run();
+    expect((await start(freshEmail())).status).toBe(200);
+    // At the whole day's total, nothing more goes, and the mail that did not go gives its slot back.
+    await env.DB.prepare("UPDATE limit_counts SET n = ? WHERE key = 'mail:all' AND day = ?").bind(MAIL_DAILY_TOTAL, day).run();
+    expect((await start(freshEmail())).data.reason).toBe("rate_limited");
+  });
+
+  it("a send that fails gives its mail budget slot back", async () => {
+    stubFetch({ resendStatus: 500 });
+    const day = new Date().toISOString().slice(0, 10);
+    expect((await start(freshEmail())).status).toBe(502);
+    const all = await env.DB.prepare("SELECT n FROM limit_counts WHERE key = 'mail:all' AND day = ?").bind(day).first<{ n: number }>();
+    expect(all?.n ?? 0).toBe(0);
+  });
+
   it("a delivery failure is a clean 502", async () => {
     stubFetch({ resendStatus: 422 });
     const r = await start(freshEmail());
@@ -187,24 +239,71 @@ describe("e-mail code: verify", () => {
     expect(r.data.reason).toBe("expired");
   });
 
-  it("new codes do not give more guesses: 20 wrong codes a day per address, then it waits", async () => {
+  it("new codes do not give more guesses: past 20 a day per address each code gets one try, and nobody is locked out", async () => {
     const email = freshEmail();
-    let code = "";
     for (let round = 0; round < CODE_FAILS_PER_DAY / 5; round++) {
-      code = await codeFor(email);
+      const code = await codeFor(email);
       const wrong = code === "000000" ? "111111" : "000000";
       for (let i = 0; i < 5; i++) expect((await verify(email, wrong)).data.reason).toBe("bad_code");
     }
-    // even the right code of a fresh request is refused today, and no new code is sent
+    // A fresh code still comes (the address is not locked for the day), but it gets ONE guess:
+    // a wrong one burns it, so even the right code fails after.
+    let code = await codeFor(email);
+    expect((await verify(email, code === "000000" ? "111111" : "000000")).data.reason).toBe("bad_code");
+    expect((await verify(email, code)).data.reason).toBe("expired");
+    // The owner asks again and types the right code first: signed in.
+    code = await codeFor(email);
+    expect((await verify(email, code)).status).toBe(200);
+    // The address-wide count never went past its cap.
+    const n = await env.DB.prepare("SELECT n FROM limit_counts WHERE key = ?").bind(`codefail:${await sha256Hex(email)}`).first<{ n: number }>();
+    expect(n!.n).toBe(CODE_FAILS_PER_DAY);
+  });
+
+  it("wrong codes from two networks never lock the owner's own network out (finding 10)", async () => {
+    const email = freshEmail();
+    const owner = freshIp();
+    const wrongFor = (c: string) => (c === "000000" ? "111111" : "000000");
+    for (const net of [freshIp(), freshIp()]) {
+      for (let round = 0; round < CODE_FAILS_PER_NETWORK_PER_DAY / 5; round++) {
+        const { mails } = stubFetch();
+        await start(email, net);
+        vi.restoreAllMocks();
+        const c = codeIn(mails.at(-1)!);
+        for (let i = 0; i < 5; i++) await verify(email, wrongFor(c), undefined, net);
+      }
+      expect((await start(email, net)).data.reason).toBe("locked");     // that network waits
+    }
     const { mails } = stubFetch();
-    const r = await start(email);
-    expect(r.status).toBe(429);
-    expect(r.data.reason).toBe("locked");
-    expect(mails).toHaveLength(0);
+    expect((await start(email, owner)).status).toBe(200);
     vi.restoreAllMocks();
-    await env.DB.prepare("UPDATE signin_codes SET attempts = 0, expires = ? WHERE email = ?")
-      .bind(Math.floor(Date.now() / 1000) + 600, email).run();
-    expect((await verify(email, code)).data.reason).toBe("locked");
+    expect((await verify(email, codeIn(mails.at(-1)!), undefined, owner)).status).toBe(200);
+  });
+
+  it("the day's guess budgets are taken before the compare, so parallel guesses cannot pass them (finding 11)", async () => {
+    const email = freshEmail();
+    const ip = freshIp();
+    const { mails } = stubFetch();
+    await start(email, ip);
+    vi.restoreAllMocks();
+    const code = codeIn(mails.at(-1)!);
+    const wrong = code === "000000" ? "111111" : "000000";
+    // This network has 1 guess left today: of 5 at once, one is compared and four are refused.
+    const netKey = `codefailnet:${await sha256Hex(email)}:${await sha256Hex(ip)}`;
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES(?, ?, ?)")
+      .bind(netKey, new Date().toISOString().slice(0, 10), CODE_FAILS_PER_NETWORK_PER_DAY - 1).run();
+    const rs = await Promise.all(Array.from({ length: 5 }, () => verify(email, wrong, undefined, ip)));
+    expect(rs.filter((r) => r.data.reason === "bad_code")).toHaveLength(1);
+    expect(rs.filter((r) => r.data.reason === "locked")).toHaveLength(4);
+    // Past the address-wide budget, parallel guesses on a fresh code from another network get one compare.
+    const other = freshIp();
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES(?, ?, ?) ON CONFLICT(key, day) DO UPDATE SET n = excluded.n")
+      .bind(`codefail:${await sha256Hex(email)}`, new Date().toISOString().slice(0, 10), CODE_FAILS_PER_DAY).run();
+    const m2 = stubFetch().mails;
+    await start(email, other);
+    vi.restoreAllMocks();
+    const c2 = codeIn(m2.at(-1)!);
+    const rs2 = await Promise.all(Array.from({ length: 6 }, () => verify(email, c2 === "000000" ? "111111" : "000000", undefined, other)));
+    expect(rs2.filter((r) => r.data.reason === "bad_code")).toHaveLength(1);
   });
 
   it("parallel guesses still get at most 5 tries per code", async () => {

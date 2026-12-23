@@ -8,7 +8,8 @@
                          429 {reply, actions?}             too many messages at once
                          403 {reason:"bot_check"}          run the bot check again and retry once
                          503 {reply?, actions?}
-     POST /site/handoff  {session, email, message}  200 {ok:true, ref}  400 bad email  429 too many
+     POST /site/handoff  {session, email, message, turnstile?}  200 {ok:true, ref}  400 bad email  429 too many
+                         403 {reason:"bot_check"}          run the bot check again and retry once
      POST /site/event    {session, type:"open"|"trial_click"}  fire and forget
      GET  /site/case?session=  {ref, status, messages:[{sender:"user"|"maud"|"team", text, at, by?}]}  404 none
                          a team message's by: {id, name, photo} (photo: a /site/team-photo/ URL or null),
@@ -541,7 +542,15 @@
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) { err.textContent = "Enter a valid email address."; err.hidden = false; email.focus(); return; }
       if (msg && !text) { err.textContent = "Write a short message."; err.hidden = false; msg.focus(); return; }
       go.disabled = true;
-      post("/site/handoff", { session: session, email: addr, message: text }).then(function (r) {
+      var hand = { session: session, email: addr, message: text };
+      post("/site/handoff", hand).then(function (r) {
+        // The bot check holds only on the network that passed it: after a network change, check again once.
+        if (r.status === 403 && r.data && r.data.reason === "bot_check") {
+          tsReset();
+          return tsToken().then(function (tok) { if (tok) hand.turnstile = tok; return post("/site/handoff", hand); });
+        }
+        return r;
+      }).then(function (r) {
         go.disabled = false;
         if (r.status === 200 && r.data && r.data.ok) {
           st.email = true; save();
