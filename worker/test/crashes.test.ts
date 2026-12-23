@@ -106,6 +106,12 @@ describe("POST /crash", () => {
     expect(await rows()).toEqual([]);
   });
 
+  it("refuses a body with no app version (an empty POST is not a crash report)", async () => {
+    expect((await send({})).status).toBe(400);
+    expect((await send({ ...REPORT, app_version: "" })).status).toBe(400);
+    expect(await rows()).toEqual([]);
+  });
+
   it("keeps a minidump of at most 1 MB in the private bucket, and drops a bigger one", async () => {
     const r = await send({ ...REPORT, dump_b64: dumpB64(3000), dump_bytes: 3000 });
     expect(r.data).toMatchObject({ ok: true, dump_kept: true });
