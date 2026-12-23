@@ -14,7 +14,7 @@
 const paneView = require("./pane_view");
 const orbView = require("./orb_view");
 const tourShieldMod = require("./tour_shield");
-const { app, BrowserWindow, WebContentsView, dialog, ipcMain, session, net, nativeTheme, shell, Notification, powerMonitor, screen, safeStorage } = require("electron");
+const { app, BrowserWindow, WebContentsView, crashReporter, dialog, ipcMain, session, net, nativeTheme, shell, Notification, powerMonitor, screen, safeStorage } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -39,6 +39,15 @@ const dropUpload = require("./drop_upload");
 const sessionKeepMod = require("./session_keep");
 const signinVault = require("./signin_vault");
 const signinAuto = require("./signin_auto");
+const crashWatch = require("./crash_watch");
+
+// Crash reports (crash_watch.js, 2026-12-23): Crashpad minidumps kept on this computer, the shell's
+// and the engine's logs in small rotating files, and a report sent to our own server only when the
+// person presses "Send report" at the next launch. Started first, so a crash at startup is caught.
+const crash = crashWatch.create({ app, crashReporter });
+crash.start();
+process.on("uncaughtException", (err) => { console.error("[shell] uncaught error:", err); });
+process.on("unhandledRejection", (err) => { console.error("[shell] unhandled rejection:", err); });
 
 // TAILOR_PORT / TAILOR_CDP_PORT let the dev app (dev-start.sh) run beside the installed app, which
 // owns 57000. The installed app never sets them.
@@ -189,25 +198,92 @@ async function ensureServer() {
   env.TAILOR_CHAT_AGENT = env.TAILOR_CHAT_AGENT || "1";
   delete env.RESUME_AGENT_DEV;                        // real model only (CLAUDE.md 13)
   delete env.RESUME_AGENT_FAKE_LLM;
+  // the engine's output goes to engine.log as it is written (crash_watch.js), not when a buffer fills
+  env.PYTHONUNBUFFERED = "1";
+  engineEnv = env;
+  await startEngine();
+}
+
+// The engine process this launch started, and how to start it again (engine restarts once after a
+// crash; onEngineGone). Its stdout and stderr go to engine.log (crash_watch.js pipeEngine); before
+// 2026-12-23 they went nowhere, and a crash left nothing to read.
+let engineEnv = null;
+let engineUp = false;         // true once the engine proved itself; an exit after that is a crash
+let engineRestarts = 0;
+let quitting = false;
+function spawnEngine() {
+  const env = engineEnv;
+  let child;
   if (app.isPackaged) {
     // Installed app: the engine is the PyInstaller sidecar shipped in resources/engine
     // (see the electron-builder extraResources config). One installer, one app.
     const engine = path.join(process.resourcesPath, "engine",
                              process.platform === "win32" ? "SponsorJobs.exe" : "SponsorJobs");
-    pyChild = spawn(engine, [], { env, windowsHide: true, stdio: "ignore" });
+    child = spawn(engine, [], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   } else {
-    pyChild = spawn(resolvePython(), ["-m", "ui.app"], {
+    child = spawn(resolvePython(), ["-m", "ui.app"], {
       cwd: path.join(__dirname, ".."),
       env,
       windowsHide: true,
-      stdio: "ignore",
+      stdio: ["ignore", "pipe", "pipe"],
     });
   }
+  crash.pipeEngine(child);
+  child.on("error", (err) => console.error("[engine] could not start:", err && err.message));
+  child.on("exit", (code, signal) => {
+    console.warn(`[engine] stopped (exit ${code}${signal ? ", signal " + signal : ""})`);
+    if (child !== pyChild || quitting || !engineUp) return;
+    engineUp = false;
+    onEngineGone(code, signal);
+  });
+  pyChild = child;
+  return child;
+}
+
+async function startEngine() {
+  const child = spawnEngine();
   for (let i = 0; i < 60; i++) {
-    if (await proveEngine()) return;                 // the engine this launch started, nothing else
+    if (await proveEngine()) { engineUp = true; return; }   // the engine this launch started, nothing else
+    if (child.exitCode !== null || child.signalCode !== null) {
+      crash.record("engine", `did not start (exit ${child.exitCode}${child.signalCode ? ", " + child.signalCode : ""})`);
+      throw new Error("SponsorJobs stopped while starting. Open it again. If it happens again, " +
+                      "send us the report it offers when it opens.");
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
+  crash.record("engine", "did not start in time");
   throw new Error("SponsorJobs engine did not come up on " + SERVER);
+}
+
+// The engine stopped while the app was running. Start it once more and reload the window, so the
+// person keeps working; a second stop in the same run ends the app with a clear message instead of
+// a window that silently does nothing. Either way the next launch offers to send a report.
+async function onEngineGone(code, signal) {
+  crash.record("engine", signal ? `signal ${signal}` : `exit ${code}`);
+  const stop = () => {
+    if (quitting) return;
+    dialog.showMessageBoxSync(win && !win.isDestroyed() ? win : undefined, {
+      type: "error", title: "SponsorJobs", buttons: ["Close SponsorJobs"],
+      message: "SponsorJobs stopped working",
+      detail: "Open it again. When it opens, you can send us a report so we can fix it.",
+    });
+    app.quit();
+  };
+  if (engineRestarts >= 1) { stop(); return; }
+  engineRestarts++;
+  try {
+    await startEngine();
+  } catch (e) { stop(); return; }
+  reloadWithNotice("engine");
+}
+
+// Reload the app page after a crash and, once it is back, tell the person in one short line.
+function reloadWithNotice(what) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.once("did-finish-load", () => {
+    setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.send("crash:notice", what); }, 1500);
+  });
+  win.loadURL(SERVER + "/").catch(() => null);
 }
 
 // Auto mode ("I'm away", docs/apply-agent.md section 26): while the agent works through the
@@ -775,6 +851,28 @@ async function createWindow() {
         if (u) openInPane(u);
       } catch (err) { /* malformed reroute: stay put rather than navigate */ }
     }
+  });
+
+  // The page crashed (out of memory, a renderer bug): reload it and say so in one line, instead
+  // of leaving a blank window. Noted for a report at the next launch (crash_watch.js). Three in a
+  // minute means reloading does not help: the app says so and closes, rather than looping.
+  const pageCrashes = [];
+  win.webContents.on("render-process-gone", (_e, details) => {
+    const reason = (details && details.reason) || "gone";
+    console.error(`[shell] the app page stopped (${reason}, exit ${details && details.exitCode})`);
+    if (reason === "clean-exit" || quitting) return;
+    crash.record("renderer", reason);
+    const t = Date.now();
+    pageCrashes.push(t);
+    while (pageCrashes.length && t - pageCrashes[0] > 60_000) pageCrashes.shift();
+    if (pageCrashes.length >= 3) {
+      dialog.showMessageBoxSync({ type: "error", title: "SponsorJobs", buttons: ["Close SponsorJobs"],
+        message: "SponsorJobs stopped working",
+        detail: "Open it again. When it opens, you can send us a report so we can fix it." });
+      app.quit();
+      return;
+    }
+    reloadWithNotice("page");
   });
 
   // Belt and braces: if the app frame ever does land on an error page, put it back.
@@ -4095,11 +4193,55 @@ app.whenReady().then(async () => {
   setTimeout(checkForUpdate, 5000);   // after the window is up; never delays launch
 });
 
+// Other pages (a job site in the Browser, Maud's view) and helper processes: written to the log
+// only. A job site's page crashing is the site's own problem; Chromium restarts its GPU process.
+app.on("render-process-gone", (_e, wc, details) => {
+  if (win && !win.isDestroyed() && wc === win.webContents) return;     // handled in createWindow
+  console.warn(`[shell] a page stopped (${details && details.reason}, exit ${details && details.exitCode})`);
+});
+app.on("child-process-gone", (_e, details) => {
+  if (!details || details.reason === "clean-exit") return;
+  console.warn(`[shell] helper process ${details.type}${details.name ? " (" + details.name + ")" : ""} stopped ` +
+               `(${details.reason}, exit ${details.exitCode})`);
+});
+
+// The report question at launch (app.js crashAsk): a report from an earlier run, sent only on
+// "Send report". The engine forwards it to our server with the account's token (ui/app.py
+// /api/crash/report); with no engine to ask, it goes straight to the server without one.
+ipcMain.handle("crash:pending", () => crash.pendingFromEarlierRun());
+ipcMain.handle("crash:dismiss", () => { crash.clearEarlier(); return true; });
+ipcMain.handle("crash:send", async () => {
+  const body = crash.buildReport();
+  if (!body) return { ok: false };
+  const data = JSON.stringify(body);
+  let ok = false;
+  try {
+    const res = await net.fetch(SERVER + "/api/crash/report", {
+      method: "POST", headers: { ...SESSION_HEADER, "Content-Type": "application/json" }, body: data });
+    ok = res.ok;
+    if (!ok && res.status !== 404) console.warn(`[shell] the crash report was not taken (${res.status})`);
+  } catch (e) { ok = false; }
+  if (!ok) {
+    const broker = process.env.TAILOR_BROKER_URL || (app.isPackaged ? DEFAULT_BROKER : "");
+    if (/^https?:\/\//.test(broker)) {
+      try {
+        const res = await net.fetch(broker.replace(/\/+$/, "") + "/crash", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: data });
+        ok = res.ok;
+      } catch (e) { ok = false; }
+    }
+  }
+  console.log(`[shell] crash report ${ok ? "sent" : "not sent"}`);
+  if (ok) crash.clearEarlier();
+  return { ok };
+});
+
 app.on("window-all-closed", () => app.quit());
 // The Browser's session-only cookies, saved once more on the way out (session_keep.js; they are
 // also saved a moment after every change, so a crash loses little). The quit waits at most 1.5 s.
 let _sessionsSaved = false;
 app.on("before-quit", (e) => {
+  quitting = true;
   if (_sessionsSaved || !sessionKeep || !sessionKeep.ready()) return;
   e.preventDefault();
   _sessionsSaved = true;
@@ -4108,6 +4250,8 @@ app.on("before-quit", (e) => {
     .finally(() => { try { session.defaultSession.cookies.flushStore().catch(() => null); } catch (err) { /* fine */ } app.quit(); });
 });
 app.on("will-quit", () => {
+  quitting = true;
+  crash.cleanExit();        // a clean quit: the next launch does not ask about a crash
   // Kill the WHOLE Python tree, not just the wrapper (the orphan-listener lesson).
   for (const child of [pyChild, brokerChild]) {
     if (!child || child.killed) continue;

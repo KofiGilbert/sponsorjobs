@@ -48,3 +48,5 @@ PHOSPHOR.support = '<path d="M224,128A96,96,0,0,1,79.93,211.11h0L42.54,223.58a8,
 // The Testers page (src/admin_testers.ts): Phosphor UserPlus, duotone (the Regular outline is the
 // "signup" mark above), the kit's 8% shading on the head.
 PHOSPHOR.testers = '<path d="M168,100a60,60,0,1,1-60-60A60,60,0,0,1,168,100Z" opacity="0.08"/>' + PHOSPHOR.signup!;
+// The Crashes page (src/admin_crashes.ts): Phosphor Bug, the mark the Alerts page already uses.
+PHOSPHOR.crashes = PHOSPHOR.bug!;

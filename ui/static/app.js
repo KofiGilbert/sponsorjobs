@@ -24765,3 +24765,60 @@ async function tourPrep(d) {
     t.addEventListener("mouseout", back);
   });
 })();
+
+
+// Crash reports (2026-12-23, shell-electron/crash_watch.js). At launch, a report from an earlier run
+// that crashed waits for one answer: "Send report" sends it to our server, "Not now" (or the x, Esc
+// or a click outside) forgets it. Asked once the first-run screens are out of the way. After the
+// page or the engine was restarted mid-run, one short line says so.
+(function crashAsk() {
+  const shell = window.tailorShell;
+  if (!shell || !shell.crashPending) return;
+  const T = (k, f) => (window.I18N ? I18N.t(k, f) : f);
+  const $ = (s) => document.querySelector(s);
+  function note(msg) {
+    let t = $("#toast");
+    if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); }
+    t.textContent = msg;
+    t.classList.remove("has-act");
+    t.classList.add("show");
+    clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.remove("show"), 4000);
+  }
+  shell.onCrashNotice?.(() => note(T("crash.reloaded", "Something went wrong, SponsorJobs reloaded.")));
+  const box = $("#crashAsk");
+  if (!box) return;
+  let busy = false;
+  const hide = () => { box.hidden = true; };
+  const later = () => { if (busy || box.hidden) return; hide(); shell.crashDismiss().catch(() => null); };
+  $("#crashAskLater")?.addEventListener("click", later);
+  $("#crashAskClose")?.addEventListener("click", later);
+  box.addEventListener("click", (e) => { if (e.target === e.currentTarget) later(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !box.hidden) later(); });
+  $("#crashAskSend")?.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    const btn = $("#crashAskSend");
+    btn.disabled = true;
+    let ok = false;
+    try { ok = !!((await shell.crashSend()) || {}).ok; } catch (e) { ok = false; }
+    busy = false;
+    btn.disabled = false;
+    hide();
+    note(ok ? T("crash.sent", "Report sent. Thank you.") : T("crash.notSent", "Couldn't send the report. We'll ask next time."));
+  });
+  // the first-run screens (onboarding, sign-in) come first; the question waits for them
+  const blocked = () => !!document.querySelector("#onboard:not([hidden]), #onboardDone:not([hidden]), #signinScreen:not([hidden])");
+  let tries = 0;
+  async function ask() {
+    let p = null;
+    try { p = await shell.crashPending(); } catch (e) { p = null; }
+    if (!p) return;
+    const show = () => {
+      if (blocked() && tries++ < 900) { setTimeout(show, 2000); return; }
+      box.hidden = false;
+      setTimeout(() => $("#crashAskSend")?.focus(), 30);
+    };
+    show();
+  }
+  setTimeout(ask, 2500);
+})();

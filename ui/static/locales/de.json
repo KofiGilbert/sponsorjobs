@@ -2959,5 +2959,11 @@
   "orb.ptr.template": "Mit einer Vorlage starten",
   "orb.ptr.apply": "Bewerben",
   "orb.ptr.drag": "Karte weiterziehen",
-  "orb.ptr.mock": "Runde 1, dann Runde 2"
+  "orb.ptr.mock": "Runde 1, dann Runde 2",
+  "crash.h": "SponsorJobs wurde unerwartet beendet",
+  "crash.p": "Einen Bericht senden, damit wir es beheben können?",
+  "crash.send": "Bericht senden",
+  "crash.sent": "Bericht gesendet. Danke.",
+  "crash.notSent": "Der Bericht konnte nicht gesendet werden. Wir fragen beim nächsten Mal.",
+  "crash.reloaded": "Etwas ist schiefgelaufen, SponsorJobs wurde neu geladen."
 }

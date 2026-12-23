@@ -5,7 +5,8 @@
 // neither listed nor counted, and every page shows a person's whole e-mail.
 //
 // Pages (GET): / overview (range and chart tabs in the query), /revenue, /usage, /users (filters,
-// search, sort), /users/<id>, /health, /feed (job feed and GitHub jobs), /audit, /alerts, and
+// search, sort), /users/<id>, /health, /feed (job feed and GitHub jobs), /audit, /alerts, /crashes
+// (crash reports from the app, src/admin_crashes.ts; the sidebar counts the new ones), and
 // /admin/api/stats (the overview numbers as JSON). /prefs sets the dashboard's own cookie (theme,
 // sidebar and right sidebar shown or hidden, Favorites / Recently tab, starred pages) and returns.
 // The pages are in src/admin_pages.ts, the extra reads in src/admin_data.ts. How close the
@@ -51,6 +52,8 @@ import { setSiteCeiling, SiteChatError, siteChatStats } from "./site_chat";
 import { handleMaud, MAUD_PATH, MAUD_SCRIPT, maudBubble, touchSeen } from "./admin_maud";
 import { addInvites, interviewMinutes, inviteOnly, listTesters, removeInvite, saveTesterSettings, TesterError, testerConfig } from "./testers";
 import { testersPage } from "./admin_testers";
+import { handleCrashes } from "./admin_crashes";
+import { newCrashCount } from "./crashes";
 
 export const ADMIN_HOST_DEFAULT = "admin.sponsorjobs.ai";
 
@@ -418,10 +421,10 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   /** Render a page with the right sidebar, remember it in "Recently", and keep the flash. */
   const page = async (id: PageId, ttl: string, body: string, o: Partial<Shell> & { stats?: Stats; rd?: Awaited<ReturnType<typeof railData>>; status?: number } = {}) => {
     const { status: code, ...rest } = o;
-    const rd = o.rd ?? await railData(env, nowMs, o.stats);
+    const [rd, crashes] = await Promise.all([o.rd ?? railData(env, nowMs, o.stats), newCrashCount(env.DB, admin).catch(() => 0)]);
     const p2 = visited(prefs, here, ttl);
     return html(shell({ page: id, title: ttl, body, viewer: admin, generatedAt: now, flash: flashOf(url), prefs: p2, here, rail: rd.rail,
-      badges: badgesFor(rd.att, rd.support), notice: rd.notice, maud: maudBubble({ me: admin, waiting: rd.support }), ...rest }), code ?? 200, prefsCookie(p2));
+      badges: badgesFor(rd.att, rd.support, crashes), notice: rd.notice, maud: maudBubble({ me: admin, waiting: rd.support }), ...rest }), code ?? 200, prefsCookie(p2));
   };
   // The logo (src/admin_brand.ts): the sidebar's icon, the tab's icon, the apple-touch-icon.
   if (req.method === "GET" || req.method === "HEAD") {
@@ -506,6 +509,11 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   }
   if (req.method !== "GET" && req.method !== "HEAD") return text("Method not allowed", 405);
 
+  // The Crashes page (src/admin_crashes.ts): read-only. Opening the list marks every report seen.
+  const cr = await handleCrashes(env, url, path, admin, now);
+  if (cr && "response" in cr) return cr.response;
+  if (cr) return page("crashes", cr.title, cr.body, { crumbs: cr.crumbs, sub: cr.sub, status: cr.status });
+
   if (path === "/admin/api/stats") {
     return new Response(JSON.stringify(await collectStats(env, nowMs)), { headers: { "content-type": "application/json", ...security } });
   }
@@ -583,9 +591,9 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
       auditCounts(env.DB, now - 30 * 86_400)]);
     return page("audit", "Audit log", auditPage({ rows: rows.slice(0, 50), more: rows.length > 50, now, counts }));
   }
-  const rd = await railData(env, nowMs);
+  const [rd, crashes] = await Promise.all([railData(env, nowMs), newCrashCount(env.DB, admin).catch(() => 0)]);
   return html(shell({ page: "overview", title: "Not found", body: notFound(), viewer: admin, generatedAt: now, prefs, here, rail: rd.rail,
-    badges: badgesFor(rd.att, rd.support), notice: rd.notice, maud: maudBubble({ me: admin, waiting: rd.support }) }), 404);
+    badges: badgesFor(rd.att, rd.support, crashes), notice: rd.notice, maud: maudBubble({ me: admin, waiting: rd.support }) }), 404);
 }
 
 type AuditRowT = { id: number; at: number; admin: string; action: string; target: string; detail: string; reason: string };
@@ -593,8 +601,9 @@ type AuditRowT = { id: number; at: number; admin: string; action: string; target
 async function userResponse(env: Env, id: string, nowMs: number, admin: string, prefs: Prefs, here: string,
                             o: { flash?: Shell["flash"]; act?: string | null }): Promise<Response> {
   const now = Math.floor(nowMs / 1000);
-  const [u, history, rd] = await Promise.all([userDetail(env.DB, id, now), auditLog(env.DB, { target: id, limit: 20 }), railData(env, nowMs)]);
-  const base = { viewer: admin, generatedAt: now, flash: o.flash ?? null, rail: rd.rail, badges: badgesFor(rd.att, rd.support), notice: rd.notice, here,
+  const [u, history, rd, crashes] = await Promise.all([userDetail(env.DB, id, now), auditLog(env.DB, { target: id, limit: 20 }), railData(env, nowMs),
+    newCrashCount(env.DB, admin).catch(() => 0)]);
+  const base = { viewer: admin, generatedAt: now, flash: o.flash ?? null, rail: rd.rail, badges: badgesFor(rd.att, rd.support, crashes), notice: rd.notice, here,
                  maud: maudBubble({ me: admin, waiting: rd.support }) };
   if (!u) return html(shell({ ...base, prefs, page: "users", title: "Not found", crumbs: [{ label: "Users", href: "/users" }], body: notFound() }), 404);
   const name = u.email || u.account_id;
@@ -620,7 +629,8 @@ const suspendedCount = async (db: D1Database) =>
 const grantedSince = async (db: D1Database, since: number) =>
   Number((await db.prepare("SELECT COUNT(*) AS n FROM processed_events WHERE (key LIKE 'checkout:%' OR key LIKE 'invoice:%') AND at >= ?").bind(since)
     .first<{ n: number }>())?.n ?? 0);
-const badgesFor = (att: Attention[], support = 0): Shell["badges"] => {
+const badgesFor = (att: Attention[], support = 0, crashes = 0): Shell["badges"] => {
   const bad = att.filter((a) => a.level === "bad").length;
-  return { ...(bad ? { health: String(bad) } : {}), ...(support > 0 ? { support: String(support) } : {}) };
+  return { ...(bad ? { health: String(bad) } : {}), ...(support > 0 ? { support: String(support) } : {}),
+           ...(crashes > 0 ? { crashes: crashes > 99 ? "99+" : String(crashes) } : {}) };
 };

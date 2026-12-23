@@ -98,6 +98,11 @@
   // creates nothing on Cloudflare and needs no secret. Optional var: FEED_R2_PREFIX (default "feed").
   "r2_buckets": [
     { "binding": "FEED_BUCKET", "bucket_name": "sponsorjobs-feed" }
+    // Crash reports' minidumps (src/crashes.ts, optional). NOT the feed bucket: its custom domain
+    // serves every key. To keep dumps: Cloudflare -> R2 -> Create bucket "sponsorjobs-crash" with
+    // public access off (no custom domain, no r2.dev URL), then add this entry and deploy:
+    //   , { "binding": "CRASH_BUCKET", "bucket_name": "sponsorjobs-crash" }
+    // Until then reports are kept without the dump.
   ],
 
   // Workers rate limits. The namespace ids are our own labels, not created resources. The feed's

@@ -385,4 +385,4 @@ def test_the_shell_attaches_only_to_an_engine_that_answers_the_challenge():
     assert "timingSafeEqual" in main
     # the challenge goes out without the session header, and both attach paths use it
     assert 'http.get(SERVER + "/api/session/proof?n=" + n,' in main
-    assert "app.isPackaged ? await proveEngine()" in main and "if (await proveEngine()) return;" in main
+    assert "app.isPackaged ? await proveEngine()" in main and "if (await proveEngine()) { engineUp = true; return; }" in main

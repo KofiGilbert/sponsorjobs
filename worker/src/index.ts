@@ -59,6 +59,7 @@ import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefr
 import { createConversation, endConversation, transcript } from "./tavus";
 import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate } from "./support";
 import { helpFeedback } from "./help_feedback";
+import { crashReport } from "./crashes";
 import { handleSite, pruneSiteChat, SITE_PATH } from "./site_chat";
 
 const json = (data: unknown, status = 200): Response =>
@@ -1264,6 +1265,8 @@ const ROUTES: Route[] = [
   // Was Maud's help answer helpful? (src/help_feedback.ts, migration 0033): thumbs up / down, and
   // an answer handed off because no article had it.
   ["POST", /^\/help\/feedback$/, ({ req, env, nowMs }) => helpFeedback(req, env, nowMs)],
+  // A crash report the person chose to send at the next launch (src/crashes.ts, migration 0044).
+  ["POST", /^\/crash$/, ({ req, env, nowMs }) => crashReport(req, env, nowMs)],
 ];
 
 export default {

@@ -2959,5 +2959,11 @@
   "orb.ptr.template": "Partir d'un modèle",
   "orb.ptr.apply": "Postuler",
   "orb.ptr.drag": "Faites glisser la carte",
-  "orb.ptr.mock": "Tour 1, puis Tour 2"
+  "orb.ptr.mock": "Tour 1, puis Tour 2",
+  "crash.h": "SponsorJobs s'est fermé de façon inattendue",
+  "crash.p": "Envoyer un rapport pour que nous puissions corriger le problème ?",
+  "crash.send": "Envoyer le rapport",
+  "crash.sent": "Rapport envoyé. Merci.",
+  "crash.notSent": "Impossible d'envoyer le rapport. Nous vous redemanderons la prochaine fois.",
+  "crash.reloaded": "Un problème est survenu, SponsorJobs a été rechargé."
 }

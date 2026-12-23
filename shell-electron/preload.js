@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld("tailorShell", {
   // A newer installer is on the releases page: {version, url}. See checkForUpdate in main.js.
   onUpdateAvailable: (cb) => ipcRenderer.on("update:available", (_e, info) => cb(info)),
   openReleasePage: (url) => ipcRenderer.send("update:open", url),
+  // Crash reports (crash_watch.js): a report from an earlier run waiting for an answer ({kind} or
+  // null), "Send report", "Not now", and the one line after the page or the engine was restarted.
+  crashPending: () => ipcRenderer.invoke("crash:pending"),
+  crashSend: () => ipcRenderer.invoke("crash:send"),
+  crashDismiss: () => ipcRenderer.invoke("crash:dismiss"),
+  onCrashNotice: (cb) => ipcRenderer.on("crash:notice", (_e, what) => cb(what)),
   // Help and support: open the mail app to support@sponsorjobs.ai (main.js accepts nothing else).
   openSupportMail: (url) => ipcRenderer.send("support:mail", url),
   // Help and support: Gmail's compose screen in the person's own browser (main.js checks the URL).

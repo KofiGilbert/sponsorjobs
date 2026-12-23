@@ -2959,5 +2959,11 @@
   "orb.ptr.template": "Start from a template",
   "orb.ptr.apply": "Apply",
   "orb.ptr.drag": "Drag a card along",
-  "orb.ptr.mock": "Round 1, then Round 2"
+  "orb.ptr.mock": "Round 1, then Round 2",
+  "crash.h": "SponsorJobs closed unexpectedly",
+  "crash.p": "Send a report so we can fix it?",
+  "crash.send": "Send report",
+  "crash.sent": "Report sent. Thank you.",
+  "crash.notSent": "Couldn't send the report. We'll ask next time.",
+  "crash.reloaded": "Something went wrong, SponsorJobs reloaded."
 }

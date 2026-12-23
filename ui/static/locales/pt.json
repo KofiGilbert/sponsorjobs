@@ -2959,5 +2959,11 @@
   "orb.ptr.template": "Comece de um modelo",
   "orb.ptr.apply": "Candidatar",
   "orb.ptr.drag": "Arraste o cartão",
-  "orb.ptr.mock": "Rodada 1, depois Rodada 2"
+  "orb.ptr.mock": "Rodada 1, depois Rodada 2",
+  "crash.h": "O SponsorJobs fechou inesperadamente",
+  "crash.p": "Enviar um relatório para podermos corrigir?",
+  "crash.send": "Enviar relatório",
+  "crash.sent": "Relatório enviado. Obrigado.",
+  "crash.notSent": "Não foi possível enviar o relatório. Perguntaremos da próxima vez.",
+  "crash.reloaded": "Algo deu errado, o SponsorJobs foi recarregado."
 }
