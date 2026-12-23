@@ -8,7 +8,7 @@
 // there: a build is one tailored resume (/llm/package), as before.
 import { describe, expect, it } from "vitest";
 import { buildsLeft, EMPTY_STATE, monthResets, PLANS, recordedLeft, status } from "../src/metering";
-import { BUILD_RETURN_SECONDS } from "../src/store";
+import { BUILD_RETURN_SECONDS, BUILD_RETURNS_PER_MONTH } from "../src/store";
 import { call, env, givePass, newAccount, startTrial } from "./helpers";
 
 const T0 = 1_780_000_000;              // 2026-05-28 UTC
@@ -206,6 +206,31 @@ describe("POST /projects/build", () => {
     await env.DB.prepare("UPDATE build_claims SET created = created - ? WHERE id = ?").bind(BUILD_RETURN_SECONDS + 5, old).run();
     expect((await call("/projects/build/return", { token, method: "POST", body: { claim: old } })).data.returned).toBe(false);
     expect((await call("/me/usage", { token })).data.builds_left).toBe(2);
+  });
+
+  it("give-backs are capped: the server cannot see a build fail, so at most BUILD_RETURNS_PER_MONTH a month", async () => {
+    const { id, token } = await newAccount();
+    await givePass(id, "standard_monthly");
+    for (let i = 0; i < BUILD_RETURNS_PER_MONTH; i++) {
+      const { claim } = (await call("/projects/build", { token, method: "POST" })).data;
+      expect((await call("/projects/build/return", { token, method: "POST", body: { claim } })).data.returned).toBe(true);
+    }
+    const { claim } = (await call("/projects/build", { token, method: "POST" })).data;
+    expect((await call("/projects/build/return", { token, method: "POST", body: { claim } })).data)
+      .toEqual({ returned: false, builds_left: 2 });
+    // A failed model call that drops an empty usage row cannot reset the count either.
+    const row = await env.DB.prepare("SELECT project_builds, build_returns FROM usage WHERE user = ? AND period = ?")
+      .bind(id, month()).first<{ project_builds: number; build_returns: number }>();
+    expect(row).toEqual({ project_builds: 1, build_returns: BUILD_RETURNS_PER_MONTH });
+  });
+
+  it("two give-backs of one claim at once: given back once", async () => {
+    const { id, token } = await newAccount();
+    await givePass(id, "standard_monthly");
+    const { claim } = (await call("/projects/build", { token, method: "POST" })).data;
+    const rs = await Promise.all([1, 2, 3].map(() => call("/projects/build/return", { token, method: "POST", body: { claim } })));
+    expect(rs.filter((r) => r.data.returned).length).toBe(1);
+    expect((await call("/me/usage", { token })).data.builds_left).toBe(3);
   });
 
   it("a give-back goes into the month it was counted in and never below zero", async () => {

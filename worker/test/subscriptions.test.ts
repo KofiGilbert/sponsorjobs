@@ -677,3 +677,125 @@ describe("switching between Student and Standard", () => {
     expect((await sw(a.token, "standard")).status).toBe(404);
   });
 });
+
+describe("plan changes and renewals (security batch 4)", () => {
+  const stripeSubOf = (user: string, sub: string, plan: string, end: number) => (form: Record<string, string>) => {
+    const price = form["items[0][price]"] || (plan.startsWith("student") ? "price_student_m" : "price_standard_m");
+    return { id: sub, object: "subscription", customer: `cus_${user}`, status: "active",
+             metadata: { user, plan: form["metadata[plan]"] || plan },
+             cancel_at_period_end: form.cancel_at_period_end === "true",
+             items: { data: [{ id: `si_${user}`, current_period_end: end, price: { id: price } }] } };
+  };
+  const sw = (token: string, tier: string, e: Partial<Env> = STRIPE) =>
+    call("/billing/subscription/switch", { token, method: "POST", body: { tier }, env: e });
+
+  it("#24 test mode: an account taken off STRIPE_TEST_ACCOUNTS gets no renewal and cannot switch, resume or open the portal", async () => {
+    const TEST: Partial<Env> = { ...STRIPE, STRIPE_SECRET_KEY: "", STRIPE_TEST_SECRET_KEY: "sk_test_not_real" };
+    const a = await signedInAccount();
+    const listed = { ...TEST, STRIPE_TEST_ACCOUNTS: a.id };
+    const deliverWith = async (e: Partial<Env>, event: unknown) => {
+      const raw = JSON.stringify(event);
+      return call("/billing/webhook", { method: "POST", rawBody: raw, env: e,
+                                        headers: { "Stripe-Signature": await signPayload(raw, WHSEC, now()) } });
+    };
+    const sub = `sub_t_${a.id}`;
+    const end = now() + 30 * DAY_SECONDS;
+    await deliverWith(listed, sessionCompleted(a.id, sub, "standard_monthly"));
+    await deliverWith(listed, invoicePaid(a.id, sub, "standard_monthly", now(), end));
+    expect((await usage(a.token)).tier).toBe("standard_monthly");
+    // Taken off the list: the next renewal is not granted.
+    const unlisted = { ...TEST, STRIPE_TEST_ACCOUNTS: "acct_someone_else" };
+    const next = end + 30 * DAY_SECONDS;
+    expect((await deliverWith(unlisted, invoicePaid(a.id, sub, "standard_monthly", end, next))).status).toBe(200);
+    const u = await env.DB.prepare("SELECT pass_until FROM users WHERE user = ?").bind(a.id).first<{ pass_until: number }>();
+    expect(u!.pass_until).toBe(end);
+    const sent = stubStripe({ subscription: stripeSubOf(a.id, sub, "standard_monthly", end) });
+    for (const path of ["/billing/subscription/switch", "/billing/subscription/resume", "/billing/portal"]) {
+      const r = await call(path, { token: a.token, method: "POST", body: { tier: "pro" }, env: unlisted });
+      expect(r.status, path).toBe(503);
+    }
+    expect(sent).toHaveLength(0);
+  });
+
+  it("#25 a move down to Student needs the school check to still hold at the renewal that first charges it", async () => {
+    const a = await signedInAccount();
+    const sub = `sub_s25_${a.id}`;
+    const end = now() + 20 * DAY_SECONDS;
+    await deliver(sessionCompleted(a.id, sub, "standard_monthly"));
+    await deliver(invoicePaid(a.id, sub, "standard_monthly", now() - 10 * DAY_SECONDS, end));
+    // A check 11.8 months old: valid today, run out by the renewal in 20 days.
+    await env.DB.prepare("INSERT INTO student_verifications(user, school_domain, email_hash, grad_month, verified_at) " +
+                         "VALUES(?, 'example.edu', ?, '', ?)").bind(a.id, `h_${a.id}`, now() - 365 * 86400 + 5 * 86400).run();
+    expect((await offers(a.token)).student.eligible).toBe(true);
+    const sent = stubStripe({ subscription: stripeSubOf(a.id, sub, "standard_monthly", end) });
+    const r = await sw(a.token, "student");
+    expect(r.status).toBe(403);
+    expect(r.data.reason).toBe("student_required");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("#32 a past_due plan cannot be moved up, and a proration-only invoice grants no fresh period", async () => {
+    const a = await signedInAccount();
+    const sub = `sub_s32_${a.id}`;
+    const end = now() + 20 * DAY_SECONDS;
+    await makeStudent(a.id);
+    await deliver(sessionCompleted(a.id, sub, "student_monthly"));
+    await deliver(invoicePaid(a.id, sub, "student_monthly", now() - 10 * DAY_SECONDS, end));
+    await env.DB.prepare("UPDATE subscriptions SET status = 'past_due' WHERE id = ?").bind(sub).run();
+    const sent = stubStripe({ subscription: stripeSubOf(a.id, sub, "student_monthly", end) });
+    const r = await sw(a.token, "standard");
+    expect(r.status).toBe(409);
+    expect(r.data.reason).toBe("payment_failed");
+    expect(sent).toHaveLength(0);
+    // Stripe's invoice for an upgrade: only proration lines, the newer ones ending a month later.
+    const later = end + 30 * DAY_SECONDS;
+    const before = await env.DB.prepare("SELECT plan, pass_until, pass_packages FROM users WHERE user = ?").bind(a.id).first();
+    for (const line of [{ proration: true }, { parent: { subscription_item_details: { proration: true } } }]) {
+      await deliver({ id: evtId(), type: "invoice.paid", created: now(),
+                      data: { object: { id: `in_${++seq}`, object: "invoice", subscription: sub, customer: `cus_${a.id}`,
+                                        billing_reason: "subscription_update", status: "paid",
+                                        subscription_details: { metadata: { user: a.id, plan: "standard_monthly" } },
+                                        lines: { data: [{ ...line, amount: 2000, period: { start: now(), end: later },
+                                                          price: { id: "price_standard_m" } }] } } } });
+    }
+    expect(await env.DB.prepare("SELECT plan, pass_until, pass_packages FROM users WHERE user = ?").bind(a.id).first()).toEqual(before);
+    const row = await env.DB.prepare("SELECT status, current_period_end FROM subscriptions WHERE id = ?").bind(sub)
+      .first<{ status: string; current_period_end: number }>();
+    expect(row).toEqual({ status: "past_due", current_period_end: end });
+  });
+
+  it("#33 resuming a cancelled student plan re-checks the student price for the renewal it brings back", async () => {
+    const a = await signedInAccount();
+    const sub = `sub_s33_${a.id}`;
+    const end = now() + 3 * DAY_SECONDS;
+    await makeStudent(a.id, "", 13);                                   // run out
+    await deliver(sessionCompleted(a.id, sub, "student_monthly"));
+    await env.DB.prepare("UPDATE subscriptions SET cancel_at_period_end = 1, status = 'active', current_period_end = ? WHERE id = ?")
+      .bind(end, sub).run();
+    const sent = stubStripe({ subscription: stripeSubOf(a.id, sub, "student_monthly", end) });
+    const r = await call("/billing/subscription/resume", { token: a.token, method: "POST", env: STRIPE });
+    expect(r.status).toBe(200);
+    const moved = sent.filter((x) => x.method === "POST" && x.form["items[0][price]"]);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]!.form).toMatchObject({ "items[0][price]": "price_standard_m", proration_behavior: "none" });
+    const row = await env.DB.prepare("SELECT plan, cancel_at_period_end FROM subscriptions WHERE id = ?").bind(sub)
+      .first<{ plan: string; cancel_at_period_end: number }>();
+    expect(row).toEqual({ plan: "standard_monthly", cancel_at_period_end: 0 });
+  });
+
+  it("#33 a renewal turned back on in the portal re-checks the student price too", async () => {
+    const a = await signedInAccount();
+    const sub = `sub_s33p_${a.id}`;
+    const end = now() + 3 * DAY_SECONDS;
+    await makeStudent(a.id, "", 13);
+    await deliver(sessionCompleted(a.id, sub, "student_monthly"));
+    await deliver(subEvent("customer.subscription.updated", a.id, sub, "student_monthly",
+                           { cancel_at_period_end: true, current_period_end: end }, now() - 10));
+    const sent = stubStripe({ subscription: stripeSubOf(a.id, sub, "student_monthly", end) });
+    await deliver(subEvent("customer.subscription.updated", a.id, sub, "student_monthly",
+                           { cancel_at_period_end: false, current_period_end: end }));
+    const moved = sent.filter((x) => x.method === "POST" && x.form["items[0][price]"]);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]!.form["items[0][price]"]).toBe("price_standard_m");
+  });
+});
