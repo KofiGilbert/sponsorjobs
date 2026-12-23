@@ -431,7 +431,7 @@ export async function recentActivity(db: D1Database, limit = 8): Promise<Activit
 
 export const ACTION_LABEL: Record<string, string> = {
   give_plan: "Give plan", give_pass: "Give plan", reveal_email: "Showed e-mail", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
-  set_free_pool: "Trial AI limit", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back", ai_credit_low: "AI credit low", set_ai_credit: "AI credit balance",
+  set_free_pool: "Trial AI limit", set_mail_limit: "Daily e-mail limit", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back", ai_credit_low: "AI credit low", set_ai_credit: "AI credit balance",
   support_reply: "Support reply", support_close: "Close case",
   site_chat_ceiling: "Website chat ceiling reached", set_site_chat_ceiling: "Website chat ceiling",
   invite_add: "Invite testers", invite_remove: "Remove invite", tester_settings: "Tester settings",

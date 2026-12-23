@@ -9,6 +9,7 @@
 // (EMAIL), so switching later is a wrangler.jsonc change, not a code change.
 
 import type { Env } from "./env";
+import { mailDailyLimit } from "./mail_budget";
 
 export interface Mail {
   to: string;
@@ -93,13 +94,13 @@ export function senderAddress(env: Env): string {
   return m ? m[1]!.trim() : from;
 }
 
-/** Resend's free plan: 100 e-mails a UTC day for the whole team (resend.com/docs, account quotas). */
-export const RESEND_DAILY_LIMIT = 100;
-/** At this many e-mails in a UTC day, one alert e-mail goes to QUOTA_ALERT_TO (once a day). */
-export const QUOTA_ALERT_AT = 80;
+/** At 80% of the day's limit (src/mail_budget.ts mailDailyLimit: 100 on Resend's free plan, or what
+ * an admin set on the Health page), one alert e-mail goes to QUOTA_ALERT_TO (once a day). */
+export const QUOTA_ALERT_SHARE = 80;
+export const quotaAlertAt = (limit: number) => Math.max(1, Math.floor((limit * QUOTA_ALERT_SHARE) / 100));
 export const QUOTA_ALERT_TO = "support@sponsorjobs.ai";
 
-/** One more e-mail sent today, for the admin dashboard's Resend quota line and the 80-a-day alert.
+/** One more e-mail sent today, for the admin dashboard's Resend quota line and the 80% alert.
  * `usage` is what Resend reported on that send (the whole team's count, Gmail support replies
  * included); the day keeps the highest it has seen. A counting or alert hiccup must never fail a
  * send that has already gone out, so this only logs. */
@@ -117,27 +118,30 @@ export async function countSend(env: Env, now: number, usage?: SendUsage | void)
     return;
   }
   const used = Math.max(Number(row?.n ?? 0), Number(row?.team_n ?? 0));
-  if (!row || Number(row.alerted) || used < QUOTA_ALERT_AT) return;
-  await sendQuotaAlert(env, now, day, used);
+  if (!row || Number(row.alerted)) return;
+  const limit = await mailDailyLimit(env);
+  if (used < quotaAlertAt(limit)) return;
+  await sendQuotaAlert(env, now, day, used, limit);
 }
 
 /** The once-a-day "Resend is nearly full" e-mail. The day's row is claimed first, so two sends
- * crossing 80 together still alert once. */
-async function sendQuotaAlert(env: Env, now: number, day: string, used: number): Promise<void> {
+ * crossing 80% together still alert once. */
+async function sendQuotaAlert(env: Env, now: number, day: string, used: number, limit: number): Promise<void> {
   try {
     const claim = await env.DB.prepare("UPDATE email_sends SET alerted = 1 WHERE day = ? AND alerted = 0").bind(day).run();
     if ((claim.meta.changes ?? 0) === 0) return;
     const mailer = mailerFrom(env);
     if (!mailer) return;
-    const left = Math.max(0, RESEND_DAILY_LIMIT - used);
+    const left = Math.max(0, limit - used);
     await mailer.send({
       to: (env.QUOTA_ALERT_TO || QUOTA_ALERT_TO).trim(),
-      subject: `Resend: ${used} of ${RESEND_DAILY_LIMIT} e-mails used today`,
-      text: `SponsorJobs has sent ${used} of the ${RESEND_DAILY_LIMIT} e-mails Resend's free plan allows today, ` +
+      subject: `Resend: ${used} of ${limit} e-mails used today`,
+      text: `SponsorJobs has sent ${used} of the ${limit} e-mails the plan allows today, ` +
             `so ${left} are left. Sign-in codes, trial and billing mail and support replies all share this limit. ` +
             "At the limit, Resend stops sending until midnight UTC (6 PM Chicago time in winter, 7 PM in summer), " +
             "and people cannot get sign-in codes.\n\n" +
-            "To remove the daily limit: Resend Pro, $20 a month (resend.com, Settings, Billing).\n",
+            "To raise the limit: a bigger Resend plan (Pro is $20 a month; resend.com, Settings, Billing), " +
+            "then set the new daily limit on the admin Health page.\n",
     });
     await env.DB.prepare("UPDATE email_sends SET n = n + 1 WHERE day = ?").bind(day).run();   // the alert itself
   } catch (err) {

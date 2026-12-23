@@ -34,7 +34,7 @@ import { accountByEmail, identify, plainEmail, resolve, sha256Hex, signInWithEma
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
 import { countToday, giveBack, networkKey, type Slot, takeAll, takeDaily, takeHourly } from "./limits";
-import { giveMailBack, mailSlots } from "./mail_budget";
+import { giveMailBack, mailDailyLimit, mailSlots } from "./mail_budget";
 import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { INVITE_MESSAGE, INVITE_REQUIRED, maySignIn } from "./testers";
 import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
@@ -95,7 +95,7 @@ const emailOff = () => json({ error: "email sign-in is not configured" }, 503);
  * its limit, and then nothing is counted, so one network alone cannot use up an address's hour. One
  * batch (one transaction, limits.ts takeAll): the checks and the counts cannot be split by a
  * parallel request. */
-async function allowSend(db: D1Database, email: string, ip: string, now: number, newAddress: boolean): Promise<boolean> {
+async function allowSend(db: D1Database, email: string, ip: string, now: number, newAddress: boolean, mailLimit: number): Promise<boolean> {
   const e = await sha256Hex(email), i = await sha256Hex(ip);
   const slots: Slot[] = [
     { key: `ei:${e}:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" },
@@ -103,7 +103,7 @@ async function allowSend(db: D1Database, email: string, ip: string, now: number,
     { key: `i:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" },
     { key: `codesend:${e}`, cap: SENDS_PER_ADDRESS_PER_DAY },
     { key: `codesendnet:${i}`, cap: SENDS_PER_NETWORK_PER_DAY },
-    ...mailSlots("signin", { newAddress }),
+    ...mailSlots("signin", mailLimit, { newAddress }),
   ];
   return takeAll(db, slots, now);
 }
@@ -128,7 +128,7 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
   const net = clientIp(req);
   if (await netLocked(env.DB, email, net, now)) return tooManyFails();
   const newAddress = !(await accountByEmail(env.DB, email));
-  if (!(await allowSend(env.DB, email, net, now, newAddress))) {
+  if (!(await allowSend(env.DB, email, net, now, newAddress, await mailDailyLimit(env)))) {
     return json({ error: "too many codes requested; wait a while and try again", reason: "rate_limited" }, 429);
   }
   const code = newCode();

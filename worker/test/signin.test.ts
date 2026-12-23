@@ -9,7 +9,8 @@ import { allowedRedirect, CODE_FAILS_PER_DAY, CODE_FAILS_PER_NETWORK_PER_DAY, em
 let v6seq = 0;
 import { call, env, freshIp, givePass, newAccount, resetMailBudget } from "./helpers";
 import { sha256Hex } from "../src/accounts";
-import { MAIL_DAILY_TOTAL, NEW_ADDRESS_SIGNIN_DAILY, OTHER_MAIL_DAILY } from "../src/mail_budget";
+import { DEFAULT_MAIL_DAILY_LIMIT, mailBudgets } from "../src/mail_budget";
+const BUDGET = mailBudgets(DEFAULT_MAIL_DAILY_LIMIT);
 
 afterEach(() => vi.restoreAllMocks());
 beforeEach(resetMailBudget);
@@ -160,7 +161,7 @@ describe("e-mail code: issue", () => {
   it("addresses with no account share a daily ceiling; people with an account still get codes (finding 3)", async () => {
     const { mails } = stubFetch();
     const day = new Date().toISOString().slice(0, 10);
-    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:signin_new', ?, ?)").bind(day, NEW_ADDRESS_SIGNIN_DAILY).run();
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:signin_new', ?, ?)").bind(day, BUDGET.signinNew).run();
     const r = await start(freshEmail());
     expect(r.status).toBe(429);
     expect(r.data.reason).toBe("rate_limited");
@@ -180,10 +181,10 @@ describe("e-mail code: issue", () => {
     stubFetch();
     const day = new Date().toISOString().slice(0, 10);
     await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('mail:other', ?, ?), ('mail:all', ?, ?)")
-      .bind(day, OTHER_MAIL_DAILY, day, OTHER_MAIL_DAILY).run();
+      .bind(day, BUDGET.other, day, BUDGET.other).run();
     expect((await start(freshEmail())).status).toBe(200);
     // At the whole day's total, nothing more goes, and the mail that did not go gives its slot back.
-    await env.DB.prepare("UPDATE limit_counts SET n = ? WHERE key = 'mail:all' AND day = ?").bind(MAIL_DAILY_TOTAL, day).run();
+    await env.DB.prepare("UPDATE limit_counts SET n = ? WHERE key = 'mail:all' AND day = ?").bind(BUDGET.total, day).run();
     expect((await start(freshEmail())).data.reason).toBe("rate_limited");
   });
 

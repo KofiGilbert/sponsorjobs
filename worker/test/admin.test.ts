@@ -241,7 +241,7 @@ describe("stats", () => {
     expect(s.free_pool_today).toEqual({ day: today, tokens: 100000, cap: 5_000_000, percent: 2 });
 
     expect(s.sign_in_emails).toEqual({ day: today, today: 12, daily_cap: 100, month: 12, monthly_cap: 3000,
-      level: "ok", advice: "Resend free plan: 100 a day. Upgrade to Pro ($20/month, no daily cap) before this fills." });
+      level: "ok", advice: "Daily e-mail limit: 100. Upgrade the e-mail plan before this fills, then set the new limit on the Health page." });
 
     expect(s.recent_users.map((x: { email: string }) => x.email)).toEqual(["a@example.com", "b@example.com", "old@example.com"]);
     expect(s.recent_users[0]).toEqual({ email: "a@example.com", account_id: "acct_a", email_at: now - 30, status: "standard" });

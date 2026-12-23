@@ -7,6 +7,8 @@ export interface Env {
   // "1" turns the desktop app's assistant (the Orb) off everywhere: the remote switch, read from /health.
   ORB_OFF?: string;
   FREE_POOL_DAILY_TOKENS?: string;
+  /** The e-mail plan's daily limit (src/mail_budget.ts); unset means 100. The admin Health page can override it. */
+  MAIL_DAILY_LIMIT?: string;
   TAILOR_FREE_MODEL?: string;
   TAILOR_PASS_MODEL?: string;
   // Maud's help answers (purpose "help"): the model, default claude-haiku-5-5. A plain var, so the

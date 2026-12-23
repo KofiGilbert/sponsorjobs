@@ -4,7 +4,8 @@
 // and e-mails one alert a day once 80 are used. Resend is stubbed (no network).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { countSend, QUOTA_ALERT_AT, QUOTA_ALERT_TO, RESEND_API } from "../src/mailer";
+import { countSend, QUOTA_ALERT_TO, quotaAlertAt, RESEND_API } from "../src/mailer";
+const QUOTA_ALERT_AT = quotaAlertAt(100);
 import { emailDays } from "../src/admin_data";
 import { call, env, freshIp } from "./helpers";
 

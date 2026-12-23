@@ -23,7 +23,7 @@
 import { identify, sha256Hex, tokenUrlsafe } from "./accounts";
 import type { Env } from "./env";
 import { giveBack, networkKey, type Slot, takeAll } from "./limits";
-import { giveMailBack, mailSlots } from "./mail_budget";
+import { giveMailBack, mailDailyLimit, mailSlots } from "./mail_budget";
 import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { newCode, normaliseEmail } from "./signin";
 
@@ -142,14 +142,14 @@ function sameHex(a: string, b: string): boolean {
  * account today, and its slot of the shared mail budget; false when any of them is at the limit, and
  * then NOTHING is counted (limits.ts takeAll, one batch), so a caller whose own account or network
  * is used up cannot use up a school address's hour. */
-async function allowSend(db: D1Database, emailHash: string, user: string, net: string, now: number): Promise<boolean> {
+async function allowSend(db: D1Database, emailHash: string, user: string, net: string, now: number, mailLimit: number): Promise<boolean> {
   const uh = await sha256Hex(user);
   const slots: Slot[] = [
     { key: `se:${emailHash}`, cap: SENDS_PER_HOUR, per: "send_hour" },
     { key: `su:${uh}`, cap: SENDS_PER_HOUR, per: "send_hour" },
     { key: `si:${await sha256Hex(net)}`, cap: SENDS_PER_HOUR, per: "send_hour" },
     { key: `stusend:${uh}`, cap: SENDS_PER_ACCOUNT_PER_DAY },
-    ...mailSlots("student"),
+    ...mailSlots("student", mailLimit),
   ];
   return takeAll(db, slots, now);
 }
@@ -232,7 +232,7 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
   if (owner && owner.user !== user) {
     return json({ error: "this school email is already verified on another account", reason: "email_used" }, 409);
   }
-  if (!(await allowSend(env.DB, emailHash, user, netOf(req), now))) {
+  if (!(await allowSend(env.DB, emailHash, user, netOf(req), now, await mailDailyLimit(env)))) {
     return json({ error: "too many codes requested; wait a while and try again", reason: "rate_limited" }, 429);
   }
   const code = newCode();
