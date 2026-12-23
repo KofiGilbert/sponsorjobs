@@ -2496,7 +2496,7 @@
   "upg.stripVerified": "Preço de estudante confirmado.",
   "upg.stripSwitch": "Mudar para o preço de estudante",
   "upg.stripOffer": "Estudantes têm o Standard por {price} por mês.",
-  "upg.unitCreditsFor": "créditos por {amount}",
+  "upg.unitCreditsFor": "por {n} créditos",
   "upg.switchedPro": "Você mudou para o Pro.",
   "upg.switchedDown": "Você mudou para o Standard. Seu novo preço começa em {date}.",
   "topup.usedLiveH": "Entrevistas usadas este mês",
