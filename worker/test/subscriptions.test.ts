@@ -750,7 +750,8 @@ describe("plan changes and renewals (security batch 4)", () => {
     // Stripe's invoice for an upgrade: only proration lines, the newer ones ending a month later.
     const later = end + 30 * DAY_SECONDS;
     const before = await env.DB.prepare("SELECT plan, pass_until, pass_packages FROM users WHERE user = ?").bind(a.id).first();
-    for (const line of [{ proration: true }, { parent: { subscription_item_details: { proration: true } } }]) {
+    for (const line of [{ proration: true }, { parent: { subscription_item_details: { proration: true } } },
+                        { parent: { type: "invoice_item_details", invoice_item_details: { proration: true } } }]) {
       await deliver({ id: evtId(), type: "invoice.paid", created: now(),
                       data: { object: { id: `in_${++seq}`, object: "invoice", subscription: sub, customer: `cus_${a.id}`,
                                         billing_reason: "subscription_update", status: "paid",
