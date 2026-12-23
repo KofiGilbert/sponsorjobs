@@ -317,3 +317,28 @@ def test_a_tapped_skill_goes_on_its_line_and_the_line_is_refitted_to_the_edge(tm
     on = _on(sk)
     for t in ("sql", "python", "power bi", "tableau"):
         assert t in on, (t, sk)
+
+
+# -- added skills are written the way his own are ---------------------------------------------- #
+
+def test_an_added_skill_is_lower_case_unless_it_names_a_product():
+    from tailoring.linefit import skill_case
+    # run7's slips: sentence case on ordinary terms
+    assert skill_case("Healthcare domain knowledge") == "healthcare domain knowledge"
+    assert skill_case("Value stream mapping") == "value stream mapping"
+    assert skill_case("Regression analysis") == "regression analysis"
+    assert skill_case("Data warehouse design") == "data warehouse design"
+    # product names, proper nouns, acronyms and capitals inside a word keep their case
+    for t in ("ETL pipeline development", "Power BI", "Git", "dbt", "Databricks", "XGBoost",
+              "LLMs", "Microsoft PowerPoint", "Google Sheets", "Python scripting", "Six Sigma",
+              "A/B testing", "Jira"):
+        assert skill_case(t) == t, t
+
+
+def test_the_builds_inferred_skills_come_in_his_casing():
+    sentence = {"business": ["Healthcare domain knowledge", "Value stream mapping"],
+                "methods": ["Regression analysis", "ETL pipeline development"],
+                "tools": ["Databricks", "dbt", "Git"]}
+    _b, _p, inferred, _t = _sort_skills(_Model(sentence), _profile(), POOL, JD, stated=STATED)
+    assert {"healthcare domain knowledge", "value stream mapping", "regression analysis",
+            "ETL pipeline development", "Databricks", "dbt", "Git"} <= set(inferred), inferred

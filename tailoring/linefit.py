@@ -518,6 +518,30 @@ def set_theme_hints(groups) -> None:
                     _THEME_HINTS[k] = g
 
 
+def skill_case(term: str) -> str:
+    """(Kofi, 2026-12-23) A skill the build adds is written the way the person writes theirs:
+    product names and proper nouns keep their capitals (Power BI, Git, dbt, Databricks, XGBoost,
+    ETL, LLMs, Microsoft PowerPoint, Google Sheets), ordinary terms are lower case ("value stream
+    mapping", not "Value stream mapping"). The model is asked for that casing; this mends the
+    one slip it makes, sentence case: a term whose FIRST word is a plain capitalized word and
+    whose other words are all lower case ("Healthcare domain knowledge", "Regression analysis")
+    gets that first word in lower case, unless it names a product ("Python scripting", "Excel
+    modeling"). Every other term is left as written: a capital inside a word or all capitals
+    (XGBoost, ETL pipeline development), a product name ("Google Sheets", "Microsoft
+    PowerPoint"), a name in title case (Six Sigma), and one word on its own (Jira, budgeting)."""
+    from .keywords import _COMPUTING
+    t = " ".join(str(term or "").split())
+    words = t.split(" ")
+    if len(words) < 2 or not re.fullmatch(r"[A-Z][a-z]+(?:-[a-z]+)*", words[0]):
+        return t
+    if not all(w == w.lower() for w in words[1:]):
+        return t
+    names = ({c.lower() for c in _COMPUTING} | set(_FAMILY_WORDS)) - {"data", "cloud", "net"}
+    if words[0].lower() in names:
+        return t                         # names a product: "Python scripting"
+    return " ".join([words[0].lower()] + words[1:])
+
+
 def add_theme_hints(groups) -> None:
     """Add {group: [terms]} to the hints, never overriding one already set (the skills
     inferred from the person's roles carry the model's group, ``assembler._sort_skills``)."""

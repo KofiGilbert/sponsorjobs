@@ -3434,7 +3434,7 @@ def _sort_skills(llm, profile: dict, pool, jd_text: str, *, stated=(), keep=()) 
     inferred, hints = [], {}
     for g, items in groups.items():
         for t in items or ():
-            t = str(t).strip()
+            t = _lf.skill_case(str(t).strip())      # written the way their own skills are
             k = _lf._tkey(t)
             if (not k or k in seen or is_requirement(t) or t.count("(") != t.count(")")
                     or (jd and term_present(t, jd))):
