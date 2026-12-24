@@ -8,7 +8,9 @@
 // confidence, combined per application, and application:submitted is announced ONCE per record:
 //
 //   page        the site's thank-you text, in the top page or in ANY frame: the recipe's marker
-//               (0.95) or the model reading the changed page (0.9). Either is enough alone.
+//               (0.95) or the model reading the changed page (0.9). Either is enough alone, but
+//               only after the person's own Submit press in this watch (2026-12-24): with no
+//               press, no thank-you text counts.
 //   network     after the person's own (trusted) click on a submit-like control, a POST / PUT
 //               from the application page that the server answered 2xx (or a 3xx redirect, a
 //               classic form post): a known applicant tracking system's submit endpoint (0.8) or
@@ -48,6 +50,8 @@ const MIN_FILLED = 3;                      // a "reset" needs a form that really
 // began (the job page's "Apply Manually", kept by the page across its steps) is not the person's
 // Submit: it never makes a later step change look like leaving after a send
 const PRE_ARM_MS = 15 * 1000;
+// (2026-12-24) a thank-you page is about the person's Submit only this long after it
+const PAGE_WINDOW_MS = 15 * 60 * 1000;
 
 // --------------------------------------------------------------------------- sites and paths
 
@@ -279,6 +283,9 @@ function createDetector(o) {
     const early = st.early.filter((x) => x.at >= at && x.at - at <= CLICK_WINDOW_MS);
     st.early = [];
     for (const x of early) clickBound(st, x.s, x.at);
+    const pg = st.earlyPage;
+    st.earlyPage = null;
+    if (pg && pg.at >= at && pg.at - at <= CLICK_WINDOW_MS) add(st, pg.e);
   }
   const afterClick = (st) => st.clickAt && now() - st.clickAt <= CLICK_WINDOW_MS;
   function clickBound(st, s, at) {
@@ -335,10 +342,17 @@ function createDetector(o) {
         if (before >= MIN_FILLED && after === 0) add(st, { kind: "form-reset", gone: !!s.gone, where: site });
         break;
       }
-      case "page":
-        add(st, { kind: s.how === "model" ? "page-model" : "page-marker", frame: !!s.frame,
-                  pageUrl: s.pageUrl || "", res: s.res || null });
+      case "page": {
+        // (2026-12-24, Outreach and BioMarin marked Applied with no Submit press: a "thank you"
+        // in a form's intro, a success message the page carries hidden) a thank-you page counts
+        // only after the person's own Submit in this watch. One seen a moment before the click
+        // note is read is kept and counted once the click turns out to have come first.
+        const e = { kind: s.how === "model" ? "page-model" : "page-marker", frame: !!s.frame,
+                    pageUrl: s.pageUrl || "", res: s.res || null };
+        if (st.clickAt && now() - st.clickAt <= PAGE_WINDOW_MS) add(st, e);
+        else st.earlyPage = { e, at: now() };
         break;
+      }
       case "network":
       case "popup":
         maybeLater(st, s);

@@ -39,11 +39,19 @@ const HOME = "https://" + HOST + "/en-US/External/userHome";
 {
   const now = 1_000_000_000, since = now - 60_000;
   const o = { host: HOST, since, now };
-  eq(sentVerdict({ url: DONE, phrase: "Application Submitted" }, o), { how: "url", phrase: "Application Submitted" }, "Workday's completed-application page");
-  eq(sentVerdict({ url: "https://brightwater.myworkdaysite.com/recruiting/x/jobTasks/completed/application" }, o), { how: "url", phrase: "" }, "myworkdaysite too");
-  assert(sentVerdict({ url: "https://evil.example/jobTasks/completed/application" }, o) === null, "only on a Workday host");
-  assert(sentVerdict({ url: "https://" + HOST + "/x/jobTasks/completed/applications-list" }, o) === null, "only that path");
-  eq(sentVerdict({ url: APPLY, success: true, phrase: "" }, o), { how: "marker", phrase: "" }, "the recipe's marker");
+  const pr = now - 3000;                       // the person's Submit press in this watch
+  eq(sentVerdict({ url: DONE, phrase: "Application Submitted", clickedAt: pr }, o), { how: "url", phrase: "Application Submitted" }, "Workday's completed-application page");
+  eq(sentVerdict({ url: "https://brightwater.myworkdaysite.com/recruiting/x/jobTasks/completed/application", clickedAt: pr }, { since, now }), { how: "url", phrase: "" }, "myworkdaysite too");
+  assert(sentVerdict({ url: "https://evil.example/jobTasks/completed/application", clickedAt: pr }, { since, now }) === null, "only on a Workday host");
+  assert(sentVerdict({ url: "https://" + HOST + "/x/jobTasks/completed/applications-list", clickedAt: pr }, o) === null, "only that path");
+  eq(sentVerdict({ url: APPLY, success: true, phrase: "", clickedAt: pr }, o), { how: "marker", phrase: "" }, "the recipe's marker");
+  // (2026-12-24, Outreach and BioMarin) no Submit press in this watch, or the pane on another site:
+  // no marker and no address counts
+  assert(sentVerdict({ url: APPLY, success: true }, o) === null, "a marker with no Submit press");
+  assert(sentVerdict({ url: DONE, phrase: "Application Submitted" }, o) === null, "the completed address with no Submit press");
+  assert(sentVerdict({ url: APPLY, success: true, clickedAt: since - 5000 }, o) === null, "a press from before this watch");
+  assert(sentVerdict({ url: "https://jobs.ashbyhq.com/other/1", success: true, clickedAt: pr }, { host: "jobs.lever.co", since, now }) === null,
+         "the pane on another job's site");
   // Candidate Home right after a Submit press on this site
   const home = { url: HOME, home: true, submitShown: false, clickedAt: now - 3000 };
   eq(sentVerdict(home, o), { how: "home", phrase: "" }, "Candidate Home after the person's Submit");
@@ -108,7 +116,7 @@ function fakePane(P) {
         P.probes++;
         if (P.page === "done") return { url: P.url, success: false, phrase: "Application Submitted Thank you for your interest", home: true, submitShown: false, clickedAt: P.clickedAt };
         if (P.page === "home") return { url: P.url, success: false, phrase: "", home: true, submitShown: false, clickedAt: P.clickedAt };
-        if (P.page === "dialog") return { url: P.url, success: true, phrase: "Application Submitted", home: false, submitShown: false, clickedAt: 0 };
+        if (P.page === "dialog") return { url: P.url, success: true, phrase: "Application Submitted", home: false, submitShown: false, clickedAt: P.clickedAt };
         return { url: P.url, success: false, phrase: "", home: false, submitShown: true, clickedAt: 0 };
       }
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
@@ -176,7 +184,7 @@ const of = (posts, p_) => posts.filter(([p]) => p === p_).map(([, b]) => b);
     assert(s.agent.isReady(7), "still ready");
     assert(!(await w.tick()) && s.agent.isReady(7), "the review page itself is not sent");
     // the person presses the site's Submit (not the bar's Send): the page navigates
-    s.P.url = DONE; s.P.page = "done";
+    s.P.url = DONE; s.P.page = "done"; s.P.clickedAt = Date.now();   // the person's own Submit press
     s.wc().emit("did-navigate");
     await delay(1500);
     const applied = of(s.posts, "/api/autofill/applied");
@@ -221,7 +229,7 @@ const of = (posts, p_) => posts.filter(([p]) => p === p_).map(([, b]) => b);
     const s = setup();
     await s.agent.run(10, { url: APPLY });
     await delay(50);
-    s.P.page = "dialog";
+    s.P.page = "dialog"; s.P.clickedAt = Date.now();
     assert(await s.agent._test.readyWatch().tick(), "sent by the dialog");
     assert(s.progress.some((x) => x.state === "submitted" && x.how === "marker" && x.phrase === "Application Submitted"), "says so");
   }
@@ -312,7 +320,7 @@ const of = (posts, p_) => posts.filter(([p]) => p === p_).map(([, b]) => b);
     await delay(50);
     const w = s.agent._test.readyWatch();
     assert(w && w.recordId === 31, "the paused page is watched");
-    s.P.url = DONE; s.P.page = "done";
+    s.P.url = DONE; s.P.page = "done"; s.P.clickedAt = Date.now();
     s.wc().emit("did-navigate");
     await delay(1500);
     const last = s.progress[s.progress.length - 1];

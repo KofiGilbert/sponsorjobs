@@ -3,8 +3,8 @@
 "What is your desired start date?" is a Month / Day / Year box (MM/DD/YYYY). The plan gave only the
 month (the saved availability, "March"), so the walk typed "03" and nothing else, and the finish
 typed into it three times and left it empty. Now the plan carries the whole date beside its words
-(``when``, autoapply/commonsense.py start_date_when): the saved availability made into one, or with
-nothing saved two weeks from today. A date the plan still gives only part of is the person's, named,
+(``when``, autoapply/commonsense.py start_date_when): the saved availability made into one. With
+nothing saved it is the person's (2026-12-24), never a guessed date. A date the plan still gives only part of is the person's, named,
 never half typed. tests/js/test_start_date_whole.js types all three parts on a real page.
 Made-up values only.
 """
@@ -68,16 +68,15 @@ def test_the_plan_gives_the_saved_month_as_a_whole_date(tmp_path):
     assert all(a.when == want for a in acts.values()) and len(want) == 10
 
 
-def test_nothing_saved_two_weeks_from_today(tmp_path):
+def test_nothing_saved_is_the_persons_never_a_guess(tmp_path):
+    # (2026-12-24, the owner: OpenAI got 01/07/2027 with nothing saved) no start date is guessed
     lib = AnswerLibrary(tmp_path / "answers.db")
     try:
         res = plan_known(_boxes(), KnownContext(library=lib))
     finally:
         lib.close()
-    want = (dt.date.today() + dt.timedelta(days=14)).isoformat()
-    acts = {a.ref: a for a in res.actions}
-    assert set(acts) == {"m", "d", "y"} and not res.left, res
-    assert all(a.when == want and a.value == C.us_date(want) and a.origin == "common_sense" for a in acts.values())
+    assert not res.actions, res
+    assert {f.ref for f in res.left} == {"m", "d", "y"}
 
 
 def test_a_start_date_with_choices_keeps_its_choice(tmp_path):

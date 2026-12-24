@@ -43,7 +43,12 @@ function fakePane(P) {
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
       if (expr.includes("__tailorQuiet.at")) return "5000|complete";
       if (expr.includes("pageSignature")) return P.sent ? { labels: [], success: true } : { labels: ["form"] };
-      if (expr.includes("__sjSubmitAt")) return P.sent ? { success: true, url: P.url + "/confirmation", phrase: "Track your application" } : { url: P.url };
+      // (2026-12-24) "sent" means the person pressed the site's own Submit: the page's press note
+      // carries that time, and a thank-you text with no press is never counted as sent
+      if (expr.includes("__sjSubmitAt")) {
+        if (P.sent && !P.sentAt) P.sentAt = Date.now();
+        return P.sent ? { success: true, url: P.url + "/confirmation", phrase: "Track your application", clickedAt: P.sentAt } : { url: P.url };
+      }
       if (expr.includes("/*sj-highlight*/")) {
         const i = Number(/element\((\d+)\)/.exec(expr)[1]);
         P.lit = i; P.log.push("hl " + i);

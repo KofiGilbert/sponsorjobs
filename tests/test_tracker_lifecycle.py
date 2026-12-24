@@ -290,7 +290,7 @@ def test_the_model_reads_the_confirmation_page(A, monkeypatch):
     assert len(calls) == 1                               # each page is asked about once
     assert _card(c, "gh:lark2")["stage"] == "approved"
     done = {**form, "page_url": "https://boards.greenhouse.io/lark/jobs/2/confirmation", "fields": 0,
-            "text": "Thank you! We have received your application and will be in touch."}
+            "text": "Thank you! We have received your application and will be in touch.", "submitted": True}
     out = c.post("/api/autofill/confirm-check", headers=H, json=done).get_json()
     assert out["verdict"] == "yes" and out["matched"] is True and out["record_id"] == rid
     card = _card(c, "gh:lark2")

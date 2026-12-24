@@ -946,6 +946,19 @@ function createAgent(deps) {
       return await guard((async () => { await ensureScripts(real); return real.executeJavaScript(SENT_PROBE_JS, true); })(), 8000, "sent check");
     } catch (e) { return null; }
   }
+  // (2026-12-24) When the person last pressed a send-type button on this page or an earlier
+  // page of the same site (ms, 0 for none), from both press notes: the site-watch's
+  // (sent_watch.js) and the sent detector's (sent_detect.js). Reading them arms them.
+  async function pressNote(wc) {
+    const real = (wc && wc.__real) || wc;
+    let at = 0;
+    try { const p = await sentProbe(wc); at = Math.max(at, Number(p && p.clickedAt) || 0); } catch (e) { /* the page is changing */ }
+    try {
+      const q = await guard(real.executeJavaScript(require("./sent_detect").CLICK_PROBE_JS, true), 6000, "press note");
+      at = Math.max(at, Number(q && q.clickAt) || 0);
+    } catch (e) { /* the page is changing */ }
+    return at;
+  }
   // (2026-11-19, a real Workday tenant) The person may press the site's own Submit while the bar
   // says Ready to send, or while a job is paused on its page (Home Depot, the same day: the bar
   // said "Paused, not sent" over Workday's "Application Submitted"). The pane is watched from the
@@ -1141,6 +1154,26 @@ function createAgent(deps) {
   const LETTER_BOX_JS = `(function () { const E = window.TailorAutofill;
     return !!(E && E.isLetterBox ? E.isLetterBox(this)
       : /cover.?letter|letter of (interest|motivation)|motivation(al)? letter/i.test(((this.closest("fieldset,[class*=field],label") || this.parentElement || this).innerText || "") + " " + (this.name || "") + " " + (this.id || ""))); })`;
+
+  // (2026-12-24, Mirantis: the resume went into SmartRecruiters' "Upload profile image") what a
+  // file box is when it is NOT the resume's (a photo's, a chat's, a sign-up's, a match-scoring
+  // upload, a box on a job page): "" when it may take the resume (autofill_core resumeBoxNo)
+  const NOT_RESUME_JS = `(function () { const E = window.TailorAutofill;
+    if (E && E.resumeBoxNo) { try { return String(E.resumeBoxNo(this) || ""); } catch (e) { return ""; } }
+    const acc = String(this.getAttribute("accept") || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (acc.length && acc.every((a) => /^(image\\/|\\.(png|jpe?g|jfif|pjpeg|pjp|gif|webp|heic|heif|svg|bmp|tiff?|ico|avif)$)/i.test(a))) return "photo";
+    const own = [this.getAttribute("aria-label"), this.name, this.id, this.title].join(" ");
+    return /(photo|image|picture|avatar|headshot|selfie)/i.test(own) && !/(resume|cv|document)/i.test(own) ? "photo" : ""; })`;
+  // read back: the box holds the file by its name (only then is it "uploaded")
+  const HOLDS_FILE_JS = `(function (n) { try { return !!(this.files && Array.from(this.files).some((f) => f.name === n)); } catch (e) { return false; } })`;
+  const NOT_RESUME_NOTE = {
+    photo: "that box takes a photo, never the resume; left empty",
+    chat: "that box belongs to the site's chat, not the application; never used",
+    signup: "that box belongs to a sign-up beside the application, not the application; never used",
+    match: "that box is the site's match check, not the application; left empty",
+    "job-page": "this is the job page: the resume goes in once the application form is open",
+    side: "that box is beside the application, not part of it; left empty",
+  };
 
   // ---- actions -----------------------------------------------------------------------------
   // Routed by index range to the main frame or the embedded frame it came from. Upload goes
@@ -1534,6 +1567,7 @@ function createAgent(deps) {
   // takes only the cover letter; with none, it stays empty and the step says so.
   async function upload(wc, fr, ctx, index, resumePath, a) {
     const finder = FILE_JS(index);
+    let notResume = "";
     const pick = async (send, objectId) => {
       let letterBox = false;
       try {
@@ -1542,9 +1576,25 @@ function createAgent(deps) {
       } catch (e) { letterBox = false; }
       const wantLetter = !!(a && a.file === "cover_letter");
       if (letterBox) return wantLetter && a.path ? a.path : "";
-      return wantLetter ? "" : ((a && a.path) || resumePath || "");
+      if (wantLetter) return "";
+      try {
+        const r = await send("Runtime.callFunctionOn", { functionDeclaration: NOT_RESUME_JS, objectId, returnByValue: true });
+        notResume = String((r && r.result && r.result.value) || "");
+      } catch (e) { notResume = ""; }
+      if (notResume) return "";
+      return (a && a.path) || resumePath || "";
     };
-    const noFile = (letterBox) => ({ ok: false, note: "the cover letter box takes a cover letter, never the resume; left empty" });
+    const noFile = () => ({ ok: false, note: notResume ? (NOT_RESUME_NOTE[notResume] || NOT_RESUME_NOTE.side)
+                                                       : "the cover letter box takes a cover letter, never the resume; left empty" });
+    // only a box that now holds the file counts as uploaded
+    const heldBack = async (send, objectId, file) => {
+      try {
+        const r = await send("Runtime.callFunctionOn", { functionDeclaration: HOLDS_FILE_JS, objectId, returnByValue: true,
+                                                         arguments: [{ value: require("path").basename(file) }] });
+        return !!(r && r.result && r.result.value);
+      } catch (e) { return false; }
+    };
+    const NOT_HELD = { ok: false, note: "the box did not take the file; inspect it, or use the field's own Upload button" };
     if (ctx) {
       try {
         const send = (m, p) => guard(fr.cdp.send(m, Object.assign({}, p), ctx.sessionId), 6000, "frame");
@@ -1554,6 +1604,7 @@ function createAgent(deps) {
         const file = await pick(send, objectId);
         if (!file) return noFile();
         await guard(fr.cdp.send("DOM.setFileInputFiles", { files: [file], objectId }, ctx.sessionId), 10000, "frame upload");
+        if (!(await heldBack(send, objectId, file))) return NOT_HELD;
         return { ok: true, note: "uploaded" };
       } catch (e) { return { ok: false, note: "upload failed" }; }
     }
@@ -1569,6 +1620,7 @@ function createAgent(deps) {
       const file = await pick((m, p) => cmd(dbg, m, p), objectId);
       if (!file) return noFile();
       await cmd(dbg, "DOM.setFileInputFiles", { files: [file], objectId }, 10000);
+      if (!(await heldBack((m, p) => cmd(dbg, m, p), objectId, file))) return NOT_HELD;
       return { ok: true, note: "uploaded" };
     } catch (e) { return { ok: false, note: "upload failed" }; }
     finally { release(); }
@@ -2389,7 +2441,7 @@ function createAgent(deps) {
             {
               let sg = null;
               try { sg = await signature(wc); } catch (e) { if (e && e.stopped) throw e; sg = null; }
-              if (sg && sg.success) {
+              if (sg && sg.success && (await pressNote(wc)) >= startedAt * 1000 - 1000) {
                 await unlight();
                 await deps.postApp("/api/autoapply/agent/ask/close", { id }).catch(() => null);
                 return { ok: false, reason: "sent" };
@@ -2569,7 +2621,18 @@ function createAgent(deps) {
       // (never while the person is working on it: their own open list stays theirs)
       try { if (!keep && wcNow && !wcNow.isDestroyed()) await guard(wcNow.executeJavaScript("window.TailorAutofill && window.TailorAutofill.closeLists ? window.TailorAutofill.closeLists() : 0", true), 4000, "close"); }
       catch (e) { /* the hand-back goes on */ }
-      const asked = (fields || []).map(String).filter(Boolean).slice(0, 8);
+      let asked = (fields || []).map(String).filter(Boolean);
+      // (2026-12-24, TMEIC on Workable: the stop named 2 of the 6 empty required boxes) every
+      // required box the page still shows empty is named, by its own label, beside the ones handed over
+      if (wcNow && !wcNow.isDestroyed() && (asked.length || !why)) {
+        try {
+          const chk = await guard(wcNow.executeJavaScript("window.TailorAgent && window.TailorAgent.pageCheck ? window.TailorAgent.pageCheck() : null", true), 4000, "check");
+          for (const x of (chk && Array.isArray(chk.required_empty) ? chk.required_empty : []).map(String)) {
+            if (x && !asked.some((a) => sameLabel(a, x))) asked.push(x);
+          }
+        } catch (e) { if (e && e.stopped) throw e; }
+      }
+      asked = asked.slice(0, 8);
       let named = [];
       if (asked.length && wcNow && !wcNow.isDestroyed()) {
         try {
@@ -2580,7 +2643,10 @@ function createAgent(deps) {
       }
       // a field the page could not mark is named by its own question, never its opening notice
       const names = (named.length ? named : asked.map(askOf)).slice(0, 5);
-      const line = why || (names.length ? "Waiting on you for " + wordsUpTo(names[0], 80) + (names.length > 1 ? " and " + (names.length - 1) + " more" : "")
+      // (2026-12-24, TMEIC: "Waiting on you for Reason for leaving or job search? and 4 more") every
+      // box by its own name, never a count
+      const listed = names.map((n, i) => wordsUpTo(n, i ? 50 : 80));
+      const line = why || (names.length ? "Waiting on you for " + (listed.length > 1 ? listed.slice(0, -1).join("; ") + " and " + listed[listed.length - 1] : listed[0])
                                         : "I stopped on this page. Check it, then carry on with the site's own button.");
       feed.close();
       feed.push("stop", "Your turn", "", { state: "parked", detail: line });
@@ -3489,8 +3555,14 @@ function createAgent(deps) {
           if (gs) return gs;
         }
         await ensureScripts(wc);
+        // (2026-12-24, Outreach on Lever: "sent by the person" with no Submit press) the press
+        // notes are armed in every page the run is on, so the person's own Submit is known
+        const pressedAt = await pressNote(wc);
         const sig = (await signature(wc)) || {};
-        if (sig.success) {
+        if (sig.success && !(pressedAt && pressedAt >= startedAt * 1000 - 1000)) {
+          dlog("not-sent", "a thank-you text with no Submit press this run: " + String(url).slice(0, 120));
+        }
+        if (sig.success && pressedAt && pressedAt >= startedAt * 1000 - 1000) {
           feed.close();
           feed.push("sent", "Sent", "and the site confirmed it", { state: "done" });
           progress(recordId, "submitted", "The site confirmed the application.", { steps: step, confirmed: true });
@@ -3503,6 +3575,23 @@ function createAgent(deps) {
         // site's notices or any model step look at it.
         const only = autofillOnly(hostOf(url)) || !!(await learnMail(hostOf(url))).agentOff;
         if (only && !auth(hostOf(url)).guest && (sig.blocker === "auth" || (await pageNow(wc)).wall)) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+        // (2026-12-24, AutoZone on Oracle: the agent typed the email and pressed NEXT on the
+        // email-first page) an email-first or code page is the person's, met before anything is
+        // typed or pressed on it: the run hands it over here, the page watch fills on after
+        if (only) {
+          let pk = "";
+          try { pk = personKind(await wc.executeJavaScript(PERSON_PAGE_JS, true)); } catch (e) { pk = ""; }
+          if (pk === "email-step") {
+            let es = null;
+            try { es = await wc.executeJavaScript("(() => { const T = window.TailorAutofill; const c = T.codeStep ? T.codeStep() : null; if (c && c.ref) return { state: 'code' }; const e = T.emailStep ? T.emailStep() : null; return e && e.ref ? { state: 'self', button: e.button || '' } : null; })()", true); } catch (e) { es = null; }
+            const info = Object.assign({ host: hostOf(url), tick: false }, es || { state: "self" });
+            did1(info.state === "code" ? "Found " + siteOf(url) + "'s code page. The code is yours, so I stopped there"
+              : "Found " + siteOf(url) + "'s email page. That page is yours, so I stopped there");
+            dlog("step " + step + " the email-first page is the person's: the run ends here, nothing typed or pressed");
+            feed.close();
+            return finish({ ok: false, reason: "email-step", email_step: info, handed: true, steps: history.length, url }, true);
+          }
+        }
 
         // 1. the deterministic engine first (not on a sign-in page: the portal account goes
         //    through the brain's placeholders, never the profile fill). At the first sign-in or
@@ -4813,7 +4902,11 @@ function createAgent(deps) {
           // (2026-12-14, The Home Depot) the same control pressed twice with nothing changed: never a
           // third press. Its own link (on the job page, a web page that is no sign-in, account,
           // payment page or LinkedIn) is loaded in the pane once; with none, the page is the person's.
-          if (pressable && !fwd && r && r.ok) {
+          // (2026-12-24, University of Miami) an Apply press the page ignored counts too: its own
+          // link (a new-tab Workday link) is then loaded once, instead of pressing it again and again,
+          // even with a job-alert box on the job page (an Apply link that opens a new tab is the form)
+          const deadApply = !!(r && !r.ok && r.changed === false && r.note === "Apply click did not change the page");
+          if (pressable && !fwd && r && (r.ok || deadApply)) {
             let moved = r.changed === true || (wc.getURL() || "") !== url;
             if (!moved) { await delay(400); moved = (wc.getURL() || "") !== url || String(await wc.executeJavaScript(PAGE_FP_JS, true).catch(() => fpNow)) !== fpNow; }
             const nm = pressName, ck = pressKey;
@@ -4824,7 +4917,7 @@ function createAgent(deps) {
               dlog("step " + step + " " + nm + " changed nothing (" + n + ")");
               if (n >= DEAD_CLICKS) {
                 hashes.pop();
-                if (linkNow && linkNow.href && !linkLoaded.has(ck) && !insideView(v.text) && deps.linkFollowable && deps.linkFollowable(linkNow.href)) {
+                if (linkNow && linkNow.href && !linkLoaded.has(ck) && (!insideView(v.text) || (deadApply && linkNow.newTab)) && deps.linkFollowable && deps.linkFollowable(linkNow.href)) {
                   linkLoaded.add(ck);
                   dlog("step " + step + " " + nm + " changed nothing twice: its own link is loaded in the pane");
                   try { await guard(Promise.resolve(wc.loadURL(linkNow.href)).catch(() => null), 30000, "link"); }

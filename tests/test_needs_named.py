@@ -72,30 +72,33 @@ def test_the_bar_names_the_field_never_a_count_alone():
     # (2026-12-03, the owner: no bare counts, on every needs line) the field by name first
     # (2026-12-03) one sentence, never "?:"
     # (2026-12-10, Walmart) never the bare hand-back: why, and what to do
-    assert got[0] == "How you found the job? I don't have an answer for this. Fill it in here."
+    assert got[0] == "How Did You Hear About Us? I don't have an answer for this. Fill it in here."
     assert got[1] == "Phone Number: I don't have an answer for this. Fill it in here."
     assert got[2] == "Phone Number: I don't have an answer for this. Fill it in here."
     assert got[3] == "I filled it all. Check it, then press Save and Continue"     # Maud's voice (2026-12-17)
     assert got[4] == "I filled it all. Check it, then press Submit"
-    assert got[5] == "How you found the job? I don't have an answer for this. Fill it in here."
+    assert got[5] == "How Did You Hear About Us? I don't have an answer for this. Fill it in here."
     assert got[6] == "I filled it all. Check it, then press Save and Continue"
     for line in got:
         assert "need you" not in line and "Details" not in line and "for you" not in line and "?:" not in line
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
-def test_worked_here_keeps_who_here_is():
-    """(Mass General Brigham, live) "worked here before?: this one is yours" lost the employer."""
-    i = APP.index("  const ASK_SHORT = [")
+def test_a_box_is_named_by_its_own_label():
+    """(Mass General Brigham, live) "worked here before?: this one is yours" lost the employer;
+    (2026-12-24, Schonfeld) a notice-period box was called "start date?". The box's own label."""
+    i = APP.index("  function askShort(q) {")
     j = APP.index("  let GUIDE_MSG = null;", i)
     k = APP.index("  function sentenceJoin(q, rest) {")
     k2 = APP.index("  function allFilledLine(button) {", k)
     src = ("const T = (k, f) => f; const FILL_CTX = { company: 'Mass General Brigham' };\n" + APP[i:j] + APP[k:k2]
-           + "\nprocess.stdout.write(needsLine(1, \"If you are currently working or have worked at one of the Mass General Brigham "
-           "affiliates listed below, please select 'Yes'\", 0));")
+           + "\nprocess.stdout.write(JSON.stringify([needsLine(1, \"If you are currently working or have worked at one of the Mass General Brigham "
+           "affiliates listed below, please select 'Yes'\", 0), needsLine(1, 'What is your notice period?', 0)]));")
     out = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
-    assert out.stdout == "Worked at a Mass General Brigham affiliate? I don't have an answer for this. Fill it in here."
+    got = json.loads(out.stdout)
+    assert got[0].startswith("If you are currently working or have worked at one of the Mass General Brigham affiliates listed...")
+    assert got[1] == "What is your notice period? I don't have an answer for this. Fill it in here."
 
 
 def test_the_page_after_next_ends_like_autofill():

@@ -39,6 +39,23 @@ assert(/innerText/.test(W.PAGE_PROBE_JS) && /submit/.test(W.PAGE_PROBE_JS), "the
   const hit = await w.tick();
   assert(hit && hit.applied && hit.applied.matched, "a submit then a changed page: the model's yes marks it applied");
   eq(asked.length, 2, "a second call, for the new page");
+  eq(asked[1].submitted, true, "the engine is told the person pressed Submit");
+
+  // (2026-12-24, Outreach and BioMarin) a page that reads like a thank-you with no Submit press in
+  // this watch (a form's intro, the pane on another job) is never applied
+  {
+    let c3 = 5_000_000;
+    const a3 = [];
+    const w3 = W.createModelWatch({
+      startUrl: "https://jobs.example.com/job/3", fillUrl: "https://jobs.example.com/apply/3", recordId: 9,
+      read: async () => ({ url: "https://jobs.example.com/apply/3", title: "Apply", text: "Thank you for your interest. First name Email",
+                           fields: 6, submitAt: c3 - 10 * 60 * 1000 }),
+      ask: async (b) => { a3.push(b); return { verdict: "yes", matched: true }; }, now: () => c3, pressed: () => false,
+    });
+    w3.navigated();
+    eq(await w3.tick(), null, "no Submit press: the model's yes is not a send");
+    eq(a3[0].submitted, false, "the engine is told nothing was pressed");
+  }
 
   // leaving the site: the first page elsewhere is still read (a hand-off to a thank-you page), the
   // second one ends the watch

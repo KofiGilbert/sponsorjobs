@@ -108,8 +108,14 @@ function pageKey(p) {
 // person's own Submit the page says the site did not take it (an error, a required field, a
 // server error page), or the page says the job is closed (any time). The bar says so plainly
 // instead of keeping its old line; nothing is marked sent.
+// (2026-12-24, Outreach and BioMarin marked Applied with no Submit press) a "yes" counts only
+// after the person's own Submit in this watch: a send-type press the probe noted since the watch
+// began, or the shell's own note of one (o.pressed()). The engine is told (``submitted``) and
+// marks nothing without it; the watch reports no ``applied`` without it.
+const PRE_ARM_MS = 15 * 1000;
 function createModelWatch(o) {
   const now = o.now || (() => Date.now());
+  const armedAt = now();
   const sites = new Set([siteOf(o.startUrl), siteOf(o.fillUrl)].filter(Boolean));
   const asked = new Set();
   const outside = new Set();
@@ -145,12 +151,14 @@ function createModelWatch(o) {
         asks++;
         changed = false;
         lastSubmit = Math.max(lastSubmit, submitAt);
+        let pressedNow = !!(submitAt && submitAt >= armedAt - PRE_ARM_MS);
+        try { pressedNow = pressedNow || !!(o.pressed && o.pressed()); } catch (e) { /* the shell's own error */ }
         let res = null;
         try {
           res = await o.ask({ url: o.startUrl, page_url: p.url, record_id: o.recordId == null ? null : o.recordId,
-                              title: p.title || "", text: p.text, fields: Number(p.fields) || 0 });
+                              title: p.title || "", text: p.text, fields: Number(p.fields) || 0, submitted: pressedNow });
         } catch (e) { res = null; }
-        if (res && res.verdict === "yes") return { applied: res };
+        if (res && res.verdict === "yes" && pressedNow) return { applied: res };
         if (res && res.verdict === "closed") return { problem: "closed", res };
         if (res && res.verdict === "error" && recent) return { problem: "error", res };
         return null;

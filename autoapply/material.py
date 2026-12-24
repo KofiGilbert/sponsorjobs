@@ -99,6 +99,9 @@ _TYPE = (("full-time", re.compile(r"\bfull[- ]?time\b", re.I)), ("part-time", re
 _SENTENCE = re.compile(r"(?<=[.!?;])\s+|\n+")
 
 
+_PLACE_LINE = re.compile(r"\boffices?\b|\blocations?\b|based (in|out of)|\bjoin (us|our team)? ?(in|at)\b|hubs?\b", re.I)
+
+
 def posting_facts(title: str = "", location: str = "", jd_text: str = "") -> dict:
     """{title, location, type, requirements} from one job posting: its title, the location it
     states, the employment type it names (the first of full-time, part-time, contract,
@@ -119,8 +122,18 @@ def posting_facts(title: str = "", location: str = "", jd_text: str = "") -> dic
             reqs.append(t)
         if len(reqs) >= MAX_REQUIREMENTS:
             break
+    # (2026-12-24, Smarsh: the feed's location said "US - Atlanta" and the posting itself "Join our
+    # Atlanta, or New York office") the posting's own lines about its offices, at most three, so an
+    # office choice the posting leaves open is never decided by the feed's first place
+    places = []
+    for sent in _SENTENCE.split(jd):
+        t = _short(sent.strip(" -*\u2022\t"), 170)
+        if 12 <= len(t) and _PLACE_LINE.search(t) and t.lower() not in {x.lower() for x in places}:
+            places.append(t)
+        if len(places) >= 3:
+            break
     return {"title": _short(title, 120), "location": _short(textguard.clean(str(location or "")).text, 200), "type": kind,
-            "requirements": reqs}
+            "requirements": reqs, "place_lines": places}
 
 
 def _line(f) -> str:

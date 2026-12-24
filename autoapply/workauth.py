@@ -305,6 +305,13 @@ _AUTH = re.compile(
     r"|employment eligibility|legally (work|able to work|authori[sz]ed|eligible|permitted)"
     r"|lawfully (work|employed)|permission to work|legal(ly)? (right|entitled)"
     r"|\b(can|could) you (legally |lawfully )?work\b", re.I)
+# (2026-12-24, OpenAI: "Are you able to work from our US office three days per week?" was answered
+# Yes as work authorization) a question about the place or the schedule, with no legal word, asks
+# where or when the person works, which is theirs to answer.
+_WORKPLACE = re.compile(r"\boffices?\b|on[- ]?site|in[- ]person|hybrid|days? (a|per|each|every) week"
+                        r"|\bschedule|\bshifts?\b|weekends?|overtime|remote(ly)?\b|hours", re.I)
+_LEGAL_WORDS = re.compile(r"legal|lawful|authori[sz]|eligib|entitled|permit|visa|sponsor|right to work"
+                          r"|citizen|immigration|status", re.I)
 _NO_SPONSOR = re.compile(r"without (the )?(need (for|of) |needing |requiring |requirement (for|of) |any )?"
                          r"(visa |employer |company )?sponsor|not (need|require)\w* (visa |any )?sponsor"
                          r"|no (visa )?sponsorship", re.I)
@@ -400,6 +407,8 @@ def classify(question: str) -> str | None:
     sponsor = bool(_SPONSOR.search(q)) or bool(re.fullmatch(
         r"(do you (need|require) )?(visa |immigration |employment )?sponsorship( required| needed| status)?\s*\??\*?", q, re.I))
     auth = bool(_AUTH.search(q))
+    if auth and _WORKPLACE.search(q) and not _LEGAL_WORDS.search(q):
+        auth = False                              # where or when they work, not whether they may
     if auth and _NO_SPONSOR.search(q):
         return "authorized_no_sponsor"
     if auth and sponsor:

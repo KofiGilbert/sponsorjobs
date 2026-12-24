@@ -241,16 +241,15 @@ def test_the_email_step_choice_is_kept_per_site_and_shown_on_memory(A, monkeypat
     assert c.post("/api/autofill/email-step", headers=H, json={"host": "not a host", "choice": "yes"}).status_code == 400
 
 
-def test_the_email_step_types_the_email_in_sight_and_never_presses_anything():
+def test_the_email_step_never_types_or_presses_anything():
+    # (2026-12-24, AutoZone on Oracle: the email typed and NEXT pressed) the page is the person's
     main = _src("shell-electron/main.js")
     turn = _between(main, "async function emailStepTurn(", "\n// ------------------------------------------------------------- an upload box")
-    assert "/api/autofill/email-step?host=" in turn and "armPageWatch(" in turn
-    assert "This site creates a profile with your email. Fill it in for you?" in turn
-    assert '"Tick the check box and press " + btn + ". I\'ll fill the form after."' in turn    # (2026-12-12) the button's own word
+    assert "armPageWatch(" in turn and 'const state = "self";' in turn
+    assert "Sign in or create your account here. I'll fill the form after." in turn
     import re
-    for bad in (r"\.click\(", r"realclick", r"password", r"\botp\b", r"\bcode\b", r"submit"):
+    for bad in (r"\.click\(", r"realclick", r"password", r"\botp\b", r"\bcode\b", r"submit", r"typevisibly", r"typereal", r"typeemailstep"):
         assert not re.search(bad, turn.lower()), bad
-    assert "typeVisibly" in turn and '"Filling: Email"' in turn
     run = _between(main, "async function runAutoApplyOnPane(", "\n// -------")
     assert run.index("emailStep()") > run.index('reason: "not-a-form"')          # a job page is checked first
     assert '"email-step"' in _src("shell-electron/finish.js")                    # the agent never takes it

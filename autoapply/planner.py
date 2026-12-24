@@ -46,7 +46,10 @@ _FACT = re.compile(
     r"|\brefer|hear about|how did you|previously|ever (worked|been)|related to|relative"
     r"|non-?compete|agreement|consent|acknowledg|certif|attest|signature|\bsign\b|agree|terms|privacy"
     r"|language|speak|fluent|licen[cs]e|military|travel|shift|weekend|overtime|commut|located"
-    r"|reside|live in|address|country|state|city", re.I)
+    r"|reside|live in|address|country|state|city"
+    # (2026-12-24, Smarsh: "Which location are you applying for?" = "US - Atlanta" for a Chicago
+    #  applicant; OpenAI's three office days) which office, and days on site, are the person's
+    r"|\blocations?\b|\boffices?\b|on[- ]?site|in[- ]person|hybrid|days (a|per|each) week|remote", re.I)
 
 
 def is_fact_question(label: str) -> bool:
@@ -78,6 +81,8 @@ _CONTACT: list[tuple[str, re.Pattern]] = [
     ("github", re.compile(r"git\s?hub", re.I)),
     ("website", re.compile(r"website|portfolio|personal (site|url|page)|\bblog\b", re.I)),
     ("postal_code", re.compile(r"\bzip\b|postal|post code|postcode", re.I)),
+    # (2026-12-24, AutoZone: County "DuPage" for Chicago 60615) the county of the person's ZIP code
+    ("county", re.compile(r"^\W*(current |home )?county\b|\bcounty\W*$|\bcounty of residence\b", re.I)),
     ("city", re.compile(r"^\W*(current )?city\b|\bcity\W*$|\btown\b", re.I)),
     ("state", re.compile(r"^\W*(state|province|region)\b(?!\s+(your|why|the|any|how|what|whether|if|briefly|clearly|reasons?)\b)|state\s*/\s*province"
                          r"|\b(us |u\.s\. )?state (in which|where|that) you (currently )?(reside|live)"
@@ -102,6 +107,24 @@ _PREFERRED_NAME = re.compile(r"^\W*(preferred|chosen)\s+(first\s+|given\s+)?name
 _NOT_PREFERRED = re.compile(r"last|family|sur ?name|pronoun|pronunciation|phonetic", re.I)
 
 
+# (2026-12-24, Bluesight on Lever: "Please enter your address (Street Address, City, State, Zip
+# Code)" got only "60615") one box that asks for the whole address: it names an address and two or
+# more of its parts, or says full / complete / mailing address. Mirrored in
+# extension/autofill_core.js fullAddress.
+_ADDR_PARTS = (r"\bstreet\b", r"\bcity\b|\btown\b", r"\bstate\b|\bprovince\b", r"\bzip\b|postal|post ?code", r"\bcountry\b")
+_FULL_ADDR = re.compile(r"\b(full|complete|whole|entire)( (home|mailing|postal|residential|street))? address\b", re.I)
+
+
+def full_address(label: str) -> bool:
+    """True for one box that asks for the whole address, street to zip."""
+    lbl = clean_label(label)
+    if not lbl or not re.search(r"\baddress\b", lbl, re.I) or _STREET_EXTRA.search(lbl):
+        return False
+    if _FULL_ADDR.search(lbl):
+        return True
+    return sum(1 for rx in _ADDR_PARTS if re.search(rx, lbl, re.I)) >= 2
+
+
 def contact_key(label: str) -> str:
     """The placeholder key a contact field asks for ("" when it is not one)."""
     # (2026-12-14, Walmart) "Address Line 1 ( Required )": the required marker is form furniture,
@@ -109,6 +132,8 @@ def contact_key(label: str) -> str:
     lbl = clean_label(label)
     if not lbl:
         return ""
+    if full_address(lbl) and not _NOT_ME.search(lbl):
+        return "address"
     for key, rx in _CONTACT[:2]:                  # the person's own current job ("Current company")
         if rx.search(lbl):
             return key
@@ -1810,18 +1835,16 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             hit = generalized(label, ctx)                  # (2026-12-02) answered at another employer
         if qkey0.startswith("@"):
             hit = keyed(ctx, qkey0, hit)                   # (Phase 4) withheld, or this country's
-            # (2026-12-14, Primerica: the model planned "March" for "What is your desired start date?",
-            # a Month / Day / Year box, and the finish typed into it three times) nothing saved: a
-            # whole date two weeks from today, the usual notice (one that passed stays the person's)
-            if not hit and qkey0 == "@start_date" and not f.options and qkey0 not in ctx.withhold:
-                when = commonsense.start_date_when("")
-                out.actions.append(FillAction(f.ref, _op_for(f), value=commonsense.us_date(when), origin="common_sense",
-                                              sensitive=True, when=when))
+            # (2026-12-14, Primerica: the model planned "March" for "What is your desired start date?")
+            # (2026-12-24, the owner, OpenAI got 01/07/2027 with nothing saved) a start date is never
+            # guessed: with nothing saved it is the person's, asked once and remembered
+            if not hit and qkey0 == "@start_date":
+                out.left.append(f)
                 continue
             if not hit and qkey0 in ctx.withhold:
                 out.left.append(f)                         # a stale value: theirs to give again
                 continue
-        if not hit and not so and ctx.education and commonsense.fast_path("education") and commonsense.education_question(label):
+        if not hit and not so and ctx.education and commonsense.fast_path("education") and commonsense.education_question(label, f.options):
             # (2026-11-18) the highest completed degree on the resume: the list's choice for it
             got = commonsense.education_answer(label, f.options, ctx.education, t)
             if got:
@@ -1950,7 +1973,7 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                 else:
                     out.left.append(f)
             continue
-        if ck == "address" and parts_asked and str(ctx.applicant.get("street") or "").strip():
+        if ck == "address" and parts_asked and not full_address(label) and str(ctx.applicant.get("street") or "").strip():
             ck = "street"
         if ck:
             if str(ctx.applicant.get(ck) or "").strip():

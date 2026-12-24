@@ -36,11 +36,11 @@ ungrounded, or legal, is refused.
 
 Common-sense DEFAULTS (the owner: common sense first), each checked here and flagged in Review
 answers like every answer the agent chose: full-time when the posting is full-time or says
-nothing; the office the posting names, else the one in the person's own city or state, else the
-first listed; Yes to a routine condition of the job (overtime, days on site, travel, a shift)
-that the posting itself states. They cite the posting (``source: posting``, ids ``post`` and
-``req1``...) or common sense. Never a default: salary, a reason for leaving, a start date,
-relocation, a consent, anything legal.
+nothing; the office the posting names, else the one in the person's own city or state. They cite
+the posting (``source: posting``, ids ``post`` and ``req1``...) or common sense. Never a default
+(2026-12-24, the owner: no saved answer means the person is asked once, never a guess): salary, a
+reason for leaving, a start date, relocation, travel, days on site, a shift, an office nobody
+named, a consent, anything legal.
 """
 from __future__ import annotations
 
@@ -212,11 +212,10 @@ def default_answer(kind: str, value: str, question: str, options, material) -> t
 
     * employment type: the posting's own type; full-time when the posting says full-time or
       names none;
-    * office: one the posting's location names, else one in the person's own city or state, else
-      the first one listed;
-    * a condition of the job (overtime, days on site, travel, a shift): Yes, and only when the
-      posting itself states that condition. A No, or a condition the posting does not state, is
-      the person's to answer."""
+    * office: the one the posting's location names (only one of those offered), else one in the
+      person's own city or state; any other is the person's to choose;
+    * a condition of the job (overtime, days on site, travel, a shift): the person's to accept,
+      never a default."""
     post = getattr(material, "posting", {}) or {}
     place = getattr(material, "place", {}) or {}
     v = " ".join(str(value or "").split())
@@ -229,27 +228,24 @@ def default_answer(kind: str, value: str, question: str, options, material) -> t
             return True, ("post: employment type " + want) if post.get("type") else "common sense: full-time when the posting names no type", ""
         return False, "", (f"the posting is {want}" if post.get("type") else "the posting names no employment type, so the default is full-time")
     if kind == qclass.OFFICE:
-        if post.get("location") and _names_place(v, post["location"]):
+        # (2026-12-24, Smarsh: "US - Atlanta / US - New York" on the posting) a posting that names
+        # two or more of the offices offered decides none of them: which one is the person's choice
+        said = " ; ".join([str(post.get("location") or "")] + [str(x) for x in (post.get("place_lines") or [])])
+        named = [o for o in opts if _place_words(o) and _names_place(o, said)]
+        if post.get("location") and _names_place(v, post["location"]) and len(named) < 2:
             return True, "post: location " + str(post["location"])[:80], ""
         city, state = place.get("city") or "", place.get("state") or ""
         if (city and _has(_n(v), _n(city))) or (state and (_has(_n(v), _n(state)) or (place.get("code") and re.search(r"(^|[\s,(-])" + re.escape(str(place["code"])) + r"($|[\s,)-])", v)))):
             return True, "loc: the person's own city or state", ""
-        if opts and _n(opts[0]) == _n(v):
-            return True, "common sense: the first office listed (none matches the posting or the person's city)", ""
-        if not post.get("location") and not city and not opts:
-            return True, "common sense: no location is known for the posting or the person", ""
-        return False, "", ("pick the office the posting names (" + str(post.get("location") or "none stated")[:80]
-                           + "), else the one in the person's city or state, else the first one listed")
+        # (2026-12-24, Smarsh: "US - Atlanta" for a Chicago applicant, the first office listed) an
+        # office neither the posting nor the person names is the person's to choose
+        return False, "", ("only the office the posting names (" + str(post.get("location") or "none stated")[:80]
+                           + ") or one in the person's own city or state; any other is the person's to choose")
     if kind == qclass.CONDITION:
-        asked = qclass.condition_names(question)
-        reqs = [(f.id, f.data.get("requirement") or "") for f in getattr(material, "facts", []) or []
-                if f.kind == "posting" and f.data.get("requirement")]
-        hit = next((fid for fid, text in reqs if asked & qclass.condition_names(text)), "")
-        if not hit:
-            return False, "", "the posting does not state this as a condition of the role, so it is the person's to answer"
-        if not _YES.match(v):
-            return False, "", "only Yes is a default here (the posting states it); a No is the person's to say"
-        return True, hit + ": the posting states it", ""
+        # (2026-12-24, the owner: OpenAI's office three days, Whoop's four days in Boston, TMEIC's
+        # travel, all answered Yes with nothing saved) a condition of the job is the person's to
+        # accept, whatever the posting says: only their saved answer gives it
+        return False, "", "a condition of the job (days in the office, travel, a shift, overtime) is the person's to accept; with no saved answer it is theirs"
     return False, "", "no default for this question"
 
 
@@ -411,6 +407,13 @@ def _check(action: dict, question: str, options=(), material=None, *, saved: boo
     if filler and not _NONE_WORD.match(value):
         return Verdict(False, "that is filler, not an answer. Leave an optional box empty; a required one "
                        "is the person's (needs-answers).", klass)
+    if op == "type" and len(value) > 60:
+        # (2026-12-24, Smarsh: "I have no formal Product Manager title, so I can't claim years of
+        # hands-on PM") a written answer presents the person's real material positively
+        from autoapply.drafts import disclaims
+        if any(disclaims(x) for x in re.split(r"(?<=[.!?])\s+", value)):
+            return Verdict(False, "a written answer argues for the person: say what their real experience shows, "
+                           "positively, and never a gap, a missing title or a disclaimer.", klass)
     src, ev = m["source"], m["evidence"]
     yes = lambda **kw: Verdict(True, klass=kw.pop("klass", klass or m["class"]), source=kw.get("source", src),   # noqa: E731
                                evidence=kw.get("evidence", ev))

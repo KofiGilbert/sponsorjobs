@@ -90,6 +90,18 @@
     return CAPTCHA_RE.test(String(attrOf(f, "src") || "") + " " + String(attrOf(f, "title") || ""));
   }
   // An ancestor test that crosses shadow boundaries (host -> shadow root -> child).
+  // (2026-12-24, Mirantis on SmartRecruiters: Next is a button inside <spl-button>'s shadow root and
+  // its words a light-DOM <span> slotted into it; the span the press hits is drawn INSIDE the button,
+  // never over it, and "covered by span" held the run on Next to the cost cap) the flat tree: a slotted
+  // node belongs to the slot it is drawn in
+  function slottedInside(outer, inner) {
+    for (let n = inner, i = 0; n && i < 40; i++) {
+      if (n === outer) return true;
+      n = n.assignedSlot || n.parentNode || null;
+      if (n && n.nodeType === 11 && n.host) n = n.host;
+    }
+    return false;
+  }
   function composedContains(outer, inner) {
     for (let n = inner; n; ) {
       if (n === outer) return true;
@@ -393,6 +405,7 @@
     const flags = [];
     if (isRequired(el)) flags.push("required");
     if (isDisabled(el)) flags.push("disabled");
+    { const w = widgetOf(el, true); if (w) flags.push("widget=" + w); }
     const tail = flags.length ? " " + flags.join(" ") : "";
     if (kind === "button" || kind === "a" || CLICK_ROLES.test(kind)) {
       const text = textOf(el);
@@ -809,7 +822,7 @@
       hit = (r.elementFromPoint ? r.elementFromPoint(x, y) : null) || viewOf(el).document.elementFromPoint(x, y);
     } catch (e) { hit = null; }
     if (!hit) return null;                        // off screen: not a cover, the click still lands
-    if (hit === el || composedContains(el, hit) || composedContains(hit, el)) return null;
+    if (hit === el || composedContains(el, hit) || composedContains(hit, el) || slottedInside(el, hit)) return null;
     const lab = hit.closest && hit.closest("label");
     if (lab && (controlOfLabel(lab) === el)) return null;
     const myLab = labelFor(el) || (el.closest && el.closest("label"));
@@ -874,6 +887,26 @@
   }
   const optionList = (opts) => opts.slice(0, 12).map((o) => cleanText(o.textContent).slice(0, 40)).join(", ");
 
+  // (2026-12-24, Smarsh on Lever: "Will you require visa sponsorship?" drawn as two checkboxes, Yes
+  // and No; the saved answer, typed onto the box, was refused as "use click" five steps running) an
+  // answer typed or picked on a choice box is the choice of its group whose own words ARE the
+  // answer: that one is pressed (and read back), never a guess at a near one.
+  function groupChoice(el, want) {
+    try {
+      if (!isToggleInput(el) || !el.name) return null;
+      const w = norm(want);
+      if (!w) return null;
+      const scope = el.form || rootOf(el);
+      const box = Array.from(scope.querySelectorAll("input[type=" + String(el.type).toLowerCase() + "]")).filter((o) => o.name === el.name);
+      if (box.length < 2) return null;
+      const words = (o) => {
+        const lab = (o.labels && o.labels[0]) || (o.closest && o.closest("label"));
+        return norm(lab ? cleanText(lab.innerText != null ? lab.innerText : lab.textContent) : "") || norm(o.value || "");
+      };
+      const hits = box.filter((o) => words(o) === w || norm(o.value || "") === w);
+      return hits.length === 1 ? hits[0] : null;
+    } catch (e) { return null; }
+  }
   async function doClick(el, opts) {
     if (tagOf(el) === "LABEL") { const c = controlOfLabel(el); if (c) el = c; }
     if (tagOf(el) === "SELECT") return { ok: false, note: "use select", changed: false };
@@ -967,7 +1000,15 @@
     const type = tag === "INPUT" ? String(el.type || "text").toLowerCase() : "";
     if (tag === "SELECT") return { ok: false, note: "use select", changed: false };
     if (type === "file") return { ok: false, note: "use upload", changed: false };
-    if (type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(norm(attrOf(el, "role")))) return { ok: false, note: "use click", changed: false };
+    if (type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(norm(attrOf(el, "role")))) {
+      const pick = groupChoice(el, text);
+      if (pick) {
+        // the answer's own choice, read back: the model is told it holds, so it never "corrects" it
+        const r = pick.checked ? { ok: true, changed: false } : await doClick(pick, {});
+        return r && r.ok && pick.checked ? Object.assign({}, r, { note: "the choice that matches this answer is ticked; leave the group as it is" }) : r;
+      }
+      return { ok: false, note: "use click", changed: false };
+    }
     if (isDisabled(el) || el.readOnly) return { ok: false, note: "disabled", changed: false };
     const before = fingerprint();
     try { if (el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "nearest" }); } catch (e) { /* fine */ }
@@ -1049,6 +1090,12 @@
     }
     const type = tagOf(el) === "INPUT" ? String(el.type || "").toLowerCase() : "";
     if (type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(norm(attrOf(el, "role")))) {
+      const pick = groupChoice(el, want);
+      if (pick) {
+        // the answer's own choice, read back: the model is told it holds, so it never "corrects" it
+        const r = pick.checked ? { ok: true, changed: false } : await doClick(pick, {});
+        return r && r.ok && pick.checked ? Object.assign({}, r, { note: "the choice that matches this answer is ticked; leave the group as it is" }) : r;
+      }
       return { ok: false, note: "use click", changed: false };
     }
     const E = T();
@@ -1185,6 +1232,26 @@
     return { ok: true, note: y0 === y1 ? "already at the " + (sign < 0 ? "top" : "bottom") : "", changed: false };
   }
 
+  // What an element belongs to when it is not the application: "chat" | "signup" | "" (autofill_core
+  // notApplication; a plain side box such as the site's search is the view's own business).
+  function widgetOf(el, cheap) {
+    const E = T();
+    let w = "";
+    // the view marks chats only (read from the elements' own names, cheap on every line); an action
+    // is checked in full (a sign-up's group is read from its words)
+    try { w = !E ? "" : cheap ? (E.chatWidget && E.chatWidget(el) ? "chat" : "") : E.notApplication ? String(E.notApplication(el) || "") : ""; }
+    catch (e) { w = ""; }
+    return w === "chat" || w === "signup" ? w : "";
+  }
+  const CLOSE_WORDS = /^(close|close (chat|chatbot|window|dialog)|minimi[sz]e|dismiss|hide|no,? thanks|not now|end chat|\u00d7|x)\b/i;
+  function closeControl(el) {
+    const words = cleanText(textOf(el) || "");
+    return CLOSE_WORDS.test(words) || /\b(close|minimi[sz]e|dismiss)\b/i.test(attrOf(el, "aria-label") || "");
+  }
+  const WIDGET_NOTE = {
+    chat: "refused: that is the site's chat or chatbot, never the application. Leave it (close it only if it covers the page) and use the page's own form; if the chat is the only way to apply, report blocked needs-person",
+    signup: "refused: that is a talent community, newsletter or job alert sign-up, never the application. Leave it and use the application form",
+  };
   async function act(action) {
     action = action || {};
     const op = String(action.op || "").toLowerCase();
@@ -1198,6 +1265,14 @@
     const el = element(action.index);
     if (!el) return { ok: false, note: "no such index", changed: false };
     if (!el.isConnected) return { ok: false, note: "element gone", changed: false };
+    // (2026-12-24, University of Miami on Phenom: the run opened the recruiting chatbot, pressed
+    // "I'm interested" and typed the person's first name there) a chat, a chatbot, a talent
+    // community or newsletter sign-up is never the application: nothing in one is pressed, typed
+    // into or picked, only its own Close when it covers the page
+    const away = widgetOf(el);
+    if (away && !(op === "click" && closeControl(el))) {
+      return { ok: false, note: WIDGET_NOTE[away] || WIDGET_NOTE.chat, changed: false, widget: away };
+    }
     try {
       if (op === "click") return await doClick(el, { force: !!action.force, plain: !!action.plain });
       if (op === "type") return await doType(el, action.text, { answer: !!action.answer, plain: !!action.plain });
@@ -1380,7 +1455,9 @@
         if (on) continue;
         const g = groupOf(el);
         const lg = g && (g.querySelector("legend") || (attrOf(g, "aria-labelledby") ? byId(g, attrOf(g, "aria-labelledby")) : null));
-        const lab = cleanLabel(lg ? lg.textContent : (g && attrOf(g, "aria-label")) || labelOf(el)).slice(0, 80) || kind;
+        // (2026-12-24, Smarsh: the stop line read "answer 'Yes'") a group with no legend is named by
+        // its question above the choices (groupLabel), never by one choice's own word
+        const lab = cleanLabel(lg ? lg.textContent : (g && attrOf(g, "aria-label")) || groupLabel(el) || labelOf(el)).slice(0, 80) || kind;
         if (!seen.has(lab)) { seen.add(lab); empty.push(lab); }
         continue;
       }

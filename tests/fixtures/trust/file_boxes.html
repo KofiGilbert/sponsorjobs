@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply (file boxes fixture)</title></head>
+<body>
+<!-- (2026-12-24, Mirantis, Pella, PayPal) made-up page: a profile photo box, a chat widget's
+     attachment box, a "how well you match" box, and the real resume box. Only the last is the resume's. -->
+<form>
+<div class="photo"><label for="ph">Upload profile image</label><input type="file" id="ph" accept="image/*"></div>
+<div class="match-widget"><label for="mt">Upload your resume to see how well you match</label><input type="file" id="mt"></div>
+<label for="fn">First name</label><input id="fn">
+<label for="ln">Last name</label><input id="ln">
+<label for="em">Email</label><input type="email" id="em">
+<label for="cv">Resume/CV</label><input type="file" id="cv" accept=".pdf,.doc,.docx">
+<button type="submit">Submit application</button>
+</form>
+<div class="oda-chat-widget" id="chat"><div class="oda-chat-conversation" role="log">Ask Me Something</div>
+  <label for="ca">Attach</label><input type="file" id="ca"><input id="cm" aria-label="Type a message"></div>
+</body></html>

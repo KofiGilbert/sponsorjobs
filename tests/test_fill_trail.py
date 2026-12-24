@@ -164,7 +164,7 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     # (with #398) "One for you: <the field>. I've pointed to it." + the hand-over note
     code = "\n".join([
         "const T = (k, f) => f;",
-        _fn(APP, "  const ASK_SHORT = ["), _fn(APP, "  function askShort(q) {"),
+        _fn(APP, "  function askShort(q) {"),
         _fn(APP, "  function sentenceJoin(q, rest) {"), _fn(APP, "  function yoursWhy(d) {"), _fn(APP, "  function needsLine(n, label, i, d) {"), _fn(APP, "  function allFilledLine(button) {"),
         _fn(APP, "  function needsNote(d) {"), _fn(APP, "  function needsLineFor(n, label, i, d) {"),
         APP[APP.index("  const REASON_WORDS = {"):APP.index("  // one item of Maud's needs list")],
@@ -183,7 +183,7 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     # (the owner) honest: what it could not work, the answer it meant, then the pointer
     # (2026-12-03, the owner) the field by name first, never a count
     # (2026-12-03) one sentence: never "?:"
-    assert out[0] == "How you found the job? I couldn't work this list. Please pick Job Board \u2192 LinkedIn here."
+    assert out[0] == "How Did You Hear About Us? I couldn't work this list. Please pick Job Board \u2192 LinkedIn here."
     # (2026-12-10, Walmart) never "this one's yours": why, and what to do
     assert out[1] == "Phone Number: I don't have an answer for this. Fill it in here."
     assert out[2] == "I filled it all. Check it, then press Save and Continue"      # Maud's voice (2026-12-17)
@@ -194,7 +194,7 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     assert out[6] == "Email address: check this answer here and change it if it's wrong."
     # (2026-12-12, Braze) a saved-answers-only question says so, never "I couldn't work this list";
     # a note with its own words keeps them
-    assert out[7] == "How you found the job? No saved answer. Pick it here."
+    assert out[7] == "How Did You Hear About Us? No saved answer. Pick it here."
     assert out[8] == "Phone Number: the site kept an old answer."
     # (2026-12-14, The Home Depot's State) a wrong pick that would not come off names the answer meant,
     # once, never only "I picked the wrong choice and couldn't undo it"

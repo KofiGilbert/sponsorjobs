@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Easy apply</title></head><body>
+<!-- Mirantis on SmartRecruiters: Next is a button in a shadow root; its words are a slotted span -->
+<form><label>First name <input name="first" value="Kofi"></label>
+<spl-button id="nx"><span>Next</span></spl-button></form>
+<script>
+customElements.define("spl-button", class extends HTMLElement {
+  constructor() { super(); const r = this.attachShadow({ mode: "open" });
+    r.innerHTML = '<button type="button" style="padding:10px 20px"><slot></slot></button>';
+    r.querySelector("button").addEventListener("click", () => { document.body.dataset.next = "pressed"; }); }
+});
+</script></body></html>

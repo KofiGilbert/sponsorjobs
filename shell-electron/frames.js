@@ -122,7 +122,17 @@ async function uploadInFrame(cdp, ctx, refs, filePath) {
       }, ctx.sessionId);
       const objectId = r && r.result && r.result.objectId;
       if (!objectId) continue;
+      // (2026-12-24) never a photo's, a chat's or a match check's box; and only a box read back
+      // holding the file counts (the same rules as the top page, main.js cdpUploadFiles)
+      const no = await cdp.send("Runtime.callFunctionOn", { objectId, returnByValue: true,
+        functionDeclaration: "function () { const E = window.TailorAutofill; try { return E && E.resumeBoxNo ? String(E.resumeBoxNo(this) || '') : ''; } catch (e) { return ''; } }" },
+        ctx.sessionId).catch(() => null);
+      if (no && no.result && no.result.value) continue;
       await cdp.send("DOM.setFileInputFiles", { files: [filePath], objectId }, ctx.sessionId);
+      const held = await cdp.send("Runtime.callFunctionOn", { objectId, returnByValue: true, arguments: [{ value: require("path").basename(filePath) }],
+        functionDeclaration: "function (n) { try { return !!(this.files && Array.from(this.files).some((f) => f.name === n)); } catch (e) { return false; } }" },
+        ctx.sessionId).catch(() => null);
+      if (!(held && held.result && held.result.value)) continue;
       done++;
     } catch (e) { /* leave this one for the person */ }
   }

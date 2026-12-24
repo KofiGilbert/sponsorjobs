@@ -14,6 +14,7 @@ function fakeWc(url) {
     executeJavaScript: async (expr) => {
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
       if (expr.includes("__tailorQuiet.at")) return "5000|complete";
+      if (expr.includes("__sjSubmitWatch")) return { clickedAt: Date.now() };   // (2026-12-24) the person's Submit press, before the thank-you
       if (expr.includes("pageSignature")) return { success: true };
       return true;
     },
