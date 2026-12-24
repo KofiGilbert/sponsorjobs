@@ -181,7 +181,7 @@ def test_sections_save_refuses_while_a_session_is_open(monkeypatch):
     client = app.app.test_client()
     r = client.post("/api/profile/sections", json=EDIT)
     assert r.status_code == 409
-    assert "autosave" in r.get_json()["error"]
+    assert "Close the resume" in r.get_json()["error"]
 
 
 def test_empty_rows_are_dropped_not_saved(monkeypatch, tmp_path):
