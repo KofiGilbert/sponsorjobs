@@ -120,11 +120,11 @@ def test_the_words_per_reason():
 
 # --------------------------------------------------------------------------- every page
 @pytest.mark.parametrize("snippet", [
-    'grid?.insertAdjacentElement("afterbegin", planCard("ideas", planReason(err)));',   # Projects ideas
+    'grid?.insertAdjacentElement("afterbegin", card);',   # Projects ideas
     'else if (!planToast("ideas", err)) toast(',                                         # More ideas
-    'if (planPut($("#projLearnCard"), "learn", err)) return;',                           # Learn it
+    'if (planPut($("#projLearnCard"), "learn", err)) { planFill($("#projLearnCard .plan-card")); return; }',                           # Learn it
     'if (!planToast("learn", err)) toast(',                                              # Learn check
-    'if (planPut($("#projQuizCard"), "quiz", err)) return;',                             # Defend it
+    'if (planPut($("#projQuizCard"), "quiz", err)) { planFill($("#projQuizCard .plan-card")); return; }',                             # Defend it
     'if (!planToast("quiz", err)) toast(',                                               # quiz submit
     'if (!planPut(ansBox, "coach", err, true))',                                         # build coach
     'if (planPut(box, "gaps", e, true)) { btn.hidden = true; return; }',                 # Jobs gaps plan
@@ -189,3 +189,11 @@ def test_every_new_string_in_every_language_and_plain():
         assert en[key] == text, key
     for key, text in re.findall(r'"(plan\.keep\.[a-zA-Z]+)", "([^"]+)"\]', PARTS_BLOCK):
         assert en[key] == text, key
+
+
+def test_a_card_alone_on_the_page_sits_in_the_middle():
+    # (Kofi, 2026-12-24) never stuck to the top of an empty page
+    assert "function planFill(card)" in APP_JS
+    assert "if (!IDEAS.ideas.length) planFill(card);" in APP_JS
+    css = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
+    assert ".plan-fill {" in css and "justify-content: center" in css
