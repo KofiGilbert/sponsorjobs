@@ -252,6 +252,60 @@ def test_ideas_fall_back_to_profile_then_typed_role(client, monkeypatch):
     assert c.post("/api/projects/ideas", json={"refresh": True}).get_json()["ideas"]
 
 
+def test_idea_skills_are_short_names_never_cut_mid_word(client):
+    """A skill chip is a short name. A phrase from the model keeps its head at a word boundary
+    (never "uncertainty q"); short names pass through unchanged; nothing usable left is dropped."""
+    A, _ = client
+    raw = {"title": "Risk simulator", "skills": [
+        "Monte Carlo simulation and uncertainty quantification", "Python", "A/B testing",
+        "data integration from APIs and databases", "Feature engineering (pandas, scikit-learn)",
+        "Supercalifragilisticexpialidociousnessisms", "python", "dbt"]}
+    i = A._clean_idea(raw, [], "")
+    assert i["skills"] == ["Monte Carlo simulation", "Python", "A/B testing", "data integration",
+                           "Feature engineering"]
+    words = {w for k in raw["skills"] for w in k.split()}
+    for k in i["skills"]:
+        assert len(k) <= 32 and all(w in words for w in k.split())   # whole words only
+    short = A._clean_idea({"title": "T", "skills": ["Python", "Monte Carlo", "dbt", "Data catalog"]},
+                          [], "")
+    assert short["skills"] == ["Python", "Monte Carlo", "dbt", "Data catalog"]
+
+
+def test_ideas_target_is_the_last_resume_with_its_job_terms(client, monkeypatch):
+    """A saved resume keeps its job description as ``jd_text``: the target is that resume's job
+    and the skills its JD names, so the gaps (and Best match) show."""
+    A, c = client
+    import ui.github_publish as G
+    monkeypatch.setattr(G, "FETCH", FakeGitHub(search_status=0))
+    A._memory().save("default", {"skills": {"Data": "Python, Excel"},
+                                 "experience": [{"org": "Acme", "roles": [{"title": "Intern"}]}]}, {}, [])
+    recs = A._records()
+    recs.add("Data Engineer", "Bank", 0.8, "", jd_label="Data Engineer",
+             data={"jd_text": "We need SQL, Airflow, Docker and Python."})
+    recs.close()
+    role, terms, source = A._project_target()
+    assert role == "Data Engineer" and source == "job" and {"SQL", "Airflow"} <= set(terms)
+    d = c.post("/api/projects/ideas", json={}).get_json()
+    assert d["source"] == "job" and any(i["gaps"] for i in d["ideas"])
+
+
+def test_ideas_target_falls_back_to_a_resume_still_being_built(client, monkeypatch):
+    """No saved resume yet: the newest resume in the resume chat (its role and JD) is the target,
+    before the profile."""
+    A, c = client
+    A._memory().save("default", {"experience": [{"org": "Acme", "roles": [{"title": "Data Analyst"}]}]}, {}, [])
+    A._session_store().save("cvabc", {"role": "Quant Analyst", "company": "Fund"},
+                            {"role": "Quant Analyst", "jd": "Monte Carlo, Python and SQL required."})
+    role, terms, source = A._project_target()
+    assert role == "Quant Analyst" and source == "job" and "SQL" in terms
+    # a typed role keeps the job terms only when it is that same role
+    assert A._project_target("quant analyst")[1:] == (terms, "job")
+    assert A._project_target("Backend Engineer")[1:] == ([], "typed")
+    # no resume at all: the profile's latest title, no job terms
+    A._session_store().delete("cvabc")
+    assert A._project_target() == ("Data Analyst", [], "profile")
+
+
 def test_search_examples_never_invents(monkeypatch):
     import ui.github_publish as G
     monkeypatch.setattr(G, "FETCH", FakeGitHub(search={"items": []}))
