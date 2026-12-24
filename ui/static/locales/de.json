@@ -1397,7 +1397,7 @@
   "chat.download": "Lebenslauf herunterladen",
   "chat.recordNote": "Als Verlauf behalten. Die Stelle ist geschlossen.",
   "outage.offline.h": "Du bist offline",
-  "outage.offline.p": "SponsorJobs schreibt mit dem echten Modell und braucht dafür eine Verbindung. Stelle die Verbindung wieder her und versuche es erneut.",
+  "outage.offline.p": "Verbinde dich wieder mit dem Internet und versuche es erneut.",
   "outage.noAccount.h": "Dein kostenloses Konto konnte nicht eingerichtet werden",
   "outage.noAccount.p": "Aus diesem Netzwerk kamen heute zu viele neue Anmeldungen, oder der Dienst ist ausgelastet. Versuche es später noch einmal.",
   "outage.noKey.h": "Verbinde deinen AI-Schlüssel",
