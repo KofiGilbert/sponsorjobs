@@ -256,7 +256,7 @@
       const gen = ++W.pngGen;
       const pre = new Image();
       pre.onload = () => { if (gen !== W.pngGen) return; img.src = url; img.dataset.src = url; img.hidden = false; placeBoxes(); };
-      pre.onerror = () => { if (gen === W.pngGen) toast(T("ws.pageFail", "The page picture did not load. Try again.")); };
+      pre.onerror = () => { if (gen === W.pngGen) toast(T("ws.pageFail", "Your resume preview didn't load. Try again.")); };
       pre.src = url;
     }
     img.alt = T("ws.pageAlt", "Your resume, page 1, exactly as it will be sent");
@@ -762,8 +762,8 @@
     if (W.cmp && W.cmp.id === id) { endCompare(); return; }
     let r = null;
     try { r = await getJSON("/api/session/version_compare?id=" + encodeURIComponent(id)); }
-    catch (e) { toast(e.message || T("ws.cmpFail", "Could not compare. Try again.")); return; }
-    if (!r || r.ok === false) { toast((r && r.error) || T("ws.cmpFail", "Could not compare. Try again.")); return; }
+    catch (e) { toast(e.message || T("ws.cmpFail", "Couldn't compare the versions. Try again.")); return; }
+    if (!r || r.ok === false) { toast((r && r.error) || T("ws.cmpFail", "Couldn't compare the versions. Try again.")); return; }
     closeEditor(true); hideTools();
     W.sel = null; W.term = null; W.kw = null;
     W.cmp = { id, name: vName((W.versions || []).find(v => v.id === id) || r), lines: r.lines || [] };
@@ -889,7 +889,7 @@
     if (btn) btn.setAttribute("aria-busy", "true");
     let st = null;
     try { st = await B().api("/api/cv/live/trim/restore", { id }); }
-    catch (e) { toast(e.message); }
+    catch (e) { toast(e.message || T("ws.putBackFail", "Couldn't put that line back. Try again.")); }
     if (btn) btn.removeAttribute("aria-busy");
     if (!st) return;
     if (st.put_back_ok === false && st.put_back_error) toast(st.put_back_error);
@@ -1775,7 +1775,7 @@
     catch (e) { r = { ok: false, error: e.noRoute ? T("ws.notHere", "This needs a newer engine.") : e.message }; }
     W.busy = null;
     if (W.sel !== ref) return;
-    if (!r || !r.ok) { showTools(); pop(r && r.error ? r.error : T("ws.tryAgain", "That did not work. Try again."), true); return; }
+    if (!r || !r.ok) { showTools(); pop(r && r.error ? r.error : T("ws.tryAgain", "That didn't work. Try again."), true); return; }
     W.prop = { ref, kind, before: b.text, draft: null, inBox: false };
     openEditor(ref, r.text);
   }
@@ -1803,7 +1803,7 @@
     W.busy = null;
     paintFix(); paintMeter();
     if (!W.ed || W.ed.ref !== ref) return;
-    if (!r || !r.ok) { pop(r && r.error ? r.error : T("ws.tryAgain", "That did not work. Try again."), true); return; }
+    if (!r || !r.ok) { pop(r && r.error ? r.error : T("ws.tryAgain", "That didn't work. Try again."), true); return; }
     W.prop = { ref, kind: "shorten", before: d.text, draft: Object.assign({}, d), inBox: true };
     delete W.drafts[ref];
     W.ed.anchor = { text: r.text, caret: r.text.length };
@@ -1880,7 +1880,7 @@
     hideTools();
     pushUndo({ undo: () => unhideLine(ref), redo: () => { const r = refFor(ref, text); return r ? hideLine(r) : false; } });
     paint();
-    popUndo(T("ws.hidden", "Line hidden. It is in Jobs and projects."), null, box);
+    popUndo(T("ws.hidden", "Line hidden. Find it under Jobs and projects to show it again."), null, box);
     return true;
   }
 
@@ -1933,7 +1933,7 @@
     const r = await fitCheck(ref, c.before);
     if (r && r.ok !== false && !r.fits) {
       W.sel = ref; paintBoxes();
-      pop(T("ws.origNoFit", "Your original words are longer than this line's space now. Shorten something first."), true);
+      pop(T("ws.origNoFit", "Your original words no longer fit. Shorten something first."), true);
       return;
     }
     delete W.drafts[ref];

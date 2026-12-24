@@ -134,7 +134,7 @@ def test_a_linkedin_link_is_never_fetched(client, monkeypatch):
                     json={"jd": "https://www.linkedin.com/jobs/view/4012345678/"})
     body = r.get_json()
     assert r.status_code == 422 and body["need_text"] is True
-    assert body["error"] == "I can't open LinkedIn links. Paste the job description here."
+    assert body["error"] == "LinkedIn links can't be opened. Paste the job description instead."
     assert not any("linkedin" in u for u in client.net.asked)
 
 

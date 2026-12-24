@@ -53,8 +53,7 @@ def _no_fake(text: str) -> None:
     resume they might send to an employer. CLAUDE.md section 13."""
     if str(text or "").startswith("[fake:"):
         raise BrokerUnavailable(
-            "Tailor's AI is not configured with a real model, so it cannot write your "
-            "resume. Check your API key in Settings, then try again.",
+            "Something went wrong on our side. Try again later.",
             "no_key")
 
 
@@ -84,10 +83,10 @@ def _log_usage(payload: dict, out: dict) -> None:
 # (2026-12-08) the plan's AI allowance is used up (the broker's 402 "token_cap"): told as AI used,
 # not as resumes (the owner hit it on Projects ideas and was told his resumes ran out). No own-key
 # talk: the official app has no own key (the free trial decision, 2026-12-08).
-AI_LIMIT_TEXT = "You've used the AI included in your plan for now. It refills when your plan renews."
+AI_LIMIT_TEXT = "Your plan is used up for now. It renews with your next payment."
 # The free trial (2026-12-08): no monthly free plan, one trial of 3 tailored resumes or 7 days,
 # started by confirming an email. The broker refuses AI with 402 and one of these reasons.
-TRIAL_START_TEXT = "Confirm your email to start your free trial: 3 tailored resumes or 7 days."
+TRIAL_START_TEXT = "Confirm your email to start your free trial."
 TRIAL_ENDED_TEXT = "Your free trial has ended. Choose a plan to keep going."
 # A plan that was cancelled ("paid_before", 2026-12-09): the same words as its dialog, never the
 # trial's. The broker's refusal still says reason "trial_ended"; its text (or the account's
@@ -103,7 +102,7 @@ def is_cancelled_refusal(text: str = "", ended_reason: str = "") -> bool:
 PAID_ONLY_TEXT = "This comes with a plan."
 # The trial keeps the AI its 3 resumes need: once its share for Maud's chat is spent the broker
 # refuses her chat with 402 "trial_chat_used". Maud says so in one line; the resumes still work.
-TRIAL_CHAT_USED_TEXT = "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting."
+TRIAL_CHAT_USED_TEXT = "Choose a plan to keep chatting with Maud."
 # Pay as you go (2026-12-09): no allowance left and not enough credit for this. The broker answers
 # 402 {reason: "out_of_credit", what: "resume" | "interview", balance_cents, price_cents}; the page
 # shows the small top-up pop-up (the three amounts and Buy), never the outage screen.
@@ -111,7 +110,7 @@ OUT_OF_CREDIT_TEXT = "Add credit to keep going."
 # A credit-only account used the AI that came with its last tailored resume (402
 # "credit_tokens_used" on /llm/complete). It still has credit: only starting a new tailored resume
 # spends it, so this is one line, and the top-up shows only when the balance is below a resume.
-CREDIT_TOKENS_USED_TEXT = "The AI for this resume is used up. Starting a new tailored resume uses 15 credits."
+CREDIT_TOKENS_USED_TEXT = "You can't make more changes to this resume. A new tailored resume uses 15 credits."
 # Every reason that means "a plan (or the trial) fixes it": never an outage, never a key prompt.
 PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_only", "trial_chat_used",
                 "out_of_credit", "credit_tokens_used")
@@ -391,9 +390,9 @@ class BrokerLLM(AnthropicLLM):
         if exc.code == 402 and why == "token_cap":
             return AI_LIMIT_TEXT, "upgrade_required", None
         if exc.code == 402:   # out of plan allowance -> a paywall moment, not a hard error
-            return (detail or "You have used up the AI included in your plan for this period.",
+            return (detail or AI_LIMIT_TEXT,
                     "upgrade_required", None)
-        return (detail or "Tailor's AI service is temporarily unavailable. Please try again.",
+        return (detail or "SponsorJobs can't connect right now. Try again in a minute.",
                 "service_down", None)
 
 

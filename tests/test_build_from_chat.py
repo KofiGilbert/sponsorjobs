@@ -144,7 +144,7 @@ def test_build_through_the_route_and_a_failed_start_leaves_the_card_usable(A, te
     c = A.app.test_client()
     st = c.post("/api/session/action", json={"token": card["token"], "choice": "build",
                                              "args": {"key": card["ideas"][1]["key"]}}).get_json()
-    assert st["action_ok"] is False and "packages" in st["action_error"] and not A._load_projects()
+    assert st["action_ok"] is False and "Couldn't start that build" in st["action_error"] and "packages" not in st["action_error"] and not A._load_projects()
     monkeypatch.setattr(A, "_count_package", lambda llm: llm)
     st = c.post("/api/session/action", json={"token": card["token"], "choice": "build",
                                              "args": {"key": card["ideas"][1]["key"]}}).get_json()

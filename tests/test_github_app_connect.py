@@ -411,7 +411,7 @@ def test_a_revoke_it_could_not_do_never_blocks_the_disconnect(client, monkeypatc
     r = c.post("/api/github/disconnect").get_json()
     assert r["ok"] is True, "the disconnect itself always succeeds"
     assert r["revoked"] is False
-    assert r["message"] == "Disconnected here; remove access on GitHub too."
+    assert r["message"] == "Disconnected. To end access, remove the app on GitHub."
     assert r["manage_url"] == "https://github.com/settings/installations"
     for name in ("GITHUB_TOKEN", "GITHUB_LOGIN", "GITHUB_REFRESH_TOKEN", "GITHUB_TOKEN_EXPIRES"):
         assert A._cred(name) == "", "a failed revoke must not keep the token here"

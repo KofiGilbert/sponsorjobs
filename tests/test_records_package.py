@@ -60,7 +60,7 @@ def test_record_status_on_a_missing_id_is_a_clean_404(tmp_path, monkeypatch):
     import ui.app as app
     monkeypatch.setattr(app, "DB_PATH", str(tmp_path / "r.db"))
     r = app.app.test_client().post("/api/record/999/status", json={"status": "applied"})
-    assert r.status_code == 404 and "999" in r.get_json()["error"]
+    assert r.status_code == 404 and "no longer here" in r.get_json()["error"]
 
 
 def test_records_ready_is_the_apply_todo_with_url_and_lane(tmp_path, monkeypatch):

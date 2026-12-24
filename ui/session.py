@@ -1236,7 +1236,8 @@ class WebIntake:
         from llm import textguard
         _guard = textguard.clean(jd_text or "")
         self.jd = _guard.text
-        self.posting_findings = _guard.summary()
+        # one plain line for the person; _guard.summary() names each finding (for the log)
+        self.posting_findings = "This posting had hidden text. It was removed before tailoring." if _guard.findings else ""
         self._ats_told = None
         self.template = template_source
         # The selected template's interview config, slot schema + question bank the
@@ -2192,7 +2193,8 @@ class WebIntake:
             rec["used"] = False
             st = self._state([])
             st.update({"action_ok": False,
-                       "action_error": str(exc) or "I could not start that build. Try again in a moment."})
+                       "action_error": (str(exc) if type(exc).__name__ == "BuildLimit" else "")
+                       or "Couldn't start that build. Try again in a moment."})
             return st
         title = str(proj.get("title") or idea.get("title") or "")
         msg = self._fact("build_started", self.BUILD_STARTED.format(title=title), exact=[title],
@@ -2378,7 +2380,7 @@ class WebIntake:
             try:
                 proj = dict(self.start_build(dict(idea), self._for_resume()) or {})
             except Exception as exc:   # noqa: BLE001 - e.g. no packages left
-                err = str(exc) or "I could not start that build."
+                err = (str(exc) if type(exc).__name__ == "BuildLimit" else "") or "Couldn't start that build. Try again in a moment."
                 break
             title = str(proj.get("title") or idea.get("title") or "")
             started.append(title)
@@ -5008,8 +5010,7 @@ class WebIntake:
         if not ats or ats == getattr(self, "_ats_told", None):
             return ""
         self._ats_told = ats
-        return ("An applicant tracking system may not read all of this page: "
-                + "; ".join(a.replace("ATS text layer: ", "") for a in ats[:2]) + ".")
+        return "Some text on this page may not read well in job sites' screening tools. Try another template."
 
     def _state(self, messages=None, extra=None, cards=None):
         s = {
@@ -8637,8 +8638,7 @@ class WebIntake:
 
     # -- switching the template in a running chat (Kofi, test build 13, 2026-11-09) ------ #
     TEMPLATE_SWITCHED = "Switched to the {name} template."
-    TEMPLATE_FAILED = ("Your resume didn't fit one clean page in the {name} template, so I kept "
-                       "{old}.")
+    TEMPLATE_FAILED = "Your resume doesn't fit on one page in {name}, so it stays in {old}."
 
     @_one_voice
     @_locked
@@ -8897,7 +8897,7 @@ class WebIntake:
                 self.profile = before
                 self._assemble()
                 st = self._state(); st["edit_ok"] = False
-                st["edit_error"] = "That change would push the resume onto a second page, so it was not kept. Shorten it, or trim something else first."
+                st["edit_error"] = "That makes your resume two pages, so it wasn't kept. Shorten it first."
                 st["layout"] = self._layout_or_none()
                 return st
             self._persist()
@@ -9010,7 +9010,7 @@ class WebIntake:
                 self._rename_items(None, None, back=renamed)
             self._assemble()
             st = self._state(); st["edit_ok"] = False
-            st["edit_error"] = "That change would push the resume onto a second page, so it was not kept. Shorten it, or trim something else first."
+            st["edit_error"] = "That makes your resume two pages, so it wasn't kept. Shorten it first."
             return st
         self._persist()
         self._note_version("edit")
@@ -9072,8 +9072,7 @@ class WebIntake:
                 or a.attempts > 1):
             self.heading_overrides = before
             self._assemble()
-            return no("That heading would push the resume onto a second page, so it was not "
-                      "kept. Use fewer words.")
+            return no("That heading makes your resume two pages, so it wasn't kept. Use fewer words.")
         self._persist()
         self._note_version("edit")
         st = self._state(); st["edit_ok"] = True
@@ -9478,8 +9477,7 @@ class WebIntake:
         if base_over is None:
             base_over = getattr(getattr(a, "compile", None), "overfull_count", 0) or 0
         if not (res.ok and res.pages == 1):
-            return self._refused("That change would push the resume onto a second page, so it "
-                                 "was not kept. Shorten it, or trim something else first.")
+            return self._refused("That makes your resume two pages, so it wasn't kept. Shorten it first.")
         if (res.overfull_count or 0) > base_over:
             return self._refused("That change would run a line past the right margin, so it was "
                                  "not kept. Break up the long word, or shorten it.")
@@ -9903,7 +9901,7 @@ class WebIntake:
         from tailoring.assembler import extract_preamble, render_cv
         from tailoring.compiler import compile_tex
         a = self.assembled
-        two = "That would push the resume onto a second page, so it was not done."
+        two = "That makes your resume two pages, so it wasn't done."
         pre = extract_preamble(self.template)
         tex = render_cv(pre, used, self.sections, probe=True, headings=self.headings)
         res = None
@@ -10212,7 +10210,7 @@ class WebIntake:
         if a is None or trim is None:
             st = self._state()
             st.update({"put_back_ok": False,
-                       "put_back_error": "That cut is no longer on this page. Rebuild to see the current list."})
+                       "put_back_error": "That line is no longer here."})
             return st
         before_profile = _copy.deepcopy(self.profile)
         before_keep = set(self.kept_trims)
@@ -10220,7 +10218,7 @@ class WebIntake:
         if not restore_trim(self.profile, trim):
             st = self._state()
             st.update({"put_back_ok": False,
-                       "put_back_error": "I could not find where that went. Add it again on the edit page."})
+                       "put_back_error": "Couldn't find where that went. Add it again on the edit page."})
             return st
         self.kept_trims.add(trim_id)
         self._assemble()
@@ -10232,8 +10230,7 @@ class WebIntake:
             self._assemble()
             st = self._state()
             st.update({"put_back_ok": False,
-                       "put_back_error": "That does not fit on one page, even with everything else that "
-                                         "can go cut. Shorten or remove something on the edit page, then add it again."})
+                       "put_back_error": "It won't fit on one page. Shorten something first, then put it back."})
             return st
         self._persist()
         from tailoring.changes import public_trim
@@ -11161,12 +11158,9 @@ class WebIntake:
         # as real: block while any flagged placeholder project remains.
         flagged = self._suggested_projects()
         if flagged:
-            noun = "a suggested placeholder project" if len(flagged) == 1 else \
-                   f"{len(flagged)} suggested placeholder projects"
+            noun = "the sample project" if len(flagged) == 1 else "the sample projects"
             return {"ok": False, "blocked": True, "flagged_projects": flagged,
-                    "reason": (f"This resume still has {noun} ({', '.join(flagged)}). Replace it with "
-                               "a real project, build one with the tips above, or remove it before "
-                               "saving, a finished resume must not present an invented project as real.")}
+                    "reason": f"Replace or remove {noun} {', '.join(flagged)} before saving."}
         if getattr(self, "dirty", False) or self.assembled is None:
             self._assemble()
         # Never export a CV that didn't compile to a clean one page (§8 rollback / §9: never
@@ -11175,9 +11169,7 @@ class WebIntake:
         # queueing a two-page or broken PDF (this also stops the autopilot queueing one).
         if not (self.assembled and self.assembled.ok):
             return {"ok": False, "blocked": True,
-                    "reason": ("This resume didn't compile to a clean one page, so I've held it "
-                               "for your review instead of saving a two-page or broken PDF. "
-                               "Trim a little content and rebuild.")}
+                    "reason": "This resume runs past one page. Shorten something, then build it again."}
         cov_detail = self.coverage_dict()
         cov = cov_detail["ratio"]
         title = self._roles()[0][2].get("title", self.role) if self._roles() else self.role

@@ -154,8 +154,8 @@ def test_the_find_answers_teach_the_steps_and_carry_one_button():
 def test_the_how_text_is_short_plain_and_true():
     t = rules.HOW_TEXT
     assert "\u2014" not in t and "\u2013" not in t and " - " not in t
-    assert "never press Submit" in t and "3 times a day" in t
-    assert len(t.split()) <= 70
+    assert "You press Submit" in t and "never" not in t.lower()
+    assert len(t.split()) <= 20
 
 
 def test_data_gone_expires_and_repeat_window(st):

@@ -102,7 +102,7 @@ def test_ashby_finds_the_posting_on_the_public_board():
 def test_a_gone_posting_is_said_so():
     res = P.read_posting(LEVER, fetch=Net({}))
     assert res["ok"] is False and res["reason"] == "closed"
-    assert P.failure_message(res) == "That job looks closed. Paste its description if you still want to apply."
+    assert P.failure_message(res) == "That job looks closed. Paste its description to apply anyway."
 
 
 # ------------------------------------------------------------------------- any other page
@@ -141,7 +141,7 @@ def test_a_page_that_loads_its_text_only_in_a_browser_asks_for_the_text():
     res = P.read_posting(url, fetch=net)
     assert res["ok"] is False and res["reason"] == "no_text"
     msg = P.failure_message(res)
-    assert msg == "I couldn't open that job. Paste its description here." and "—" not in msg and "–" not in msg
+    assert msg == "Couldn't open that job. Paste its description instead." and "—" not in msg and "–" not in msg
 
 
 def test_smartrecruiters_api_is_never_asked():
@@ -159,7 +159,7 @@ def test_linkedin_is_never_fetched_and_the_person_is_asked_to_paste():
         res = P.read_posting(url, fetch=net)
         assert res["ok"] is False and res["reason"] == "paste_site" and net.asked == []
         msg = P.failure_message(res)
-        assert msg == "I can't open LinkedIn links. Paste the job description here."
+        assert msg == "LinkedIn links can't be opened. Paste the job description instead."
 
 
 # ------------------------------------------------------------------------- the app's own browser
@@ -176,7 +176,7 @@ def test_a_message_never_carries_a_status_code_or_the_sites_machinery():
     for why in ("Workday answered 429", "Workday did not answer", "reading it failed (ValueError)"):
         for reason in ("http", "network", "error", "no_text", "robots", "blocked", "unknown_link"):
             msg = P.failure_message({"ok": False, "reason": reason, "why": why})
-            assert msg == "I couldn't open that job. Paste its description here."
+            assert msg == "Couldn't open that job. Paste its description instead."
 
 
 def test_the_page_the_apps_browser_opened_is_read_and_keeps_the_boards_workday_id():

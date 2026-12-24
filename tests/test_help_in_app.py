@@ -78,7 +78,7 @@ def test_mini_help_opens_maud_in_help_mode_with_her_line_and_the_agent_button():
     assert "chatLocked" not in mini and "planGate" not in mini and "return false" not in mini
     assert "helpGreet()" in mini and "MINI.help = true" in mini and 'miniOpen("help")' in mini
     greet = _fn(APP, "helpGreet")
-    assert 'OT("help.greet", "What can I help with? Ask anything about the app, or talk to a person on our team.")' in greet
+    assert 'OT("help.greet", "Hi, I\'m Maud. What can I help with? I can also connect you to our team.")' in greet
     assert 'supportConnectBtn(m, "human_requested")' in greet and "msg-help" in greet
     # the gate: help mode opens with no plan; every other open keeps the plan prompt
     opener = _fn(APP, "miniOpen")
@@ -297,7 +297,7 @@ def test_help_words_are_in_every_language_without_dashes_and_the_panel_words_are
         for k in GONE_KEYS:
             assert k not in d, (loc.name, k)
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text("utf-8"))
-    assert en["help.greet"] == "What can I help with? Ask anything about the app, or talk to a person on our team."
+    assert en["help.greet"] == "Hi, I'm Maud. What can I help with? I can also connect you to our team."
     assert en["help.q.autofill"] == "How does Autofill work?"
     # the new code and comments carry no dashes either
     for name in ("openHelp", "miniHelp", "helpGreet", "helpInPage", "helpPageExtras", "helpAsk", "helpRoute"):

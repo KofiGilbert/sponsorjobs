@@ -77,7 +77,7 @@ def test_the_bar_says_one_short_line_and_keeps_the_rest_under_details():
         {"state": "ask", "message": "Are you willing to relocate to a city you have never lived in before for this role?"},
         {"state": "running", "message": "Reading the job page"},
     ])
-    assert ready == {"line": "I'm done. Check it, then submit.", "details": long_ready, "one": True}   # Maud's voice (2026-12-17)
+    assert ready == {"line": "I filled it all. Check it, then submit on the site.", "details": long_ready, "one": True}   # Maud's voice (2026-12-17)
     assert sent["line"] == "Submitted. Marked as applied" and not sent["details"]
     assert wall["line"] == "This site wants you to sign in first." and wall["details"].startswith("This site")
     assert ask["line"].startswith("Are you willing") and not ask["details"]          # a question is never cut

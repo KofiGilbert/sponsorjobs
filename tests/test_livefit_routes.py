@@ -209,7 +209,7 @@ def test_the_compile_is_still_the_final_gate(A, template_source, fake_llm, monke
     v = s._pdf_v
     pdf = (A.WORKDIR / "cvlive.pdf").read_bytes()
     r = s.edit_bullet(b["ref"], huge)
-    assert r["edit_ok"] is False and "second page" in r["edit_error"]
+    assert r["edit_ok"] is False and "two pages" in r["edit_error"]
     assert s._pdf_v == v and (A.WORKDIR / "cvlive.pdf").read_bytes() == pdf
 
 

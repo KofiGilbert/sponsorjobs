@@ -55,7 +55,8 @@ def test_every_engine_step_has_a_short_present_tense_line():
     assert not missing, f"step verbs with no live line in app.js BM_NOW: {missing}"
     for verb, (_k, words) in lines.items():
         assert words.endswith("…") and ":" not in words and len(words) <= 48, words
-        assert words.split(" ")[0] == verb.split(" ")[0], (verb, words)       # present tense, its own verb
+        # present tense, its own verb ("Compiling" is the engine's word: the person reads "Making your PDF…")
+        assert words.split(" ")[0] == ("Making" if verb == "Compiling" else verb.split(" ")[0]), (verb, words)
 
 
 def test_every_locale_carries_the_lines():

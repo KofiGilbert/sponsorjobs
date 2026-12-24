@@ -285,7 +285,7 @@ def test_tailor_from_a_closed_job_spends_nothing_and_takes_it_off_the_board(A, m
     r = c.post("/api/session/start_job", headers=H, json={"source_id": sid})
     body = r.get_json()
     assert r.status_code == 409 and body["closed"] is True
-    assert body["error"] == "This job is closed. Nothing was spent."
+    assert body["error"] == "This job has closed."
     w = mod._watchlist()
     try:
         assert sid in w.closed_ids()
@@ -304,7 +304,7 @@ def test_unattended_tailor_skips_a_closed_job_before_the_package(A, monkeypatch)
     out = mod._tailor_job_unattended({"title": "BI Analyst", "company": "U.S. Bank", "url": CLOSED_URL,
                                       "source_id": "workday:usbank.wd1/US_Bank_Careers:2026-0019717"},
                                      None, "", "classic", "_scratch")
-    assert out == {"ok": False, "role": "BI Analyst", "reason": "This job is closed. Nothing was spent.", "closed": True}
+    assert out == {"ok": False, "role": "BI Analyst", "reason": "This job has closed.", "closed": True}
 
     class Reached(Exception):
         pass

@@ -126,7 +126,7 @@ def test_shortcut_and_clicks_beside_it_in_the_shell():
 
 def test_hide_the_assistant_and_every_new_string_in_every_language():
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
-    assert en["orb.off"] == "Hide Maud" and en["orb.reset"] == "Put back in the corner"
+    assert en["orb.off"] == "Hide Maud" and en["orb.reset"] == "Move to the corner"
     keys = set(re.findall(r'"(orbChat\.[A-Za-z.]+)"', (ROOT / "ui" / "static" / "orb_chat_core.js").read_text() + APP))
     assert keys >= {"orbChat.close", "orbChat.ask", "orbChat.send",
                     "orbChat.greet", "orbChat.chip.sponsors", "orbChat.chip.stemOpt", "orbChat.chip.tailorHow",
@@ -216,7 +216,7 @@ def test_the_opening_line_and_starter_chips_follow_annalisa():
     (never sent to the model, never a help question) and kept in the chat once the person sends their
     first line, so it is said once; the starter chips only while the person has said nothing."""
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
-    assert en["orbChat.greet"] == "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"
+    assert en["orbChat.greet"] == "Hi, I'm Maud. What can I help with?"
     assert en["orbChat.chip.tailorHow"] == "How do I tailor my resume?"
     # (2026-12-17, Kofi: "they will probably ask, How do I know which jobs offer sponsorship, or how do
     # i know which jobs i can work on stem-opt") the two visa questions lead; "Which jobs should I
@@ -271,6 +271,5 @@ def test_show_stem_opt_jobs_ticks_that_box_the_way_the_filter_bar_does():
     assert feed.index("lastSearchRestore()") < feed.index("stratOnJobsOpen()") < feed.index("takeWantedVisa()") < feed.index("loadPage(1)")
     sync = _fn(APP, "syncFilterControls")
     assert "cb.checked = VISA_SET.has(cb.dataset.visa)" in sync and "updateVisaSummary()" in sync
-    # the follow-up questions under an answer: the visa questions, never "Which jobs should I apply to today?"
-    sug = _fn(APP, "orbSuggest")
-    assert '"orbChat.chip.sponsors"' in sug and '"orbChat.chip.stemOpt"' in sug and "orb.q.today" not in sug
+    # (2026-12-24) no follow-up chips under Maud's answers: the chat shows only the conversation
+    assert "orbSuggest" not in APP and "orb-suggest" not in APP

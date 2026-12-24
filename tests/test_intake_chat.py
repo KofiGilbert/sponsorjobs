@@ -291,7 +291,7 @@ def test_whole_page_is_editable_and_the_one_page_rule_holds(template_source, fak
     before = s.profile["identity"]["name"]
     long_school = "Universidad de Chile, " * 400
     st = s.edit_field("edu-0-school", long_school)
-    assert st["edit_ok"] is False and "second page" in st["edit_error"]
+    assert st["edit_ok"] is False and "two pages" in st["edit_error"]
     assert s.profile["education"][0]["school"] == "Universidad de Chile"   # untouched
     assert s.profile["identity"]["name"] == before and s.assembled.compile.pages == 1
     # An unknown address is refused politely, never a crash.

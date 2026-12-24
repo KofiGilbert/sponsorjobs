@@ -82,7 +82,7 @@ def test_credit_tokens_used_is_its_own_short_line():
     import llm.broker_client as bc
     msg, why, _ = bc.BrokerLLM._error(_http(402, {"error": "x", "reason": "credit_tokens_used", "credit": CREDIT}))
     assert why == "credit_tokens_used"
-    assert msg == "The AI for this resume is used up. Starting a new tailored resume uses 15 credits."
+    assert msg == "You can't make more changes to this resume. A new tailored resume uses 15 credits."
     # the old reasons are untouched for an account with no confirmed email (no credit to buy)
     assert bc.BrokerLLM._error(_http(402, {"error": "x", "reason": "trial_not_started"}))[1] == "trial_not_started"
     assert bc.BrokerLLM._error(_http(402, {"error": "x", "reason": "token_cap"}))[1] == "upgrade_required"

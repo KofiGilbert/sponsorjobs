@@ -624,10 +624,10 @@ def failure_message(res: dict) -> str:
     meant nothing to him). The reason stays in ``res`` for the log and the caller."""
     if res.get("reason") == "paste_site":
         site = res.get("site") or "that site"
-        return f"I can't open {site} links. Paste the job description here."
+        return f"{site} links can't be opened. Paste the job description instead."
     if res.get("reason") == "closed":
-        return "That job looks closed. Paste its description if you still want to apply."
-    return "I couldn't open that job. Paste its description here."
+        return "That job looks closed. Paste its description to apply anyway."
+    return "Couldn't open that job. Paste its description instead."
 
 
 # a read the app's own browser can retry (the site busy or silent, or its feed short of words);

@@ -18,8 +18,8 @@ import pytest
 
 IDEA = {"title": "Invoice Parser", "pitch": "Parse invoices into rows.", "tech": "Python",
         "skills": ["Python", "parsing"], "repo": "invoice-parser"}
-BUILDS_LINE = "You've used this month's 3 project builds. They reset on Jan 1."
-TRIAL_BUILD_LINE = "You've used your trial project build. Plans include 3 or 6 a month."
+BUILDS_LINE = "You've used this month's project builds. More on Jan 1."
+TRIAL_BUILD_LINE = "You've used your trial project build."
 RECORDED_LINE = "You've used this month's 20 practice interviews. They reset on Jan 1."
 
 
@@ -147,7 +147,7 @@ def test_pro_says_its_own_six(client, monkeypatch):
     b.used = 6
     r = _start(c)
     assert r.status_code == 402
-    assert r.get_json()["error"] == "You've used this month's 6 project builds. They reset on Jan 1."
+    assert r.get_json()["error"] == "You've used this month's project builds. More on Jan 1."
 
 
 def test_a_plan_build_that_fails_before_making_files_is_given_back_and_a_retry_counts_again(client, monkeypatch):

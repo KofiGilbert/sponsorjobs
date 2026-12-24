@@ -257,7 +257,7 @@
   // Once the person sends their first line the app page keeps it in the chat (class msg-greet), so
   // it stays above their question and is never said twice. Never in a resume conversation, and
   // never while what is typed goes to the team (an open case shows the team's words instead).
-  const GREET = ["orbChat.greet", "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"];
+  const GREET = ["orbChat.greet", "Hi, I'm Maud. What can I help with?"];
   function greet(msgs, ctx) {
     const list = Array.isArray(msgs) ? msgs : [];
     const c = ctx || {};
