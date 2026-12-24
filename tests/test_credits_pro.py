@@ -257,8 +257,8 @@ def test_maud_chat_runs_on_credit_and_autofill_stays_plan_only(engine, monkeypat
     with A.app.test_request_context():
         assert A._paid_only_refusal(credit_ok=True)[1] == 402
     src = Path(A.__file__).read_text(encoding="utf-8")
-    assert "refused = _paid_only_refusal(credit_ok=True)" in src
-    assert src.count("_paid_only_refusal(credit_ok=True)") == 1      # only Maud's chat
+    assert 'refused = _paid_only_refusal(credit_ok=True, what="chat")' in src
+    assert src.count("_paid_only_refusal(credit_ok=True") == 1      # only Maud's chat
 
 
 # --------------------------------------------------------------------------- the page

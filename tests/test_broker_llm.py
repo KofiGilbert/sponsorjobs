@@ -131,13 +131,13 @@ def test_company_outage_is_tagged_ai_company_with_the_plain_message(monkeypatch)
         BrokerLLM()._post({"prompt": "p"})
     assert exc.value.reason == "ai_company"
     assert str(exc.value) == bc.AI_COMPANY_TEXT
-    assert "plan and packages are not affected" in str(exc.value)
+    assert str(exc.value) == "Something went wrong on our side. Try again in a little while."
     assert exc.value.retry_after is None
     # Nothing the person could buy or add, and none of the provider's words.
     low = str(exc.value).lower()
     for word in ("upgrade", "key", "credit", "billing", "anthropic", "connection"):
         assert word not in low
-    assert "SponsorJobs' AI is temporarily unavailable" in str(exc.value)
+    assert "alerted" not in low and "not affected" not in low      # no escalation, no reassurance
 
 
 def test_transient_outage_is_retried_three_times_then_tagged_ai_transient(monkeypatch):
@@ -203,7 +203,7 @@ def test_a_used_up_ai_month_is_not_told_as_free_resumes():
     # (2026-12-08, the free trial) the separate upgrade_ai screen and its own-key line are gone:
     # one plan-allowance screen says it, in words true for resumes and AI alike
     assert "OUTAGE.upgrade_ai" not in app_js and "upgrade_ai:" not in app_js
-    assert "showOutage(data.reason, data.limit)" in app_js
+    assert "showOutage(data.reason, data.limit, data)" in app_js
     assert 'body["limit"] = exc.limit' in app_py
     assert "resume" not in bc.AI_LIMIT_TEXT.lower()
     assert "free" not in bc.AI_LIMIT_TEXT.lower() and "own" not in bc.AI_LIMIT_TEXT.lower()

@@ -153,6 +153,15 @@ function proveEngine() {
   });
 }
 
+// What the start-up error box says (plain words; the details are logged).
+const START_IN_USE = "SponsorJobs may already be open. Quit it or restart your computer, then open SponsorJobs again.";
+const START_AGAIN = "Open it again. If it happens again, send us the report it offers.";
+function startError(detail, userText) {
+  const e = new Error(detail);
+  e.userText = userText;
+  return e;
+}
+
 async function ensureServer() {
   if (await ping(SERVER + "/", true)) {
     // Something already answers on the engine port. A dev checkout reuses it. An installed app
@@ -164,12 +173,9 @@ async function ensureServer() {
       // every request from this window. An installed app attaches only to an engine that proves
       // it holds this launch's token; a dev checkout may reuse one it started itself.
       if (app.isPackaged ? await proveEngine() : await ping(SERVER + "/api/lock/status")) return;
-      throw new Error(`Another copy of SponsorJobs is already using 127.0.0.1:${PORT}. Quit it, ` +
-                      "or restart your computer, then open SponsorJobs again.");
+      throw startError(`another copy already holds 127.0.0.1:${PORT}`, START_IN_USE);
     }
-    throw new Error(`Another program is using SponsorJobs' port (127.0.0.1:${PORT}) and is not ` +
-                    "working, most likely an older SponsorJobs engine that was left running. " +
-                    "Restart your computer, then open SponsorJobs again.");
+    throw startError(`a program that is not working holds 127.0.0.1:${PORT} (an old engine?)`, START_IN_USE);
   }
   const env = { ...process.env, TAILOR_SERVER_ONLY: "1", TAILOR_SESSION_TOKEN: SESSION_TOKEN };
   if (app.isPackaged) {
@@ -246,13 +252,12 @@ async function startEngine() {
     if (await proveEngine()) { engineUp = true; return; }   // the engine this launch started, nothing else
     if (child.exitCode !== null || child.signalCode !== null) {
       crash.record("engine", `did not start (exit ${child.exitCode}${child.signalCode ? ", " + child.signalCode : ""})`);
-      throw new Error("SponsorJobs stopped while starting. Open it again. If it happens again, " +
-                      "send us the report it offers when it opens.");
+      throw startError(`engine exited while starting (exit ${child.exitCode})`, START_AGAIN);
     }
     await new Promise((r) => setTimeout(r, 500));
   }
   crash.record("engine", "did not start in time");
-  throw new Error("SponsorJobs engine did not come up on " + SERVER);
+  throw startError("engine did not come up on " + SERVER, START_AGAIN);
 }
 
 // The engine stopped while the app was running. Start it once more and reload the window, so the
@@ -4177,8 +4182,11 @@ app.whenReady().then(async () => {
   try {
     await ensureServer();
   } catch (e) {
-    // Say why and quit, rather than leaving a window-less app or a broken page behind.
-    dialog.showErrorBox("SponsorJobs could not start", String((e && e.message) || e));
+    // Say what to do and quit, rather than leaving a window-less app or a broken page behind. The
+    // words are always plain ones (never an address, a port or an error's own text); the details
+    // go to the log.
+    console.error("[start] could not start:", (e && e.stack) || e);
+    dialog.showErrorBox("SponsorJobs could not start", (e && e.userText) || START_AGAIN);
     app.quit();
     return;
   }

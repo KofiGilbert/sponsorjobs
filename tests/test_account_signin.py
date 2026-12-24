@@ -123,12 +123,6 @@ def test_status_signed_out_has_no_email(A, monkeypatch):
     assert s["email"] is None and s["plan"] == "free"
 
 
-def test_pass_checkout_401_surfaces_sign_in_required(A, monkeypatch):
-    _wire(A, monkeypatch, {"/billing/passes/pass30/checkout": (401, {"reason": "sign_in_required"})})
-    r = A.app.test_client().post("/api/billing/checkout", json={"pass": "pass30"})
-    assert r.status_code == 401 and r.get_json()["reason"] == "sign_in_required"
-
-
 def test_pack_checkout_401_surfaces_sign_in_required(A, monkeypatch):
     _wire(A, monkeypatch, {"/billing/packs/r2_3/checkout": (401, {"reason": "sign_in_required"})})
     r = A.app.test_client().post("/api/interview/round2/buy", json={"pack": "r2_3"})

@@ -66,7 +66,7 @@ def test_used_up_with_no_key_shows_the_passes(A, monkeypatch):
     _calls(monkeypatch, A, 402, {"reason": "package_limit", "tier": "free"})
     with pytest.raises(BrokerUnavailable) as e:
         A._count_package(_broker_llm())
-    assert e.value.reason == "upgrade_required" and "3 free" in str(e.value)
+    assert e.value.reason == "upgrade_required" and "free" not in str(e.value).lower()     # no monthly free plan
     assert A._classify_outage(e.value) == "upgrade_required"
     _calls(monkeypatch, A, 402, {"reason": "package_limit", "tier": "standard_monthly"})
     with pytest.raises(BrokerUnavailable) as e:

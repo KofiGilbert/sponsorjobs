@@ -1,9 +1,9 @@
-"""The app-side pass checkout proxy (ui/app.py /api/billing/checkout) and offers.
+"""The app-side billing proxies (ui/app.py /api/billing/*): offers, plans that renew, cancel,
+the portal and the student check. The retired one-time pass checkout (/api/billing/checkout) is
+gone (2026-12-24): nothing in the app sells a pass any more.
 
-Offline: the managed broker is replaced by monkeypatching _broker_post/_broker_get, so we verify
-the app hands the chosen PASS to the broker's one-time checkout, returns the Checkout URL, rejects
-anything else (including the retired subscription tiers) before calling the broker, and maps
-broker outages to clean statuses, without a real broker or any Stripe key.
+Offline: the managed broker is replaced by monkeypatching _broker_post/_broker_get, without a real
+broker or any Stripe key.
 """
 
 from __future__ import annotations
@@ -34,23 +34,12 @@ class _FakeBroker:
         return self.status, self.data
 
 
-def test_checkout_proxies_the_pass_and_returns_the_url(client, monkeypatch):
-    A, c = client
-    fake = _FakeBroker(200, {"url": "https://checkout.stripe.com/c/pay/cs_test_123"})
-    monkeypatch.setattr(A, "_broker_post", fake)
-    r = c.post("/api/billing/checkout", json={"pass": "pass90"})
-    assert r.status_code == 200
-    assert r.get_json()["url"].startswith("https://checkout.stripe.com/")
-    assert fake.calls == [("/billing/passes/pass90/checkout", {})]
-
-
-def test_unknown_pass_and_old_tiers_are_rejected_before_touching_the_broker(client, monkeypatch):
+def test_the_retired_pass_checkout_is_gone(client, monkeypatch):
     A, c = client
     fake = _FakeBroker(200, {"url": "x"})
     monkeypatch.setattr(A, "_broker_post", fake)
-    for body in ({"pass": "platinum"}, {"tier": "pro"}, {"tier": "student"}, {"pass": "../x"}, {}):
-        assert c.post("/api/billing/checkout", json=body).status_code == 400
-    assert fake.calls == []                         # never reached the broker
+    assert c.post("/api/billing/checkout", json={"pass": "pass30"}).status_code in (404, 405)
+    assert fake.calls == []
 
 
 def test_offers_proxy_and_unreachable_fallback(client, monkeypatch):
@@ -65,24 +54,6 @@ def test_offers_proxy_and_unreachable_fallback(client, monkeypatch):
     assert c.get("/api/billing/offers").get_json() == {
         "plans": [], "price_tier": "standard", "student": None, "subscription": None,
         "passes": [], "packs": [], "credit_packs": [], "current": None, "reachable": False}
-
-
-def test_broker_unreachable_maps_to_503(client, monkeypatch):
-    A, c = client
-    monkeypatch.setattr(A, "_broker_post", _FakeBroker(0, None))
-    assert c.post("/api/billing/checkout", json={"pass": "pass30"}).status_code == 503
-
-
-def test_billing_off_maps_to_503(client, monkeypatch):
-    A, c = client
-    monkeypatch.setattr(A, "_broker_post", _FakeBroker(503, {"error": "billing is not configured"}))
-    assert c.post("/api/billing/checkout", json={"pass": "pass30"}).status_code == 503
-
-
-def test_a_broker_failure_maps_to_502(client, monkeypatch):
-    A, c = client
-    monkeypatch.setattr(A, "_broker_post", _FakeBroker(500, None))
-    assert c.post("/api/billing/checkout", json={"pass": "pass30"}).status_code == 502
 
 
 # -- plans that renew (2026-11-20) ---------------------------------------------------------------

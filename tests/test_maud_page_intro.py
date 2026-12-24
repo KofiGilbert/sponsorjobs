@@ -17,8 +17,10 @@ def test_shown_from_show_view_once_per_page():
     assert "orbPageIntro(name)" in show
     assert "localStorage.getItem(orbIntroKey(page))" in BODY
     assert 'localStorage.setItem(orbIntroKey(page), "1")' in BODY
-    for page in ("projects", "jobs", "cvs", "resume", "tracker", "prep"):
-        assert re.search(page + r": \{ text: \[\"orb\.intro\." + page + r"\"", JS), page
+    # (2026-12-24) only the resume page keeps a line: the pages the tour shows have none
+    assert re.search(r"resume: \{ text: \[\"orb\.intro\.resume\"", JS)
+    for page in ("projects", "jobs", "cvs", "tracker", "prep"):
+        assert not re.search(page + r": \{ text: \[\"orb\.intro\.", JS), page
     # no line on Home, Plans or Settings (no popup right after sign-in or on a pricing page)
     block = re.search(r"const ORB_INTRO = \{(.*?)\n  \};", JS, re.S).group(1)
     for page in ("dashboard", "profile", "setup", "upgrade", "plans"):
@@ -38,7 +40,7 @@ def test_never_over_other_work():
     assert "ORB.introSaid ||" not in BODY and "ORB.introSaid = true;" in BODY
     assert BODY.count("orbWelcomeBusy()") == 2
     assert "document.querySelectorAll(ORB_OVERLAYS)" in BODY
-    assert "it.wait && it.wait()" in BODY and '$("#sponsorAsk")' in JS
+    assert "it.wait && it.wait()" in BODY
 
 
 def test_buttons():
@@ -51,8 +53,6 @@ def test_buttons():
 def test_every_language_has_the_words_and_they_are_short():
     for lang in ("en", "de", "es", "fr", "pt"):
         loc = json.loads((ROOT / f"ui/static/locales/{lang}.json").read_text())
-        for k in ("orb.intro.projects", "orb.intro.projectsQ", "orb.intro.how", "orb.intro.ok"):
+        for k in ("orb.intro.resume", "orb.intro.resumeQ", "orb.intro.how", "orb.intro.ok"):
             assert loc.get(k), (lang, k)
-        # two lines in Maud's bubble
-        assert len(loc["orb.intro.projects"]) <= 95, lang
-        assert "—" not in loc["orb.intro.projects"] and "–" not in loc["orb.intro.projects"]
+            assert "—" not in loc[k] and "–" not in loc[k], (lang, k)

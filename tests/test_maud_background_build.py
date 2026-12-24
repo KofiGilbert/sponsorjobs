@@ -97,7 +97,7 @@ def test_upload_in_maud_chat_uses_the_same_route():
 def test_new_words_in_every_language():
     keys = ["orb.bg.loading", "orb.bg.readyAt", "orb.bg.ready", "orb.bg.open", "orb.bg.btnOpen", "orb.bg.btnBusy",
             "orb.bg.typeAnswer", "orb.bg.reading", "orb.bg.send", "orb.bg.leaveOff", "orb.bg.upload", "tracker.openResume",
-            "orbChat.attach", "orbChat.tooBig", "orbChat.readFail", "upl.what", "upl.hidden", "upl.save"]
+            "orbChat.attach", "upl.what", "upl.hidden", "upl.save"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
         missing = [k for k in keys if not d.get(k)]

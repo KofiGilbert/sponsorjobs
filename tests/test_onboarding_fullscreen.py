@@ -81,7 +81,7 @@ def test_a_full_screen_takeover_with_seven_steps_and_a_preview():
     for opt in ("F-1 OPT", "F-1 STEM OPT", "F-1, still in school", "CPT or looking for an internship", "H-1B",
                 "Green card or US citizen", "Something else"):
         assert f">{opt}<" in ONBOARD, opt
-    for t in ("You're all set", "visa sponsor jobs", "form answers ready", "resume to tailor",
+    for t in ("You're all set", "visa sponsor jobs", "form answers ready", "resumes to tailor",
               "Anything else a form asks, SponsorJobs asks once and remembers.", "See my jobs"):
         assert t in DONE, t
     assert 'class="ob2-r"' in ONBOARD and 'id="obPv"' in ONBOARD       # the live preview
