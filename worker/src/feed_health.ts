@@ -228,3 +228,92 @@ export async function checkFeed(env: Env, now: number): Promise<string> {
   }
   return `feed incident ${opened ? "opened" : "open"} (${kinds}); e-mail ${sent}`;
 }
+
+// ---- the admin Job list page (2026-12-24) ------------------------------------------------------- //
+
+/** The job-count goal the Job list page measures progress against. */
+export const FEED_GOAL = 500_000;
+const DAY = 86_400;
+
+export interface FeedDay { day: string; live: number | null; sponsor: number | null; inflow: number; outflow: number;
+  refused: number; failed: number; sources: Record<string, number> }
+export interface FeedHistory {
+  live: number | null; sponsor: number | null;
+  liveVsDay: number | null; liveVs7d: number | null; sponsorVsDay: number | null; sponsorVs7d: number | null;
+  in24: number; out24: number; out24Aged: number; out24Unlisted: number;
+  netPerDay: number | null; growthPct: number | null;
+  fresh7d: number | null; medianAge: number | null; newestAt: number;
+  lastGood: FeedRun | null; recent: FeedRun[];
+  sources: Array<{ name: string; count: number; status: string; note: string }>; healthy: number;
+  goal: number; goalPct: number; goalAt: number | null;
+  days: FeedDay[]; topSources: string[];
+}
+
+const at = (r: FeedRun) => isoSeconds(r.finished_at);
+const utcDay = (s: number) => new Date(s * 1000).toISOString().slice(0, 10);
+
+/** Everything the Job list page shows, from the runs of the last 30 days (newest first). `live`
+ * and `sponsorLive` are the published manifest's counts when it could be read (what is live now). */
+export function feedHistory(runs: FeedRun[], now: number, o: { live?: number | null; days?: number } = {}): FeedHistory {
+  const pub = runs.filter((r) => r.published === 1 && r.published_total !== null);
+  const lastGood = pub[0] ?? null;
+  const live = o.live ?? lastGood?.published_total ?? null;
+  const sponsor = lastGood?.published_sponsor ?? null;
+  // The list that was live at a moment: the newest publish at or before it.
+  const liveAt = (t: number) => pub.find((r) => at(r) <= t) ?? null;
+  const diff = (a: number | null, r: FeedRun | null, k: "published_total" | "published_sponsor") =>
+    a !== null && r && r[k] !== null ? a - r[k]! : null;
+  const day1 = liveAt(now - DAY), day7 = liveAt(now - 7 * DAY);
+  const last24 = pub.filter((r) => at(r) > now - DAY);
+  const sum = (rs: FeedRun[], k: keyof FeedRun) => rs.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+
+  // Net change per day over (up to) the last 7 days of publishes; at least a day apart to mean anything.
+  const base = day7 ?? pub[pub.length - 1] ?? null;
+  // Measured up to now, not to the last publish: days with nothing published count as no growth.
+  const span = base && lastGood ? (now - at(base)) / DAY : 0;
+  const netPerDay = base && lastGood && span >= 1 ? (lastGood.published_total! - base.published_total!) / span : null;
+  const growthPct = netPerDay !== null && base?.published_total ? (100 * netPerDay) / base.published_total : null;
+
+  const withSources = runs.find((r) => r.sources) ?? null;
+  const sources = Object.entries(sourcesOf(withSources)).map(([name, s]) => ({
+    name, count: Number(s.published ?? s.built ?? 0), status: s.status ?? "ok", note: s.note ?? "" }))
+    .sort((a, b) => b.count - a.count);
+  const healthy = sources.filter((s) => s.status !== "held" && s.count > 0).length;
+
+  const goalAt = live !== null && netPerDay !== null && netPerDay > 0 && live < FEED_GOAL
+    ? Math.round(now + ((FEED_GOAL - live) / netPerDay) * DAY) : live !== null && live >= FEED_GOAL ? now : null;
+
+  // One point a day, oldest first: the list live at the end of the day (carried over a day with no
+  // publish), what came in and went out, refused and failed runs, and each source's count.
+  const n = o.days ?? 30;
+  const first = runs.length ? Math.max(at(runs[runs.length - 1]!), now - (n - 1) * DAY) : now;
+  const days: FeedDay[] = [];
+  let carry: FeedRun | null = liveAt(first - DAY);
+  for (let t = Math.floor(first / DAY) * DAY; t <= now; t += DAY) {
+    const d = utcDay(t);
+    const today = runs.filter((r) => utcDay(at(r)) === d);
+    const pubToday = today.filter((r) => r.published === 1 && r.published_total !== null);
+    if (pubToday[0]) carry = pubToday[0];
+    const src = sourcesOf(carry);
+    days.push({ day: d, live: carry?.published_total ?? null, sponsor: carry?.published_sponsor ?? null,
+      inflow: sum(pubToday, "inflow"), outflow: sum(pubToday, "outflow"),
+      refused: today.filter((r) => r.result === "refused").length, failed: today.filter((r) => r.result === "failed").length,
+      sources: Object.fromEntries(Object.entries(src).map(([k, s]) => [k, Number(s.published ?? s.built ?? 0)])) });
+  }
+  // The chart's sources: the biggest in the last published list (a held source still shows there).
+  const topSources = Object.entries(sourcesOf(lastGood)).map(([k, s]) => [k, Number(s.published ?? s.built ?? 0)] as const)
+    .sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => k);
+
+  return {
+    live, sponsor,
+    liveVsDay: diff(live, day1, "published_total"), liveVs7d: diff(live, day7, "published_total"),
+    sponsorVsDay: diff(sponsor, day1, "published_sponsor"), sponsorVs7d: diff(sponsor, day7, "published_sponsor"),
+    in24: sum(last24, "inflow"), out24: sum(last24, "outflow"),
+    out24Aged: sum(last24, "outflow_aged"), out24Unlisted: sum(last24, "outflow_not_listed"),
+    netPerDay, growthPct,
+    fresh7d: lastGood?.fresh_7d_pct ?? null, medianAge: lastGood?.median_age_days ?? null, newestAt: isoSeconds(lastGood?.newest_at),
+    lastGood, recent: runs.slice(0, 8), sources, healthy,
+    goal: FEED_GOAL, goalPct: live !== null ? Math.min(100, (100 * live) / FEED_GOAL) : 0, goalAt,
+    days, topSources,
+  };
+}

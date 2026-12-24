@@ -41,7 +41,7 @@ The layout is the kit's, item for item.
   is the last six pages you opened, with people shown masked.
 - **Dashboards.** Overview; Revenue (Payments, Products, Checks); Usage & costs (Free AI, Top users,
   Sign-ups).
-- **Pages.** Users (Overview, On a pass, Free, E-mail sign-in, Suspended); Health; Job feed; Audit
+- **Pages.** Users (Overview, On a pass, Free, E-mail sign-in, Suspended); Health; Job list; Audit
   log; Alerts.
 
 **Header**
@@ -75,8 +75,18 @@ These choices live in one cookie (`sj_admin`) and never touch the database.
 - **Usage & costs:** costs, cost per user with p95, the free AI chart and its limit control, top
   users, monthly totals, sign-ups per hashed network, e-mail domains.
 - **Health:** each outside service.
-- **Job feed:** jobs and sponsors in the published feed, when each was built, and the latest GitHub
-  `feed`, `grow-boards`, `tests` and `release` runs.
+- **Job list** (`/feed`, 2026-12-24): read from the feed's run history (`feed_run`, search database).
+  Live jobs and sponsor jobs (change vs yesterday and 7 days ago), jobs in and out in the last 24
+  hours, net change per day, share first seen in 7 days, last good publish with the last 5 runs,
+  sources healthy, and progress to 500,000 with the date at the 7-day trend ("Not on track" when it
+  does not grow). Charts: live jobs over 30 days (goal line, refused runs in red), jobs in vs out per
+  day, jobs by source. Then each source's state, the recent runs with the guard's reason, and the
+  latest GitHub `feed`, `grow-boards`, `tests` and `release` runs.
+- **Publish anyway** (Job list page): type a reason and the Worker starts the feed workflow with
+  `allow_drop` and that reason (it lands in the run history). Every try is in the audit log. It needs
+  the Worker secret `GITHUB_TOKEN`: a fine-grained token on `KofiGilbert/sponsorjobs` with
+  **Actions: Read and write** (`npx wrangler secret put GITHUB_TOKEN`). Without it, or once GitHub
+  refuses that token, the button is off and the page says why.
 - **Alerts:** the company AI key's state, when you were last alerted, and the test alert with its
   history.
 - **Audit log:** every action.
