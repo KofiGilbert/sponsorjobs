@@ -79,7 +79,6 @@
   "jobs.crawlingFirst": "buscando empleos en las bolsas por primera vez, tarda unos minutos",
   "jobs.loading": "Cargando empleos",
   "home.gettingReady": "Preparando tus empleos",
-  "jobs.crawlError": "no se pudieron obtener empleos de las bolsas, se reintentará en unos minutos",
   "nav.prep": "Preparación de entrevistas",
   "prep.title": "Preparación de entrevistas",
   "prep.sub": "Practica para una entrevista real, basada en el puesto al que te postulaste.",

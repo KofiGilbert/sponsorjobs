@@ -4266,17 +4266,10 @@
   let FEED_POLL = null;
   let FEED_SOURCE = "local";   // "central" when the list came from the hosted kitchen, else local
   let FEED_LOADED = false;     // false until the first server response, so the skeleton shows
-  // When the newest job ARRIVED (server's newest_at). The board shows this, not the build time:
-  // builds and polls carry on regardless, so "updated 2m ago" sat over a month of no new postings
-  // in August 2026.
-  let FEED_NEWEST = null;
-  const STALE_AFTER_MS = 24 * 3600000; // nothing new for a day: the only time the note turns red
-  const QUIET_AFTER_MS = 6 * 3600000; // the feed rebuilds every 3h; two empty builds is a fault
   let FEED_REQ = 0;           // request counter, to ignore out-of-order responses
   let FEED_OK = false;         // have we ever loaded a trustworthy (non-degraded) board?
   let FEED_RECONNECTING = false;
   let FEED_CRAWLING = false;     // the engine is filling an empty local store for the first time
-  let FEED_CRAWL_ERROR = "";     // the last first-open crawl failed and nothing is stored yet
   let FEED_CRAWL_TIMER = null;
   let FEED_DL = null;          // the first download's status while the list is still downloading
   let FEED_UPDATING = null;    // a NEWER list downloading while the cached one is shown (2026-10-20)
@@ -4362,7 +4355,6 @@
       clearReconnect();
       FEED_PREVIEW = r.preview ? { access: r.access || "preview", trial: r.trial || { state: "none" } } : null;
       FEED_SOURCE = r.source || "local";
-      FEED_NEWEST = r.newest_at || null;
       FEED_TOTAL = r.count != null ? r.count : (r.jobs || []).length;
       FEED_ALLTOTAL = r.total != null ? r.total : FEED_TOTAL;
       // Server search (JOBS_SEARCH=server) only: an approximate count, the offline note, and one
@@ -4378,7 +4370,6 @@
       // First-open crawl: the store was empty, the engine is filling it in the background. Re-poll
       // every 15s so rows appear as boards come in, then drop back to the normal 2-min poll.
       FEED_CRAWLING = !!r.crawling;
-      FEED_CRAWL_ERROR = (!r.crawling && !FEED_TOTAL && r.crawl_error) ? String(r.crawl_error) : "";
       if (FEED_CRAWL_TIMER) { clearTimeout(FEED_CRAWL_TIMER); FEED_CRAWL_TIMER = null; }
       if (FEED_CRAWLING) FEED_CRAWL_TIMER = setTimeout(() => { FEED_CRAWL_TIMER = null; loadPage(JOBS_PAGE); }, 15000);
       // the role pinned from a Home card is not in this list (paintFeed puts it on top): its
@@ -4460,11 +4451,6 @@
       el.textContent = FEED_OK ? `${count} · reconnecting` : "connecting to the live feed";
       return;
     }
-    if (FEED_CRAWL_ERROR) {
-      el.textContent = I18N.t("jobs.crawlError", "couldn't fetch jobs from the boards, will retry in a few minutes");
-      el.title = FEED_CRAWL_ERROR;
-      return;
-    }
     el.title = "";
     if (FEED_UPDATING) {
       el.textContent = `${count} · ${I18N.t("jobs.updating", "updating to today's list")}`;
@@ -4477,24 +4463,10 @@
       return;
     }
     if (FEED_SEARCH_NOTE) { el.textContent = `${count} · ${FEED_SEARCH_NOTE}`; return; }
-    // The age of the NEWEST JOB, never the age of the last rebuild. If nothing new has arrived for
-    // a while, say so: a quiet board that admits it beats a fresh-looking one that isn't.
-    const newest = tsUTC(FEED_NEWEST);
-    const quiet = newest == null ? null : Math.max(0, Date.now() - newest);
-    const isQuiet = quiet != null && quiet > QUIET_AFTER_MS;
-    // Quiet is a muted fact; only a board with nothing new for a whole day (and no newer list
-    // downloading, handled above) is worth the red.
-    el.classList.toggle("feed-note-quiet", isQuiet);
-    el.classList.toggle("feed-note-stale", quiet != null && quiet > STALE_AFTER_MS);
-    if (quiet == null) el.textContent = `${count} · updates on its own`;
-    else if (isQuiet) el.textContent = `${count} · no new jobs for ${spanShort(quiet / 1000)}`;
-    else el.textContent = `${count} · newest job ${relAgo(quiet / 1000)} · updates on its own`;
-  }
-
-  // "7h" / "3d": a LENGTH of time, where relAgo gives a point in the past.
-  function spanShort(s) {
-    if (s < 172800) return Math.max(1, Math.round(s / 3600)) + "h";
-    return Math.round(s / 86400) + "d";
+    // Customers see the count only. How fresh the feed is, and whether it is growing or stuck,
+    // is an admin question (admin panel), never a line on the board (Kofi, 2026-12-24).
+    el.classList.remove("feed-note-quiet", "feed-note-stale");
+    el.textContent = count;
   }
 
   // Shimmer placeholder rows while the first feed loads, so the pane never looks broken/stuck.
