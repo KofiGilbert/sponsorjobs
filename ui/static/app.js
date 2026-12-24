@@ -2287,30 +2287,14 @@
   // (2026-11-26, the owner) A question in plain words for the status line: the common ones by
   // meaning ("If this role offers the option to work from a remote location, do you plan to work
   // remotely?" is "remote or office?"), anything else its own words cut at a word.
-  const ASK_SHORT = [
-    [/sponsor/i, "aa.ask.sponsor", "visa sponsorship?"],
-    [/\b(remote(ly)?|hybrid|on.?site|in.?office|work from home)\b/i, "aa.ask.remote", "remote or office?"],
-    [/authori[sz]ed to work|(legally|eligible) (eligible |able )?to work|right to work/i, "aa.ask.auth", "allowed to work here?"],
-    [/relocat/i, "aa.ask.relocate", "willing to relocate?"],
-    [/salary|compensation|pay (range|expectation)/i, "aa.ask.salary", "expected salary?"],
-    [/start date|when can you (start|begin)|notice period/i, "aa.ask.start", "start date?"],
-    [/how did you (hear|find|learn)/i, "aa.ask.heard", "how you found the job?"],
-    [/(employed by|worked (for|at)|previously (worked|employed)|have worked at)/i, "aa.ask.worked", "worked here before?"],
-    [/whats.?app|text messages|\bsms\b/i, "aa.ask.messages", "messages from the recruiter?"],
-  ];
+  // (2026-12-24, Schonfeld: a notice-period box was called "start date?") a box is named by its
+  // own label, never a paraphrase of it; only a very long one is cut at a word
   function askShort(q) {
-    const raw = String(q || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
+    const raw = String(q || "").replace(/\s*[*\u2731]\s*$/, "").replace(/\s+/g, " ").trim();
     if (!raw) return "";
-    // (2026-12-03, Mass General Brigham) "worked here" keeps who "here" is
-    const co = (typeof FILL_CTX !== "undefined" && FILL_CTX.company) || "";
-    if (co && /(employed by|worked (for|at)|previously (worked|employed)|have worked at)/i.test(raw)) {
-      return /affiliate/i.test(raw) ? T("aa.ask.workedAffiliate", "worked at a {c} affiliate?").replace("{c}", co)
-                                     : T("aa.ask.workedAt", "worked at {c} before?").replace("{c}", co);
-    }
-    for (const [rx, k, f] of ASK_SHORT) if (rx.test(raw)) return T(k, f);
-    if (raw.length <= 48) return raw;
-    const cut = raw.slice(0, 48);
-    return cut.slice(0, Math.max(24, cut.lastIndexOf(" "))) + "...";
+    if (raw.length <= 100) return raw;
+    const cut = raw.slice(0, 100);
+    return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))) + "...";
   }
   let GUIDE_MSG = null;                  // the bar's last guided message (its buttons), for needs updates
   let NEEDS_N = 0;                       // how many the bar last said need the person

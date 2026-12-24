@@ -2619,7 +2619,18 @@ function createAgent(deps) {
       // (never while the person is working on it: their own open list stays theirs)
       try { if (!keep && wcNow && !wcNow.isDestroyed()) await guard(wcNow.executeJavaScript("window.TailorAutofill && window.TailorAutofill.closeLists ? window.TailorAutofill.closeLists() : 0", true), 4000, "close"); }
       catch (e) { /* the hand-back goes on */ }
-      const asked = (fields || []).map(String).filter(Boolean).slice(0, 8);
+      let asked = (fields || []).map(String).filter(Boolean);
+      // (2026-12-24, TMEIC on Workable: the stop named 2 of the 6 empty required boxes) every
+      // required box the page still shows empty is named, by its own label, beside the ones handed over
+      if (wcNow && !wcNow.isDestroyed() && (asked.length || !why)) {
+        try {
+          const chk = await guard(wcNow.executeJavaScript("window.TailorAgent && window.TailorAgent.pageCheck ? window.TailorAgent.pageCheck() : null", true), 4000, "check");
+          for (const x of (chk && Array.isArray(chk.required_empty) ? chk.required_empty : []).map(String)) {
+            if (x && !asked.some((a) => sameLabel(a, x))) asked.push(x);
+          }
+        } catch (e) { if (e && e.stopped) throw e; }
+      }
+      asked = asked.slice(0, 8);
       let named = [];
       if (asked.length && wcNow && !wcNow.isDestroyed()) {
         try {
