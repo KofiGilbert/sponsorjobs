@@ -98,7 +98,8 @@ def _fields():
         FormField("i", "Are you a veteran?", "select", ["Yes", "No", "I prefer not to say"]),
         FormField("j", "Gender", "select", ["Male", "Female", "Decline"]),
         FormField("k", "Tell us about a project you are proud of", "textarea"),
-        FormField("l", "Preferred office", "select", ["New York", "Remote"]),
+        # (2026-12-24) a plain choice: which office is the person's now, so a contact method stands in
+        FormField("l", "Preferred contact method", "select", ["Email", "Phone"]),
         FormField("m", "Phone", "tel"),
     ]
 
@@ -149,7 +150,7 @@ def test_model_never_answers_facts():
     # never the fact or free-text fields, and never a file box: which document a box takes is
     # decided in code (2026-12-14, Turo on Workday: the model planned no upload for the resume box)
     assert seen["refs"] == ["l"]
-    assert by["l"].value == "New York" and by["l"].origin == "ai"
+    assert by["l"].value == "Email" and by["l"].origin == "ai"
     for ref in ("i", "j"):                              # (2026-12-11) the person's, never a model answer
         assert ref not in by
     for ref in ("d", "e", "f", "g", "k"):

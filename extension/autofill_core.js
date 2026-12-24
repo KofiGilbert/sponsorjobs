@@ -153,6 +153,8 @@ function qsaSafe(sel, root) {
         if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(c.tagName || "")) continue;
         parts.push(c.innerText != null ? c.innerText : c.textContent);
       }
+      // a host with no element children to read (a bare text body): its own text
+      if (!parts.length && host.children == null) return String(host.textContent || "");
       return parts.join(" ");
     } catch (e) { return ""; }
   }
