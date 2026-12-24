@@ -11884,23 +11884,76 @@ def _has_term(text: str, term: str) -> bool:
     return bool(t) and re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", text) is not None
 
 
-def _project_target(role_override: str = "") -> tuple[str, list[str], str]:
-    """(role, JD skill terms, source) for project ideas. A role the person typed wins; the JD
-    terms only apply when it is the same role as the last tailored job. source is 'job',
-    'profile', 'typed', or '' when nothing is known yet."""
-    derived, terms = _li_target()
+def _last_resume_target() -> tuple[str, str]:
+    """(role, job description) of the person's most recent resume: the newest one on Resumes,
+    else the newest one still being built in the resume chat. ('', '') when there is none."""
+    from linkedin_review import target_role_from
     recs = _records()
     try:
-        has_job = bool(recs.list(limit=1))
+        rows = recs.list(limit=1)
     finally:
         recs.close()
+    if rows:
+        data = _record_data(rows[0])
+        return target_role_from({}, rows), str(data.get("jd_text") or data.get("jd") or "")
+    try:
+        st = _session_store()
+        for meta in st.list(limit=5):
+            row = st.get(meta["id"]) or {}
+            data = row.get("data") if isinstance(row.get("data"), dict) else {}
+            role = re.sub(r"\s+", " ", str(meta.get("role") or data.get("role") or "")).strip()
+            if role:
+                return role[:120], str(data.get("jd") or "")
+    except Exception:   # noqa: BLE001 - no kept sessions: the profile is the fallback
+        pass
+    return "", ""
+
+
+def _project_target(role_override: str = "") -> tuple[str, list[str], str]:
+    """(role, JD skill terms, source) for project ideas. The target is the person's most recent
+    resume (its job title and the skills its job description names), else the saved profile's
+    latest title with no job terms. A role the person typed wins; the JD terms only apply when it
+    is the same role as that last resume. source is 'job' (the last resume), 'profile', 'typed',
+    or '' when nothing is known yet."""
+    from linkedin_review import target_role_from
+    from tailoring.keywords import skill_terms
+    role, jd = _last_resume_target()
+    terms = skill_terms(jd)[:12] if jd else []
+    source = "job" if role else ""
+    if not role:
+        saved = _memory().load("default") or {}
+        role = target_role_from(saved.get("profile") or saved.get("essentials") or {}, [])
+        terms, source = [], ("profile" if role else "")
     typed = re.sub(r"\s+", " ", role_override or "").strip()[:120]
     if typed:
-        same = typed.lower() == (derived or "").lower()
-        return typed, (terms if same else []), ("job" if same and has_job else "typed")
-    if derived:
-        return derived, terms, ("job" if has_job else "profile")
-    return "", [], ""
+        same = typed.lower() == (role or "").lower()
+        return typed, (terms if same else []), (source if same and source == "job" else "typed")
+    return role, terms, source
+
+
+# A skill chip holds a short name ("Python", "A/B testing"). The model sometimes still sends a
+# phrase ("Monte Carlo simulation and uncertainty quantification"): keep its head, cut only at a
+# word boundary, and never leave a dangling joining word. Nothing usable left drops the skill.
+_SKILL_MAX_CHARS, _SKILL_MAX_WORDS = 32, 4
+_SKILL_SPLIT = re.compile(r"\s*(?:[,;:/(]\s|\(|\s(?:and|or|&|with|for|via|from|using|in|on|to|of|across)\s)\s*",
+                          re.IGNORECASE)
+_SKILL_TAIL = {"and", "or", "&", "with", "for", "via", "from", "using", "in", "on", "to", "of",
+               "the", "a", "an", "across", "by", "at"}
+
+
+def _short_skill(raw: str) -> str:
+    k = re.sub(r"\s+", " ", str(raw or "")).strip().strip(".,;:-")
+    if len(k) <= _SKILL_MAX_CHARS and len(k.split()) <= _SKILL_MAX_WORDS:
+        return k
+    k = _SKILL_SPLIT.split(k, maxsplit=1)[0].strip().strip(".,;:-")
+    words = []
+    for w in k.split():
+        if len(" ".join(words + [w])) > _SKILL_MAX_CHARS or len(words) >= _SKILL_MAX_WORDS:
+            break
+        words.append(w)
+    while words and words[-1].lower() in _SKILL_TAIL:
+        words.pop()
+    return " ".join(words)
 
 
 def _clean_idea(raw: dict, terms: list[str], prof_text: str) -> dict | None:
@@ -11910,10 +11963,10 @@ def _clean_idea(raw: dict, terms: list[str], prof_text: str) -> dict | None:
     title = str(raw["title"]).strip()[:80]
     skills, seen = [], set()
     for k in raw.get("skills") or []:
-        k = str(k).strip()
+        k = _short_skill(k)
         if k and k.lower() not in seen:
             seen.add(k.lower())
-            skills.append(k[:40])
+            skills.append(k)
     skills = skills[:5]
     terms_l = {t.lower() for t in terms}
     gaps = [k for k in skills if k.lower() in terms_l and not _has_term(prof_text, k)]
