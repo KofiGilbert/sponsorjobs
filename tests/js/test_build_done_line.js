@@ -27,6 +27,7 @@ class Node {
   get classes() { return this.className.split(/\s+/).filter(Boolean); }
   get classList() { const n = this; return { contains: (c) => n.classes.includes(c) }; }
   get children() { return this.childNodes.filter((c) => c.nodeType === 1); }
+  get previousElementSibling() { if (!this.parent) return null; const k = this.parent.children; const i = k.indexOf(this); return i > 0 ? k[i - 1] : null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   appendChild(n) { n.parent = this; this.childNodes.push(n); return n; }
@@ -74,27 +75,35 @@ assert(!/[✓!·]|steps|took|Put back|one page/.test(JSON.stringify(got)), "no s
 click(chat.querySelector(".bm-open"));
 eq(opened, ["s42"], "Open resume opens the resume's own page");
 
-// ---- a rebuild: "updated", and only the newest line keeps Open resume
+// ---- a rebuild with nothing said since: the newer line stands alone, with Open resume
 W.finishBuild({ id: "b2", first: false, summary: "Updated your resume · 1 item put back · one page" });
 got = maud();
-eq(got.map((m) => m.text), ["Your resume is ready.", "Your resume is updated."], "a line per build");
-eq(got.map((m) => m.btns.map((b) => b.label)), [[], ["Open resume"]], "Open resume on the newest only");
+eq(got.map((m) => m.text), ["Your resume is updated."], "two builds in a row are one line");
+eq(got[0].btns.map((b) => b.label), ["Open resume"], "and it keeps Open resume");
+
+// ---- a rebuild after the conversation moved on: a line per build, Open resume on the newest only
+const said = chat.appendChild(el("div", "msg agent"));
+said.appendChild(el("div", "msg-bubble")).textContent = "I added Excel to your skills.";
+W.finishBuild({ id: "b3", first: false, summary: "Updated your resume · Excel added · one page" });
+got = maud();
+eq(got.map((m) => m.text), ["Your resume is updated.", "I added Excel to your skills.", "Your resume is updated."], "a line per build");
+eq(got.map((m) => m.btns.map((b) => b.label)), [[], [], ["Open resume"]], "Open resume on the newest only");
 
 // ---- the same build again (a run of keyword clicks) replaces its line in place
-W.finishBuild({ id: "b2", first: false, summary: "Updated your resume · 2 skills added · one page" });
-eq(maud().length, 2, "a merged keyword build keeps one line");
+W.finishBuild({ id: "b3", first: false, summary: "Updated your resume · 2 skills added · one page" });
+eq(maud().length, 3, "a merged keyword build keeps one line");
 
 // ---- on the resume page itself: no button to the page the person is on
 view = "resume";
 W.buildOpenPaint();
-eq(maud().map((m) => m.btns.length), [0, 0], "no Open resume on the resume page");
+eq(maud().map((m) => m.btns.length), [0, 0, 0], "no Open resume on the resume page");
 view = "dashboard";
 W.buildOpenPaint();
-eq(maud()[1].btns.map((b) => b.label), ["Open resume"], "back on Home it shows again");
+eq(maud()[2].btns.map((b) => b.label), ["Open resume"], "back on Home it shows again");
 
 // ---- a resume that still has a question: no Open resume (2026-12-21, it opened an empty page)
 W.setWs({ pdf: "/x.pdf", phase: "intake" });
 W.buildOpenPaint();
-eq(maud()[1].btns.length, 0, "not ready: no Open resume");
+eq(maud()[2].btns.length, 0, "not ready: no Open resume");
 
 console.log("ok");

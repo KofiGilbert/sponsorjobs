@@ -6071,8 +6071,15 @@
       if (b.hidden !== onPage) b.hidden = onPage;
     });
   }
+  // Two builds with nothing said between them are one line: the newer one stands (Maud's chat
+  // shows the same words twice in a row once, which kept the older line without its button).
+  function buildDropPrev(m) {
+    const p = m.previousElementSibling;
+    if (p && p.classList.contains("build-done")) p.remove();
+  }
   function renderBuildMsg(rec) {
-    chat.appendChild(buildMsgEl(rec));
+    const m = chat.appendChild(buildMsgEl(rec));
+    buildDropPrev(m);
     buildOpenPaint();
   }
   // The response of a build: its live line (if the steps were showing) becomes the one line.
@@ -6084,6 +6091,7 @@
     // _merge_keyword_build): the line it already showed stays, the live one goes.
     if (same) { same.replaceWith(m); live?.remove(); }
     else if (live) live.replaceWith(m); else chat.appendChild(m);
+    buildDropPrev(m);
     chat.querySelectorAll(".msg.is-working").forEach(w => { w.style.display = ""; });
     if (window.__buildFeed) { window.__buildFeed.done(rec.id); if (rec.run) window.__buildFeed.done(rec.run); }
     buildOpenPaint();
