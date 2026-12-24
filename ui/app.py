@@ -1864,7 +1864,7 @@ def _machine_online() -> bool:
     if hit and time.time() - hit[0] < 15:
         return hit[1]
     up = False
-    for host in ("1.1.1.1", "8.8.8.8"):
+    for host in ("1.1.1.1", "1.0.0.1"):
         try:
             socket.create_connection((host, 443), timeout=1.5).close()
             up = True

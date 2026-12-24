@@ -122,7 +122,7 @@
     // instead (showOutage hands them to window.__planPrompt).
     upgrade_required: {
       hk: "outage.upgradePlan.h", h: "Your plan is used up for now",
-      pk: "outage.upgradePlan.p", p: "It renews with your next payment.",
+      pk: "outage.upgradePlan.p", p: "See plans to keep going.",
       btnk: "outage.upgrade.btn", btn: "See plans",
       retry: false, closek: "plan.notNow", close: "Not now",
     },
@@ -24686,7 +24686,7 @@ async function tourPrep(d) {
     t.classList.add("show");
     clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.remove("show"), 4000);
   }
-  shell.onCrashNotice?.(() => note(T("crash.reloaded", "Something went wrong, SponsorJobs reloaded.")));
+  shell.onCrashNotice?.(() => note(T("crash.reloaded", "Something went wrong. SponsorJobs reloaded.")));
   const box = $("#crashAsk");
   if (!box) return;
   let busy = false;
