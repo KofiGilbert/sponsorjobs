@@ -1932,7 +1932,7 @@ _FAILURE_TEXT = {
     "out_of_credit": "you're out of credit. Open SponsorJobs to add credit or see the plans.",
     "credit_tokens_used": ("the AI for this resume is used up. Starting a new tailored resume "
                            "uses 15 credits."),
-    "trial_chat_used": "chat with Maud is used up for this trial. Choose a plan to keep chatting.",
+    "trial_chat_used": "this comes with a plan. Your trial covers your resumes. Open SponsorJobs to see the plans.",
     # OUR outage (the company AI key failed) and a passing one: plain words, nothing to buy,
     # nothing about the person's key or connection (llm/broker_client.py).
     "ai_company": "Something went wrong on our side. Try again in a little while.",

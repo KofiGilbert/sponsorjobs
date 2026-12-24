@@ -948,6 +948,12 @@
     const k = W.kw;
     if (!k) return "";
     if (k.busy) return `<div class="rw-kw" role="status">${esc(T("ws.kwWorking", "Looking through your profile"))}</div>`;
+    if (k.plan && B().planWords) {
+      const w = B().planWords("keywords", k.plan);
+      return `<div class="rw-kw" role="status"><p class="rw-kw-h">${esc(w.h)}</p><p class="rw-kw-n">${esc(w.p)}</p>`
+        + `<div class="rw-kw-a"><button type="button" class="btn btn-primary btn-sm" data-kw="plans">${esc(w.btn)}</button>`
+        + `<button type="button" class="rw-link" data-kw="close">${esc(T("ws.notNow", "Not now"))}</button></div></div>`;
+    }
     if (k.error) return `<div class="rw-kw" role="status"><p class="rw-kw-n">${esc(k.error)}</p><div class="rw-kw-a"><button type="button" class="rw-link" data-kw="close">${esc(T("ws.notNow", "Not now"))}</button></div></div>`;
     const p = k.p || {};
     if (p.ok && p.supported) {
@@ -1534,23 +1540,30 @@
     paintRight();
     let p = null;
     try { p = await B().api("/api/cv/live/keyword/preview", { term }); }
-    catch (e) { W.kw = { term, error: e.message || T("ws.kwFail", "Could not add this keyword.") }; paintRight(); return; }
+    catch (e) { W.kw = kwFailed(term, e); paintRight(); return; }
     if (!W.kw || W.kw.term !== term) return;
     if (p && p.supported && p.ok === false) { W.kw = { term, error: p.reason || T("ws.kwFail", "Could not add this keyword.") }; paintRight(); return; }
     W.kw = { term, p };
     paintRight();
   }
+  // (2026-12-24) a refusal the trial's plan answers (trial_chat_used, trial_ended) is the plan
+  // card's words, never the engine's line; anything else is the error as before
+  function kwFailed(term, e) {
+    const plan = B().planReason ? B().planReason(e) : "";
+    return plan ? { term, plan } : { term, error: e.message || T("ws.kwFail", "Could not add this keyword.") };
+  }
   async function kwDo(how) {
     const k = W.kw;
     if (!k) return;
     if (how === "close") { W.kw = null; paintRight(); return; }
+    if (how === "plans") { if (k.plan && B().planWords) B().planWords("keywords", k.plan).run(); return; }
     W.kw = { term: k.term, busy: true };
     paintRight();
     let st = null;
     try {
       st = how === "apply" ? await B().api("/api/cv/live/keyword/apply", { term: k.term, draft: k.p.draft })
         : await B().api("/api/cv/live/keyword/add", { term: k.term });
-    } catch (e) { W.kw = { term: k.term, error: e.message || T("ws.kwFail", "Could not add this keyword.") }; paintRight(); return; }
+    } catch (e) { W.kw = kwFailed(k.term, e); paintRight(); return; }
     if (st && st.ok === false) { W.kw = { term: k.term, error: st.reason || T("ws.kwFail", "Could not add this keyword.") }; paintRight(); return; }
     W.kw = null; clearUndo();
     if (B().applyState) B().applyState(st);      // the chat says what the build did; onState repaints here

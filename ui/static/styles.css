@@ -4209,6 +4209,34 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .proj-flow-step:last-child .proj-flow-t { color: var(--ink-2); }
 .proj-empty-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 38px; }
 
+/* (2026-12-24) The plan card: a page's AI part the free trial does not cover (or no longer does)
+   is said where the new content would have gone (app.js planCard). Black and white, the empty
+   state's surface and border, one button. `is-compact` for a side panel or a small box. */
+.plan-card {
+  grid-column: 1 / -1;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 40px 32px 36px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.plan-card-h { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink); text-wrap: balance; }
+.plan-card-p { margin: 6px 0 0; max-width: 52ch; font-size: 13.5px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.plan-card-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+.plan-card.is-compact { align-items: flex-start; text-align: left; padding: 14px 16px 16px; }
+.plan-card.is-compact .plan-card-h { font-size: 13.5px; font-weight: 600; }
+.plan-card.is-compact .plan-card-p { margin-top: 3px; font-size: 12.5px; }
+.plan-card.is-compact .plan-card-acts { margin-top: 10px; }
+/* inside the interview's own card: its type and its button, no second frame */
+.plan-card.is-stage { align-items: flex-start; text-align: left; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
+.plan-card.is-stage .plan-card-h { font-size: clamp(18px, 2.4cqi, 30px); color: var(--r1-ink); }
+.plan-card.is-stage .plan-card-p { max-width: none; margin-top: 8px; font-size: clamp(15px, 1.9cqi, 22px); color: var(--r1-muted); }
+.plan-card.is-stage .plan-card-acts { margin-top: calc(var(--u, 8px) * 3.5); }
+/* the only thing on the page (app.js planFill): centred in the empty space, at a card's width */
+.plan-fill { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; padding-bottom: 6vh; }
+.plan-fill > .plan-card { width: 100%; max-width: 520px; }
+/* inside a card that already has its own frame (the keyword card): the words and buttons only */
+.plan-card.is-bare { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
+
 @keyframes proj-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* ---- add and suggest: framed panels */
@@ -5968,6 +5996,7 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .rw-kw { margin-top: 12px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 12px 14px; }
 .rw-kw-d { margin: 0 0 6px; font-size: 13.5px; color: var(--ink); line-height: 1.45; }
 .rw-kw-n { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.rw-kw-h { margin: 0 0 3px; font-size: 13.5px; font-weight: 600; color: var(--ink); line-height: 1.4; }
 .rw-kw-a { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
 .rw-changes { list-style: none; margin: 10px 0 0; padding: 0; }
 .rw-change { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }

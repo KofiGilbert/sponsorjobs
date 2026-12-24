@@ -297,7 +297,8 @@ def test_trial_chat_used_is_its_own_reason_end_to_end(client, monkeypatch):
     msg, reason, _ = bc.BrokerLLM._error(err(402, {"error": "x", "reason": "trial_chat_used",
                                                     "tier": "free", "access": "trial"}))
     assert reason == "trial_chat_used" and msg == bc.TRIAL_CHAT_USED_TEXT
-    assert not re.search("[–—]", msg) and "Maud" in msg
+    # (2026-12-24) the neutral fallback: most callers are not Maud's chat (each page words it)
+    assert not re.search("[–—]", msg) and "resume" in msg.lower() and "chat" not in msg.lower()
     # Maud's request parse passes it up (no silent fallback to the rules) ...
     from llm.broker_client import BrokerUnavailable
     import agent.home as H

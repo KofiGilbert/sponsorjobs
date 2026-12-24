@@ -100,9 +100,11 @@ def is_cancelled_refusal(text: str = "", ended_reason: str = "") -> bool:
     (before and after 2026-12-09) or the account's ended_reason say so."""
     return ended_reason == "paid_before" or str(text or "").strip().startswith(_CANCELLED_LINES)
 PAID_ONLY_TEXT = "This comes with a plan."
-# The trial keeps the AI its 3 resumes need: once its share for Maud's chat is spent the broker
-# refuses her chat with 402 "trial_chat_used". Maud says so in one line; the resumes still work.
-TRIAL_CHAT_USED_TEXT = "Choose a plan to keep chatting with Maud."
+# The trial keeps the AI its 3 resumes need: once its share for the rest is spent the broker
+# refuses any other AI call with 402 "trial_chat_used". (2026-12-24) The reason code is what
+# matters: the page that asked says it in its own words (app.js planCard, Maud's chatUsedBubble).
+# This is only the neutral fallback, never about chat, since most callers are not the chat.
+TRIAL_CHAT_USED_TEXT = "This comes with a plan. Your trial covers your resumes."
 # Pay as you go (2026-12-09): no allowance left and not enough credit for this. The broker answers
 # 402 {reason: "out_of_credit", what: "resume" | "interview", balance_cents, price_cents}; the page
 # shows the small top-up pop-up (the three amounts and Buy), never the outage screen.

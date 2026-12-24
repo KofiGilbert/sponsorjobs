@@ -288,7 +288,8 @@ def test_the_page_says_it_in_the_persons_language_without_plans_on_a_plan():
     assert 'T("upg.buildsUsedPlan"' in rl and 'T("upg.buildsUsedTrial"' in rl
     # the trial's line carries "See plans", like its other run-out lines; a plan's does not
     assert 'if (err.data.upgrade) toast(text, { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);' in rl
-    assert js.count("if (!window.__buildLimitToast?.(err)) toast(") == 2
+    # (2026-12-24) a plan refusal (trial_chat_used, trial_ended) is the plan card's toast instead
+    assert js.count('if (!window.__buildLimitToast?.(err) && !planToast("build", err)) toast(') == 2
     import json
     en = json.loads((Path(__file__).resolve().parent.parent / "ui/static/locales/en.json").read_text(encoding="utf-8"))
     assert en["upg.buildsUsedTrial"] == TRIAL_BUILD_LINE
