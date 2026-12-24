@@ -4897,7 +4897,11 @@ function createAgent(deps) {
           // (2026-12-14, The Home Depot) the same control pressed twice with nothing changed: never a
           // third press. Its own link (on the job page, a web page that is no sign-in, account,
           // payment page or LinkedIn) is loaded in the pane once; with none, the page is the person's.
-          if (pressable && !fwd && r && r.ok) {
+          // (2026-12-24, University of Miami) an Apply press the page ignored counts too: its own
+          // link (a new-tab Workday link) is then loaded once, instead of pressing it again and again,
+          // even with a job-alert box on the job page (an Apply link that opens a new tab is the form)
+          const deadApply = !!(r && !r.ok && r.changed === false && r.note === "Apply click did not change the page");
+          if (pressable && !fwd && r && (r.ok || deadApply)) {
             let moved = r.changed === true || (wc.getURL() || "") !== url;
             if (!moved) { await delay(400); moved = (wc.getURL() || "") !== url || String(await wc.executeJavaScript(PAGE_FP_JS, true).catch(() => fpNow)) !== fpNow; }
             const nm = pressName, ck = pressKey;
@@ -4908,7 +4912,7 @@ function createAgent(deps) {
               dlog("step " + step + " " + nm + " changed nothing (" + n + ")");
               if (n >= DEAD_CLICKS) {
                 hashes.pop();
-                if (linkNow && linkNow.href && !linkLoaded.has(ck) && !insideView(v.text) && deps.linkFollowable && deps.linkFollowable(linkNow.href)) {
+                if (linkNow && linkNow.href && !linkLoaded.has(ck) && (!insideView(v.text) || (deadApply && linkNow.newTab)) && deps.linkFollowable && deps.linkFollowable(linkNow.href)) {
                   linkLoaded.add(ck);
                   dlog("step " + step + " " + nm + " changed nothing twice: its own link is loaded in the pane");
                   try { await guard(Promise.resolve(wc.loadURL(linkNow.href)).catch(() => null), 30000, "link"); }
