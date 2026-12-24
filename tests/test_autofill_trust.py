@@ -107,3 +107,14 @@ def test_written_answers_never_argue_against_the_person():
     v = protocol.check({"op": "type", "index": 3, "text": bad + " " + good, "source": "resume", "class": "factual"},
                        "State your total years in hands-on product management", [], None)
     assert not v.ok and "argues for the person" in v.reason
+
+
+def test_office_days_question_is_not_work_authorization():
+    """(2026-12-24, OpenAI) 'able to work from our US office three days per week' is where and when,
+    the person's to answer; the legal questions stay work authorization."""
+    from autoapply import workauth
+    assert workauth.classify("Are you able to work from our US office three days per week?") is None
+    assert workauth.classify("Are you able to work onsite in our New York office?") is None
+    assert workauth.classify("Are you able to work in the US?") == "authorized"
+    assert workauth.classify("Are you authorized to work remotely in the United States?") == "authorized"
+    assert workauth.classify("Can you work on-site without visa sponsorship?") == "authorized_no_sponsor"
