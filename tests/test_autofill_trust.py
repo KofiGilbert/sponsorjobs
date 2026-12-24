@@ -137,3 +137,19 @@ def test_a_posting_naming_two_offices_picks_neither():
     assert protocol.default_answer(qclass.OFFICE, "US - Atlanta", q, opts, Two)[0] is False
     assert protocol.default_answer(qclass.OFFICE, "US - Atlanta", q, opts, One)[0] is True
     assert protocol.default_answer(qclass.OFFICE, "Chicago, IL", q, ["Chicago, IL", "US - New York"], Two)[0] is True
+
+
+def test_the_postings_own_office_lines_leave_the_choice_open():
+    """(2026-12-24, Smarsh) the feed said 'US - Atlanta'; the posting said 'Join our Atlanta, or New
+    York office': which one is the person's choice."""
+    from autoapply import material, protocol, qclass
+    post = material.posting_facts("Senior Product Manager", "US - Atlanta",
+                                  "Who are we? Join our Atlanta, or New York office and work side by side with a team.")
+    assert post["place_lines"] and "New York" in post["place_lines"][0]
+
+    class M:
+        posting = post
+        place = {"city": "Chicago", "state": "Illinois", "code": "IL"}
+
+    q, opts = "Which location are you applying for?", ["Select...", "US - Atlanta", "US - New York"]
+    assert protocol.default_answer(qclass.OFFICE, "US - Atlanta", q, opts, M)[0] is False

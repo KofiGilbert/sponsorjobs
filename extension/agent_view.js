@@ -990,7 +990,11 @@
     if (type === "file") return { ok: false, note: "use upload", changed: false };
     if (type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(norm(attrOf(el, "role")))) {
       const pick = groupChoice(el, text);
-      if (pick) return pick.checked ? { ok: true, note: "already chosen", changed: false } : await doClick(pick, {});
+      if (pick) {
+        // the answer's own choice, read back: the model is told it holds, so it never "corrects" it
+        const r = pick.checked ? { ok: true, changed: false } : await doClick(pick, {});
+        return r && r.ok && pick.checked ? Object.assign({}, r, { note: "the choice that matches this answer is ticked; leave the group as it is" }) : r;
+      }
       return { ok: false, note: "use click", changed: false };
     }
     if (isDisabled(el) || el.readOnly) return { ok: false, note: "disabled", changed: false };
@@ -1075,7 +1079,11 @@
     const type = tagOf(el) === "INPUT" ? String(el.type || "").toLowerCase() : "";
     if (type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(norm(attrOf(el, "role")))) {
       const pick = groupChoice(el, want);
-      if (pick) return pick.checked ? { ok: true, note: "already chosen", changed: false } : await doClick(pick, {});
+      if (pick) {
+        // the answer's own choice, read back: the model is told it holds, so it never "corrects" it
+        const r = pick.checked ? { ok: true, changed: false } : await doClick(pick, {});
+        return r && r.ok && pick.checked ? Object.assign({}, r, { note: "the choice that matches this answer is ticked; leave the group as it is" }) : r;
+      }
       return { ok: false, note: "use click", changed: false };
     }
     const E = T();

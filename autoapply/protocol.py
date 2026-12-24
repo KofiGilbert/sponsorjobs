@@ -230,7 +230,8 @@ def default_answer(kind: str, value: str, question: str, options, material) -> t
     if kind == qclass.OFFICE:
         # (2026-12-24, Smarsh: "US - Atlanta / US - New York" on the posting) a posting that names
         # two or more of the offices offered decides none of them: which one is the person's choice
-        named = [o for o in opts if post.get("location") and _names_place(o, post["location"])]
+        said = " ; ".join([str(post.get("location") or "")] + [str(x) for x in (post.get("place_lines") or [])])
+        named = [o for o in opts if _place_words(o) and _names_place(o, said)]
         if post.get("location") and _names_place(v, post["location"]) and len(named) < 2:
             return True, "post: location " + str(post["location"])[:80], ""
         city, state = place.get("city") or "", place.get("state") or ""
