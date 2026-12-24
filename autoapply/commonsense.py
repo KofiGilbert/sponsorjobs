@@ -379,14 +379,28 @@ _EDU_OPTION = [
 ]
 
 
-def education_question(label: str) -> str:
+# (2026-12-24, AutoZone on Oracle: a bare "Degree" list of levels got "Other" for an MBA) a box
+# that only says "Degree" (type, level, obtained) and whose choices are degree levels
+_BARE_DEGREE = re.compile(r"^\W*(highest )?degree( (type|level|obtained|earned|received|attained|completed|held))?\W*$", re.I)
+
+
+def degree_levels_offered(options) -> int:
+    """How many distinct degree levels a list's choices name (Bachelor's, Master's, ...)."""
+    from autoapply.history import degree_level
+    return len({degree_level(str(o)) for o in (options or [])} - {""})
+
+
+def education_question(label: str, options=None) -> str:
     """"level" for "what is your highest level of education (completed / attained)?", "highest
-    degree earned", "education level"; the level asked ("bachelors") for "Do you have a
-    bachelor's degree (or higher)?"; else "". Never a question about what the job requires, a
-    field of study, a school, or a degree in a named subject."""
+    degree earned", "education level", or a bare "Degree" list whose choices are degree levels;
+    the level asked ("bachelors") for "Do you have a bachelor's degree (or higher)?"; else "".
+    Never a question about what the job requires, a field of study, a school, or a degree in a
+    named subject."""
     lbl = _squash(label)
     if not lbl or len(lbl) > 300 or _EDU_NOT.search(lbl) or _SOMEONE_ELSE.search(lbl):
         return ""
+    if _BARE_DEGREE.match(lbl) and degree_levels_offered(options) >= 3:
+        return "level"
     m = _DEGREE_YN.search(lbl)
     if m and not _DEGREE_IN.search(lbl):
         w = m.group("what").lower()
@@ -464,7 +478,7 @@ def education_answer(label: str, options, level: str, field_type: str = "select"
     A Yes / No question ("Do you have a bachelor's degree or higher?"): Yes when the level
     reaches it, No when the profile's completed education stops short. A text box: the level in
     words ("Master's degree")."""
-    kind = education_question(label)
+    kind = education_question(label, options)
     if not kind or level not in EDU_RANK:
         return None
     opts = [str(o) for o in (options or []) if str(o).strip()]

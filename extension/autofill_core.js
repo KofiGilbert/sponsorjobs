@@ -3701,6 +3701,20 @@ function qsaSafe(sel, root) {
     v = comboValue(el);
     return sameChoice(v, label) ? (opt.textContent || "").replace(/\s+/g, " ").trim() : "";
   }
+  // The level a degree's name says ("MBA", "Master of Science" -> "masters"), else "". Mirrors
+  // autoapply/history.py degree_level.
+  const DEGREE_LEVELS = [
+    ["doctorate", /\b(ph\.?\s?d|doctor(ate)?|d\.?phil|ed\.?d)\b/i],
+    ["masters", /\b(master'?s?|m\.?\s?s\.?c?|m\.?\s?a\.?|mba|m\.?eng|mph|mfa|m\.?ed)\b/i],
+    ["bachelors", /\b(bachelor'?s?|b\.?\s?s\.?c?|b\.?\s?a\.?|b\.?eng|b\.?tech|undergraduate)\b/i],
+    ["associates", /\b(associate'?s?|a\.?\s?a\.?s?)\b/i],
+    ["high school", /\b(high school|secondary|ged)\b/i],
+  ];
+  function degreeLevel(t) {
+    const s = String(t || "");
+    for (const [lv, re] of DEGREE_LEVELS) if (re.test(s)) return lv;
+    return "";
+  }
   // {ok:true, value, other?} | {ok:false, why: "no-match"|"no-list"|"did-not-stick"|"over-budget",
   // options: [...up to 12], typed}. ``o.strict``: the saved answer's strict scorer; ``o.other``:
   // when nothing matches, take the list's own "Other" / "Not listed" choice and say so.
@@ -3751,6 +3765,15 @@ function qsaSafe(sel, root) {
           else if (emptyNotice(el)) sawList = true;
           if (best) break;
         }
+      }
+      // (2026-12-24, AutoZone on Oracle: "MBA" in a list of degree levels became "Other") a degree
+      // named by its title picks the list's choice of the same level (MBA -> Master's), never Other
+      if (!best && degreeLevel(text)) {
+        if (isInput && el.value) { setNativeValue(el, ""); await sleep(STEP_MS * 3); }
+        const pool = optionsFor(el);
+        const want = degreeLevel(text);
+        const same = pool.filter((x) => degreeLevel(optionText(x)) === want);
+        if (same.length === 1 && new Set(pool.map((x) => degreeLevel(optionText(x))).filter(Boolean)).size >= 3) best = { opt: same[0], score: 1 };
       }
       let other = false;
       if (!best && o.other) {

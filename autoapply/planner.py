@@ -1844,7 +1844,7 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             if not hit and qkey0 in ctx.withhold:
                 out.left.append(f)                         # a stale value: theirs to give again
                 continue
-        if not hit and not so and ctx.education and commonsense.fast_path("education") and commonsense.education_question(label):
+        if not hit and not so and ctx.education and commonsense.fast_path("education") and commonsense.education_question(label, f.options):
             # (2026-11-18) the highest completed degree on the resume: the list's choice for it
             got = commonsense.education_answer(label, f.options, ctx.education, t)
             if got:
