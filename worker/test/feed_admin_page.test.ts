@@ -49,7 +49,7 @@ describe("feedHistory", () => {
     expect(h.out24).toBe(0);
     // Net per day is measured up to now: the days with nothing published count as no growth.
     expect(h.netPerDay).toBeCloseTo(30_000 / (190 / 24), 0);
-    expect(h.goalAt).toBeGreaterThan(NOW);
+    expect(h.goalAt).toBeNull();                     // nothing published for 58 hours: "Not on track"
     expect(h.sources.find((s) => s.name === "workday")).toMatchObject({ count: 17_000, status: "held" });
     expect(h.healthy).toBe(1);
     expect(h.topSources.sort()).toEqual(["greenhouse", "workday"]);
@@ -65,6 +65,10 @@ describe("feedHistory", () => {
     const shrinking = feedHistory([run("2", 1, 300_000), run("1", 50, 320_000)], NOW);
     expect(shrinking.netPerDay).toBeLessThan(0);
     expect(shrinking.goalAt).toBeNull();
+    // Growing and published in the last day: a date. The same trend a day later with no publish: none.
+    const growing = [run("3", 2, 380_000), run("2", 100, 370_000), run("1", 190, 340_000)];
+    expect(feedHistory(growing, NOW).goalAt).toBeGreaterThan(NOW);
+    expect(feedHistory(growing, NOW + 23 * 3600).goalAt).toBeNull();
     const one = feedHistory([run("1", 1, 300_000)], NOW);
     expect(one.netPerDay).toBeNull();
     expect(feedHistory([], NOW).live).toBeNull();

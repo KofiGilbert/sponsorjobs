@@ -280,8 +280,12 @@ export function feedHistory(runs: FeedRun[], now: number, o: { live?: number | n
     .sort((a, b) => b.count - a.count);
   const healthy = sources.filter((s) => s.status !== "held" && s.count > 0).length;
 
-  const goalAt = live !== null && netPerDay !== null && netPerDay > 0 && live < FEED_GOAL
-    ? Math.round(now + ((FEED_GOAL - live) / netPerDay) * DAY) : live !== null && live >= FEED_GOAL ? now : null;
+  // No date while the list is stuck: with nothing published for a day, the 7-day trend is not
+  // growth that is still happening, so the page says "Not on track" (Kofi, 2026-12-24).
+  const stuck = !lastGood || now - at(lastGood) > DAY;
+  const goalAt = live !== null && live >= FEED_GOAL ? now : stuck ? null
+    : live !== null && netPerDay !== null && netPerDay > 0
+    ? Math.round(now + ((FEED_GOAL - live) / netPerDay) * DAY) : null;
 
   // One point a day, oldest first: the list live at the end of the day (carried over a day with no
   // publish), what came in and went out, refused and failed runs, and each source's count.
