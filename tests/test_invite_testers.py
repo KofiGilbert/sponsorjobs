@@ -235,7 +235,7 @@ def test_no_credit_or_plan_offer_for_a_tester_in_app_js():
     assert 'up.hidden = !paid && testerOn();' in APP_JS
     assert 'T("upg.recordedUsedTester", "You\'ve used your recorded interviews for this test.")' in APP_JS
     assert 'if (err.data.upgrade && testerOn()) toast(text, testerFeedback(), 12000);' in APP_JS
-    assert 'T("trial.chatUsedTester", "Chat is used up for this test, and your resumes still work.")' in APP_JS
+    assert 'T("trial.chatUsedTester", "Chatting with Maud has ended for this test. Your resumes still work.")' in APP_JS
     assert 'if (kind === "trial_resumes_used" && testerOn()) return;' in APP_JS
     assert 'primary("r2Feedback", "plan.testerFeedback", "Send feedback")' in APP_JS
     assert 'if (data.reason === "tester_used" || data.reason === "tester_done") {' in APP_JS

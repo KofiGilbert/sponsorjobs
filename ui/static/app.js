@@ -4199,6 +4199,7 @@
       btn.remove();
     } catch (e) {
       btn.disabled = false; btn.innerHTML = label;
+      if (planPut(box, "gaps", e, true)) { btn.hidden = true; return; }
       box.innerHTML = `<div class="us-empty">${esc((e && e.message) || empT("emp.planFailed", "Something went wrong."))}</div>`;
     }
   }
@@ -5169,10 +5170,11 @@
   }
   // (2026-12-08) The trial's share of Maud's chat is spent (the broker's 402 trial_chat_used; it
   // keeps the AI the trial's 3 resumes need). One line in her chat and "See plans", never a wall.
+  // (2026-12-24) Worded as what a plan brings, never "used up".
   // The button sits inside the message, so Maud's small chat shows it too.
   function chatUsedBubble() {
     const tst = testerOn();
-    const m = bubble("agent", esc(tst ? T("trial.chatUsedTester", "Chat is used up for this test, and your resumes still work.")
+    const m = bubble("agent", esc(tst ? T("trial.chatUsedTester", "Chatting with Maud has ended for this test. Your resumes still work.")
                                       : T("trial.chatUsed", "Choose a plan to keep chatting with Maud.")));
     const box = m && m.querySelector(".msg-bubble");
     if (!box || box.querySelector(".chat-plans")) return;
@@ -5482,7 +5484,8 @@
           } catch (err) {
             wrap.querySelectorAll(`.agent-act[data-token="${CSS.escape(b.token)}"]`).forEach((x) => { x.disabled = false; });
             btn.disabled = false; btn.textContent = label;
-            bubble("agent", chatText(err.message || I18N.t("common.failed", "That didn't work. Try again.")));
+            // (2026-12-24) withWorking has said a plan refusal already (Maud's bubble or the pop-up)
+            if (!planReason(err)) bubble("agent", chatText(err.message || I18N.t("common.failed", "That didn't work. Try again.")));
           } finally { composerBusy = false; }
         });
         wrap.appendChild(btn);
@@ -5919,13 +5922,26 @@
     if (html) { $("#covDetail").hidden = false; }
   }
   const kwIgnoreBtn = () => `<div class="kw-actions"><button class="btn btn-ghost btn-sm" type="button" id="kwIgnore">${esc(kwT("kw.ignore", "Ignore"))}</button></div>`;
+  // (2026-12-24) Keyword suggestions need a plan: the plan card's words in the keyword card, See
+  // plans first and Ignore beside it. False when `err` is not that refusal.
+  function kwPlan(term, err) {
+    const reason = planReason(err);
+    if (!reason) return false;
+    kwCard(`<div class="kw-term">${esc(term)}</div>`);
+    const c = planCard("keywords", reason, true);
+    c.classList.add("is-bare");
+    c.querySelector(".plan-card-acts").insertAdjacentHTML("beforeend",
+      `<button class="btn btn-ghost btn-sm" type="button" id="kwIgnore">${esc(kwT("kw.ignore", "Ignore"))}</button>`);
+    $("#kwCard")?.appendChild(c);
+    return true;
+  }
 
   async function kwPreview(term, btn) {
     if (btn) { btn.disabled = true; btn.textContent = kwT("kw.working", "Working"); }
     let p;
     try { p = await api("/api/cv/live/keyword/preview", { term }); }
     catch (err) {
-      kwCard(`<div class="kw-term">${esc(term)}</div><p class="kw-note">${esc(err.message || kwT("kw.failed", "Could not add this keyword."))}</p>` + kwIgnoreBtn());
+      if (!kwPlan(term, err)) kwCard(`<div class="kw-term">${esc(term)}</div><p class="kw-note">${esc(err.message || kwT("kw.failed", "Could not add this keyword."))}</p>` + kwIgnoreBtn());
       p = null;
     }
     if (btn) { btn.disabled = false; btn.textContent = kwT("kw.add", "Add"); }
@@ -5956,6 +5972,7 @@
     let st;
     try { st = await api("/api/cv/live/keyword/apply", { term: p.term, draft: p.draft }); }
     catch (err) {
+      if (kwPlan(p.term, err)) return;
       kwCard(`<div class="kw-term">${esc(p.term)}</div><p class="kw-note">${esc(err.message || kwT("kw.failed", "Could not add this keyword."))}</p>` + kwIgnoreBtn());
       return;
     }
@@ -5989,6 +6006,7 @@
     let st;
     try { st = await api("/api/cv/live/keyword/add", { term }); }
     catch (err) {
+      if (kwPlan(term, err)) return;
       kwCard(`<div class="kw-term">${esc(term)}</div><p class="kw-note">${esc(err.message || kwT("kw.failed", "Could not add this keyword."))}</p>` + kwIgnoreBtn());
       return;
     }
@@ -6004,6 +6022,7 @@
     let st;
     try { st = await api("/api/cv/live/keyword/undo", { term }); }
     catch (err) {
+      if (kwPlan(term, err)) return;
       kwCard(`<div class="kw-term">${esc(term)}</div><p class="kw-note">${esc(err.message || kwT("kw.failed", "Could not add this keyword."))}</p>` + kwIgnoreBtn());
       return;
     }
@@ -6989,7 +7008,8 @@
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
     let r = {};
     try { r = await res.json(); } catch { /* an empty answer */ }
-    if (res.status === 402) { planGate("chat"); return null; }
+    // (2026-12-24) the trial's chat is spent: Maud says so in her chat, with See plans
+    if (res.status === 402) { if (r.reason === "trial_chat_used") chatUsedBubble(); else planGate("chat"); return null; }
     if (!res.ok && !r.refused) return { ok: false, error: r.error || "" };
     return r;
   }
@@ -7018,9 +7038,11 @@
       await withWorking(async () => {
         const res = await fetch("/api/uploads", { method: "POST", body: form });
         try { r = await res.json(); } catch { r = null; }
-        if (res.status === 402) { planGate("chat"); r = { gated: true }; }
+        if (res.status === 402) { r = { gated: true, chatUsed: !!(r && r.reason === "trial_chat_used") }; if (!r.chatUsed) planGate("chat"); }
       }, OT("upl.reading", "Reading your file..."));
     } finally { DOCS.busy = false; }
+    // (2026-12-24) the trial's chat is spent: Maud says so in her chat, with See plans (it said nothing)
+    if (r && r.chatUsed) { chatUsedBubble(); return; }
     if (r && r.gated) return;
     if (!r || !r.ok) { bubble("agent", esc(uplRefusal(r, name))); return; }
     mine.dataset.upl = r.upload.id;
@@ -7352,6 +7374,8 @@
     .observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
   window.SJWsBridge = {
     api, toast, showView, showBuild,
+    // (2026-12-24) a part the trial does not cover: the plan card's words (the keyword card)
+    planReason, planWords,
     state: () => WS_LAST,
     applyState,
     // a saved edit: the side panel's PDF, the old edit page and the keyword report follow it
@@ -9723,7 +9747,7 @@
     const was = btn.textContent;
     btn.textContent = I18N.t("li.rescoring", "Scoring...");
     try { paintLinkedinReview(await api("/api/profile/linkedin-review", {})); }
-    catch (e) { const n = $("#liNote"); n.hidden = false; n.textContent = e.message || String(e); }
+    catch (e) { const n = $("#liNote"); if (!planAfter(n, "linkedin", e, true)) { n.hidden = false; n.textContent = e.message || String(e); } }
     btn.disabled = false;
     btn.textContent = was;
   });
@@ -10761,7 +10785,7 @@
           setTimeout(() => { b.textContent = trkT("tracker.emailCopy", "Copy"); }, 1500);
         });
       } catch (err) {
-        toast(err.message || trkT("tracker.emailFail", "Couldn't write that email. Try again."));
+        if (!planToast("email", err)) toast(err.message || trkT("tracker.emailFail", "Couldn't write that email. Try again."));
       } finally {
         go.disabled = false; go.textContent = label;
       }
@@ -11126,7 +11150,7 @@
   }
   async function rebuildProject(p, btn) {
     if (btn) btn.disabled = true;
-    try { await api(`/api/projects/${p.id}/build`, {}); } catch (err) { if (!window.__buildLimitToast?.(err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project.")); }
+    try { await api(`/api/projects/${p.id}/build`, {}); } catch (err) { if (!window.__buildLimitToast?.(err) && !planToast("build", err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project.")); }
     loadProjects();
   }
   async function setAiCredit(p, on) {
@@ -11166,7 +11190,10 @@
       const first = LEARN.steps.findIndex((_, i) => !LEARN.learned.has(i));
       LEARN.i = first < 0 ? LEARN.steps.length - 1 : first;
       renderLearn();
-    } catch (err) { $("#projLearnCard").innerHTML = `<div class="empty">${esc(err.message || PT("projects.learnFailed", "Couldn't prepare the walkthrough right now."))}</div>`; }
+    } catch (err) {
+      if (planPut($("#projLearnCard"), "learn", err)) return;
+      $("#projLearnCard").innerHTML = `<div class="empty">${esc(err.message || PT("projects.learnFailed", "Couldn't prepare the walkthrough right now."))}</div>`;
+    }
   }
   function leaveLearn() { LEARN = null; $("#projLearn").hidden = true; projSplit(false); $("#projList").hidden = false; loadProjects(); }
   // <code-lang> The highlight.js language for an excerpt, from its file name (null = plain text).
@@ -11463,7 +11490,7 @@
       renderLearn();
       if (line && !d.correct) { const f = $("#learnLine"); if (f) { f.value = answer; f.focus(); } }
       else (d.correct ? $("#learnNext") || $("#learnDefend") || $("#learnNextOpen") : $("#projLearnCard .opt-in:checked"))?.focus();
-    } catch (err) { toast(err.message || I18N.t("projects.checkFail", "Couldn't check your answer. Try again.")); if (btn) btn.disabled = false; }
+    } catch (err) { if (!planToast("learn", err)) toast(err.message || I18N.t("projects.checkFail", "Couldn't check your answer. Try again.")); if (btn) btn.disabled = false; }
   }
 
   // ---- Defend it: a 20-question quiz on THIS project. The questions come in the attempt's own
@@ -11499,7 +11526,10 @@
       Object.assign(QUIZ, quizRestore(quizSaved(p.id), d.attempt, QUIZ.total));
       quizSave();
       renderQuiz();
-    } catch (err) { $("#projQuizCard").innerHTML = `<div class="empty">${esc(err.message || PT("projects.quizFailed", "Couldn't open the quiz right now."))}</div>`; }
+    } catch (err) {
+      if (planPut($("#projQuizCard"), "quiz", err)) return;
+      $("#projQuizCard").innerHTML = `<div class="empty">${esc(err.message || PT("projects.quizFailed", "Couldn't open the quiz right now."))}</div>`;
+    }
   }
   function leaveQuiz() { QUIZ = null; $("#projQuiz").hidden = true; projSplit(false); $("#projList").hidden = false; loadProjects(); }
   // The header on a question: "Question 7 of 20", the 3px bar, the Questions grid and the mark.
@@ -11659,7 +11689,7 @@
       Q.result = r; Q.view = "result"; Q.sel = null; Q.showAll = false;
       const pj = PROJECTS.find(x => x.id === Q.id); if (pj && r.project) Object.assign(pj, r.project);
       renderQuiz();
-    } catch (err) { toast(err.message || PT("projects.quizSendFail", "Couldn't send your answers. Try again.")); if (btn) btn.disabled = false; }
+    } catch (err) { if (!planToast("quiz", err)) toast(err.message || PT("projects.quizSendFail", "Couldn't send your answers. Try again.")); if (btn) btn.disabled = false; }
   }
   // The result rows: misses only by default, all 20 on request (a right one is your own answer).
   function resultRows() {
@@ -11935,14 +11965,23 @@
       renderIdeas();
     } catch (err) {
       if (seq !== IDEAS.seq) return;
-      if (err.data?.code === "ideas_cap") {
+      const capped = err.data?.code === "ideas_cap";
+      if (capped) {
         // The day's batches are spent: keep what is on screen, say so once, and park the controls.
         IDEAS.cap = err.data.cap || IDEAS.cap;
         if (IDEAS.ideas.length) { renderIdeas({ still: true }); return; }
       }
+      // (2026-12-24) New ideas need a plan: the ideas already shown stay, the card sits above them
+      if (planReason(err)) {
+        renderTargetChip(IDEAS.role, false);
+        if (IDEAS.ideas.length) renderIdeas({ still: true }); else if (grid) grid.innerHTML = "";
+        grid?.insertAdjacentElement("afterbegin", planCard("ideas", planReason(err)));
+        return;
+      }
       renderTargetChip(IDEAS.role, false);
       renderIdeaCap();
-      if (grid) grid.innerHTML = `<p class="proj-ideas-empty">${esc(err.message || PT("projects.noIdeas", "No ideas came back. Try another role."))}</p>`;
+      // the cap's own line already says it: the grid stays empty, never the same words twice
+      if (grid) grid.innerHTML = capped ? "" : `<p class="proj-ideas-empty">${esc(err.message || PT("projects.noIdeas", "No ideas came back. Try another role."))}</p>`;
     } finally { grid?.removeAttribute("aria-busy"); }
   }
   // More ideas: another batch for the same role and search, told what is already on screen so it
@@ -11974,7 +12013,7 @@
       if (seq !== IDEAS.seq) return;
       IDEAS.moreBusy = false;
       if (err.data?.code === "ideas_cap") IDEAS.cap = err.data.cap || IDEAS.cap;
-      else toast(err.message || PT("projects.noIdeas", "No ideas came back. Try another role."));
+      else if (!planToast("ideas", err)) toast(err.message || PT("projects.noIdeas", "No ideas came back. Try another role."));
       renderIdeas({ still: true });
     }
   }
@@ -12321,7 +12360,7 @@
       const box = $("#projIdeas"); if (box) box.hidden = true;
       MYPROJ = true; loadProjects();            // the new project, building, on Your projects
     } catch (err) {
-      if (!window.__buildLimitToast?.(err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project."));
+      if (!window.__buildLimitToast?.(err) && !planToast("build", err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project."));
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
   }
@@ -12422,7 +12461,7 @@
     try {
       const d = await api(`/api/projects/${BUILD.id}/coach`, { index: i, question: q });
       ansBox.textContent = d.answer || PT("projects.noAnswer", "No answer came back.");
-    } catch (err) { ansBox.textContent = err.message || "Couldn't answer right now."; }
+    } catch (err) { if (!planPut(ansBox, "coach", err, true)) ansBox.textContent = err.message || "Couldn't answer right now."; }
     finally { btn.disabled = false; btn.textContent = "Ask"; }
   }
   $("#projBuildBack")?.addEventListener("click", () => { $("#projBuild").hidden = true; $("#projList").hidden = false; loadProjects(); });
@@ -12663,7 +12702,7 @@
     if ($("#prepChoices")) $("#prepChoices").hidden = true;
     if ($("#prepPastPage")) $("#prepPastPage").hidden = true;
     if ($("#prepSetup")) $("#prepSetup").hidden = false;
-    const msg = $("#prepSetupMsg"); if (msg) msg.hidden = true;
+    const msg = $("#prepSetupMsg"); if (msg) { msg.hidden = true; planClear(msg.parentElement); }
     setStartEnabled(true);
     if (!PREP_APP) {                        // first setup since landing: start from the latest job
       const app = PREP_APP = blankPrepApp();
@@ -12761,7 +12800,10 @@
     setStartEnabled(false); show(T("prep.preparing", "Preparing your questions..."));
     let prep = null;
     try { prep = (await api("/api/preps", body)).prep; }
-    catch (err) { show(err.message || T("prep.cantPrepare", "Couldn't prepare questions right now."), true); }
+    catch (err) {
+      // (2026-12-24) practice needs a plan: the card in place of Start interview, which could only fail again
+      if (!planAfter(msg && msg.parentElement, "prep", err, true)) show(err.message || T("prep.cantPrepare", "Couldn't prepare questions right now."), true);
+    }
     setStartEnabled(true);
     if (!prep || PREP_MODE !== mode) return;
     if (msg) msg.hidden = true;
@@ -12926,6 +12968,8 @@
       catch (err) {
         clearTimeout(slow); btn.classList.remove("is-busy", "is-slow"); btn.removeAttribute("aria-busy");
         const t = $("#scrBeginT"); if (t) t.textContent = T("r1.getStarted", "Get started");
+        // (2026-12-24) practice needs a plan: the card in place of Get started, which could only fail again
+        if (planAfter(msg && msg.parentElement, "prep", err, "stage")) return;
         if (msg) { msg.textContent = err.message || T("r1.cantStart", "Couldn't start the interview."); msg.hidden = false; }
         // This month's recorded practice interviews are used: the one line (and the plans on the trial).
         if (msg && err.data && err.data.error_code === "recorded_limit") window.__recordedLimit?.(msg, null, btn, err.data);
@@ -13421,7 +13465,7 @@
     finishR1(false);
   }
   async function finishR1(retry) {
-    const sub = $("#r1DoneSub"); if (sub) sub.textContent = T("r1.doneSub", "Scoring your answers. This takes a minute.");
+    const sub = $("#r1DoneSub"); if (sub) { sub.hidden = false; sub.textContent = T("r1.doneSub", "Scoring your answers. This takes a minute."); }
     const spin = $("#r1Spin"); if (spin) spin.hidden = false;
     const body = $("#r1DoneBody"); if (body) body.innerHTML = "";
     try {
@@ -13430,6 +13474,8 @@
       const r = (d && d.result) || d; SCREEN.result = r; renderR1Report(r);
     } catch (err) {
       if (spin) spin.hidden = true;
+      // (2026-12-24) scoring needs a plan: the card, no Try again (it could only fail again)
+      if (sub && body && planReason(err)) { sub.hidden = true; planPut(body, "score", err, "stage"); return; }
       if (sub) sub.textContent = err.message || T("r1.cantScore", "Couldn't score this interview.");
       if (sub && err.data && err.data.reason === "out_of_credit") sub.textContent = T("r1.addCreditScore", "Add credit to score this practice interview.");
       if (sub && body && err.data && err.data.error_code === "recorded_limit") { body.innerHTML = ""; window.__recordedLimit?.(sub, body, null, err.data); return; }
@@ -13542,7 +13588,10 @@
     box.innerHTML = `<div class="empty">${esc(T("r1.coachWorking", "Building a stronger version from your profile..."))}</div>`;
     let c;
     try { const d = await api(`/api/screens/${sid}/answers/${idx}/coach`, {}); c = d.coaching || d || {}; }
-    catch (err) { box.innerHTML = `<div class="empty">${esc(err.message || T("r1.coachFailed", "Couldn't strengthen this answer right now."))}</div>`; btn.disabled = false; return; }
+    catch (err) {
+      if (!planPut(box, "score", err, true)) box.innerHTML = `<div class="empty">${esc(err.message || T("r1.coachFailed", "Couldn't strengthen this answer right now."))}</div>`;
+      btn.disabled = false; return;
+    }
     const star = c.star || {};
     const starRows = [["Situation", star.situation], ["Task", star.task], ["Action", star.action], ["Result", star.result]]
       .filter(([, v]) => v && String(v).trim())
@@ -14091,7 +14140,7 @@
   const r2OnDone = () => !$("#prepLive")?.hidden && $("#liveStage #r1Stage")?.dataset.step === "done";
   async function r2Finish(id, opt) {
     const sub = $("#r2DoneSub"), spin = $("#r2Spin"), body = $("#r2DoneBody");
-    if (sub) sub.textContent = T("r2.doneSub", "Scoring your interview. This takes a minute.");
+    if (sub) { sub.hidden = false; sub.textContent = T("r2.doneSub", "Scoring your interview. This takes a minute."); }
     if (spin) spin.hidden = false;
     if (body) body.innerHTML = "";
     try {
@@ -14116,6 +14165,7 @@
       if (!r2OnDone()) return;
       if ((err.data && err.data.error === "no_transcript") || (opt && opt.early)) { renderCviNoStart(); return; }
       if (spin) spin.hidden = true;
+      if (sub && body && planReason(err)) { sub.hidden = true; planPut(body, "score", err, "stage"); return; }
       if (sub) sub.textContent = err.message || T("r2.cantScore", "Couldn't score the interview.");
       if (body) { body.innerHTML = `<div class="r1-solo-acts"><button class="r1-btn r1-btn-primary" id="r2Retry" type="button">${esc(T("r1.tryAgainScore", "Try again"))}</button></div>`;
         $("#r2Retry")?.addEventListener("click", () => r2Finish(id)); }
@@ -15561,6 +15611,99 @@
     else toast(text);
     return true;
   };
+  // (2026-12-24) A page's AI part the free trial does not cover, or no longer covers. The broker
+  // refuses it with 402 trial_chat_used (the trial still runs and keeps its AI for the resumes)
+  // or trial_ended (the plan pop-up has already opened). The page that asked says it, in its own
+  // words, as ONE card where the new content would have gone: what this part needs, one short
+  // line, one button. What the page already shows stays and keeps working. Never a count, never
+  // "used up", and never "ended" while the trial still runs.
+  const PLAN_PARTS = {
+    ideas: ["plan.part.ideas", "New project ideas come with a plan", "plan.keep.ideas", "Saved ideas and projects still work."],
+    learn: ["plan.part.learn", "Learning this project comes with a plan", "plan.keep.projects", "Your projects still work."],
+    quiz: ["plan.part.quiz", "The project quiz comes with a plan", "plan.keep.projects", "Your projects still work."],
+    build: ["plan.part.build", "Building a project comes with a plan", "plan.keep.projects", "Your projects still work."],
+    coach: ["plan.part.coach", "Help with this step comes with a plan", "plan.keep.projects", "Your projects still work."],
+    gaps: ["plan.part.gaps", "Closing these gaps comes with a plan", "", ""],
+    prep: ["plan.part.prep", "Interview practice comes with a plan", "plan.keep.scores", "Your past scores are saved."],
+    score: ["plan.part.score", "Interview feedback comes with a plan", "plan.keep.scores", "Your past scores are saved."],
+    keywords: ["plan.part.keywords", "Keyword suggestions come with a plan", "", ""],
+    email: ["plan.part.email", "Email drafts come with a plan", "", ""],
+    memory: ["plan.part.memory", "This check comes with a plan", "plan.keep.memory", "What you saved is still here."],
+    linkedin: ["plan.part.linkedin", "Scoring your LinkedIn comes with a plan", "plan.keep.linkedin", "Your last score is saved."],
+  };
+  // The refusal a card answers, else "" (the page keeps its own handling).
+  function planReason(err) {
+    const r = err && (err.reason || (err.data && err.data.reason));
+    return r === "trial_chat_used" || r === "trial_ended" ? r : "";
+  }
+  // {h, p, btn, run} for a part and a reason
+  function planWords(part, reason) {
+    const w = PLAN_PARTS[part] || PLAN_PARTS.ideas;
+    const what = T(w[0], w[1]);
+    const keep = w[2] ? T(w[2], w[3]) : "";
+    const tst = testerOn();
+    const go = tst ? () => window.__trialGo?.("feedback") : () => window.__trialGo?.("plans");
+    const btn = tst ? T("plan.testerFeedback", "Send feedback") : T("outage.upgrade.btn", "See plans");
+    if (reason === "trial_ended") {
+      const cancelled = !tst && !!(window.SJTrial && SJ_ACCT && SJTrial.cancelled(SJ_ACCT));
+      return { h: cancelled ? T("plan.cancelledH", "Your subscription was cancelled") : T("plan.endedH", "Your free trial has ended"),
+               p: what + ". " + T("plan.keep.ended", "Everything you made is still here."),
+               btn: cancelled ? T("home.renew", "Renew") : btn, run: go };
+    }
+    const cover = tst ? T("plan.testCovers", "Your test covers your resumes.") : T("plan.trialCovers", "Your trial covers your resumes.");
+    return { h: what, p: keep ? cover + " " + keep : cover, btn, run: go };
+  }
+  // The card itself. `mode`: true for a narrow spot (a side panel, a small box), "stage" inside the
+  // interview's own card (its type and its button, no second frame).
+  function planCard(part, reason, mode) {
+    const w = planWords(part, reason);
+    const stage = mode === "stage";
+    const card = el("div", "plan-card" + (stage ? " is-stage" : mode ? " is-compact" : ""));
+    card.setAttribute("role", "status");
+    const h = el("p", "plan-card-h"); h.textContent = w.h;
+    const p = el("p", "plan-card-p"); p.textContent = w.p;
+    const acts = el("div", stage ? "plan-card-acts r1-solo-acts" : "plan-card-acts");
+    const b = el("button", stage ? "r1-btn r1-btn-primary plan-card-go" : "btn btn-primary btn-sm plan-card-go");
+    b.type = "button"; b.textContent = w.btn;
+    b.addEventListener("click", w.run);
+    acts.appendChild(b);
+    card.append(h, p, acts);
+    return card;
+  }
+  // The card in place of `box`'s contents. True when `err` is one of the card's refusals.
+  function planPut(box, part, err, mode) {
+    const reason = planReason(err);
+    if (!reason || !box) return false;
+    box.innerHTML = "";
+    box.appendChild(planCard(part, reason, mode));
+    return true;
+  }
+  // The card right after `anchor` (a status line, which is hidden), once.
+  function planAfter(anchor, part, err, mode) {
+    const reason = planReason(err);
+    if (!reason || !anchor) return false;
+    anchor.hidden = true;
+    const next = anchor.nextElementSibling;
+    if (next && next.classList.contains("plan-card")) next.remove();
+    anchor.insertAdjacentElement("afterend", planCard(part, reason, mode));
+    return true;
+  }
+  // Undoes planAfter: the card goes, the line or row it stood in for comes back.
+  function planClear(anchor) {
+    if (!anchor) return;
+    const next = anchor.nextElementSibling;
+    if (next && next.classList.contains("plan-card")) { next.remove(); anchor.hidden = false; }
+  }
+  // Where a toast was the only answer: the part's line and "See plans" in the toast. A trial that
+  // has ended already shows the plan pop-up, so nothing more is said.
+  function planToast(part, err) {
+    const reason = planReason(err);
+    if (!reason) return false;
+    if (reason === "trial_ended") return true;
+    const w = planWords(part, reason);
+    toast(w.h + ".", { label: w.btn, run: w.run }, 12000);
+    return true;
+  }
   // The Round 1 report, Free only: one quiet line under the report's own actions.
   window.__r1FreeUpsell = (gate) => {
     if (!gate || ACCT_PLAN !== "free" || gate.parentElement?.querySelector(".upg-moment")) return;
@@ -16411,7 +16554,10 @@
     out.hidden = false; out.innerHTML = `<div class="empty">Reading it…</div>`;
     let a;
     try { a = (await api("/api/memory/assess", { text })).assessment || {}; }
-    catch (err) { out.innerHTML = `<div class="empty">${esc(err.message || MT("mem.checkFailed", "Couldn't check that."))}</div>`; btn.disabled = false; btn.textContent = "Is this resume-worthy?"; return; }
+    catch (err) {
+      if (!planPut(out, "memory", err, true)) out.innerHTML = `<div class="empty">${esc(err.message || MT("mem.checkFailed", "Couldn't check that."))}</div>`;
+      btn.disabled = false; btn.textContent = "Is this resume-worthy?"; return;
+    }
     btn.disabled = false; btn.textContent = "Is this resume-worthy?";
     if (a.worthy) {
       out.innerHTML = `<div class="mem-assess-yes"><b>Yes, this belongs on your resume.</b> ${esc(a.reason || "")}

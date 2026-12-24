@@ -154,5 +154,5 @@ class DevTrial:
     def llm_refusal(self, purpose: str, paid: bool, tier: str) -> dict | None:
         if self.on and not paid and self.state == "active" and self.chat_used \
                 and purpose in ("orb", "chat"):
-            return self.refusal("trial_chat_used", "Chat is used up for this trial.", tier, paid)
+            return self.refusal("trial_chat_used", "This comes with a plan.", tier, paid)
         return None
