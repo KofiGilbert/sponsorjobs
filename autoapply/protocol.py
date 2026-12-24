@@ -212,11 +212,10 @@ def default_answer(kind: str, value: str, question: str, options, material) -> t
 
     * employment type: the posting's own type; full-time when the posting says full-time or
       names none;
-    * office: one the posting's location names, else one in the person's own city or state, else
-      the first one listed;
-    * a condition of the job (overtime, days on site, travel, a shift): Yes, and only when the
-      posting itself states that condition. A No, or a condition the posting does not state, is
-      the person's to answer."""
+    * office: the one the posting's location names (only one of those offered), else one in the
+      person's own city or state; any other is the person's to choose;
+    * a condition of the job (overtime, days on site, travel, a shift): the person's to accept,
+      never a default."""
     post = getattr(material, "posting", {}) or {}
     place = getattr(material, "place", {}) or {}
     v = " ".join(str(value or "").split())
@@ -229,7 +228,10 @@ def default_answer(kind: str, value: str, question: str, options, material) -> t
             return True, ("post: employment type " + want) if post.get("type") else "common sense: full-time when the posting names no type", ""
         return False, "", (f"the posting is {want}" if post.get("type") else "the posting names no employment type, so the default is full-time")
     if kind == qclass.OFFICE:
-        if post.get("location") and _names_place(v, post["location"]):
+        # (2026-12-24, Smarsh: "US - Atlanta / US - New York" on the posting) a posting that names
+        # two or more of the offices offered decides none of them: which one is the person's choice
+        named = [o for o in opts if post.get("location") and _names_place(o, post["location"])]
+        if post.get("location") and _names_place(v, post["location"]) and len(named) < 2:
             return True, "post: location " + str(post["location"])[:80], ""
         city, state = place.get("city") or "", place.get("state") or ""
         if (city and _has(_n(v), _n(city))) or (state and (_has(_n(v), _n(state)) or (place.get("code") and re.search(r"(^|[\s,(-])" + re.escape(str(place["code"])) + r"($|[\s,)-])", v)))):

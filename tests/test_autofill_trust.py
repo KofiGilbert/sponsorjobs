@@ -118,3 +118,22 @@ def test_office_days_question_is_not_work_authorization():
     assert workauth.classify("Are you able to work in the US?") == "authorized"
     assert workauth.classify("Are you authorized to work remotely in the United States?") == "authorized"
     assert workauth.classify("Can you work on-site without visa sponsorship?") == "authorized_no_sponsor"
+
+
+def test_a_posting_naming_two_offices_picks_neither():
+    """(2026-12-24, Smarsh) 'US - Atlanta / US - New York' on the posting: which office is the
+    person's choice for a Chicago applicant; a posting naming one still decides it."""
+    from autoapply import protocol, qclass
+
+    class Two:
+        posting = {"location": "US - Atlanta / US - New York"}
+        place = {"city": "Chicago", "state": "Illinois", "code": "IL"}
+
+    class One:
+        posting = {"location": "US - Atlanta"}
+        place = Two.place
+
+    q, opts = "Which location are you applying for?", ["Select...", "US - Atlanta", "US - New York"]
+    assert protocol.default_answer(qclass.OFFICE, "US - Atlanta", q, opts, Two)[0] is False
+    assert protocol.default_answer(qclass.OFFICE, "US - Atlanta", q, opts, One)[0] is True
+    assert protocol.default_answer(qclass.OFFICE, "Chicago, IL", q, ["Chicago, IL", "US - New York"], Two)[0] is True

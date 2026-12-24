@@ -88,6 +88,20 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
   assert(ad.ad === "5035 S East End Ave, Chicago, IL 60615", "the whole address: " + ad.ad);
   assert(ad.co === "Cook", "the county of the ZIP code: " + ad.co);
 
+  // Smarsh: an answer typed onto a Yes/No question drawn as checkboxes presses its own choice
+  await at("yes_no_boxes.html"); await p.evaluate(VIEW);
+  const yn = await p.evaluate(async () => {
+    const v = window.TailorAgent.view(0);
+    const line = String((v && v.text) || v || "").split("\n").find((l) => /checkbox/.test(l)) || "";
+    const i = Number((line.match(/\[(\d+)\]/) || [])[1] || 0);
+    const before = window.TailorAgent.pageCheck().required_empty;
+    const r = await window.TailorAgent.act({ op: "type", index: i, text: "Yes" });
+    const box = Array.from(document.querySelectorAll("input[type=checkbox]"));
+    return { r, yes: box[0].checked, no: box[1].checked, line, before };
+  });
+  assert(yn.r && yn.r.ok && yn.yes && !yn.no, "the Yes choice is pressed: " + JSON.stringify(yn));
+  assert(yn.before.length === 1 && /visa sponsorship/.test(yn.before[0]), "the empty group is named by its question: " + JSON.stringify(yn.before));
+
   await b.close();
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

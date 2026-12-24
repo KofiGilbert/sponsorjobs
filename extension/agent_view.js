@@ -875,6 +875,26 @@
   }
   const optionList = (opts) => opts.slice(0, 12).map((o) => cleanText(o.textContent).slice(0, 40)).join(", ");
 
+  // (2026-12-24, Smarsh on Lever: "Will you require visa sponsorship?" drawn as two checkboxes, Yes
+  // and No; the saved answer, typed onto the box, was refused as "use click" five steps running) an
+  // answer typed or picked on a choice box is the choice of its group whose own words ARE the
+  // answer: that one is pressed (and read back), never a guess at a near one.
+  function groupChoice(el, want) {
+    try {
+      if (!isToggleInput(el) || !el.name) return null;
+      const w = norm(want);
+      if (!w) return null;
+      const scope = el.form || rootOf(el);
+      const box = Array.from(scope.querySelectorAll("input[type=" + String(el.type).toLowerCase() + "]")).filter((o) => o.name === el.name);
+      if (box.length < 2) return null;
+      const words = (o) => {
+        const lab = (o.labels && o.labels[0]) || (o.closest && o.closest("label"));
+        return norm(lab ? cleanText(lab.innerText != null ? lab.innerText : lab.textContent) : "") || norm(o.value || "");
+      };
+      const hits = box.filter((o) => words(o) === w || norm(o.value || "") === w);
+      return hits.length === 1 ? hits[0] : null;
+    } catch (e) { return null; }
+  }
   async function doClick(el, opts) {
     if (tagOf(el) === "LABEL") { const c = controlOfLabel(el); if (c) el = c; }
     if (tagOf(el) === "SELECT") return { ok: false, note: "use select", changed: false };
@@ -968,7 +988,11 @@
     const type = tag === "INPUT" ? String(el.type || "text").toLowerCase() : "";
     if (tag === "SELECT") return { ok: false, note: "use select", changed: false };
     if (type === "file") return { ok: false, note: "use upload", changed: false };
-    if (type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(norm(attrOf(el, "role")))) return { ok: false, note: "use click", changed: false };
+    if (type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(norm(attrOf(el, "role")))) {
+      const pick = groupChoice(el, text);
+      if (pick) return pick.checked ? { ok: true, note: "already chosen", changed: false } : await doClick(pick, {});
+      return { ok: false, note: "use click", changed: false };
+    }
     if (isDisabled(el) || el.readOnly) return { ok: false, note: "disabled", changed: false };
     const before = fingerprint();
     try { if (el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "nearest" }); } catch (e) { /* fine */ }
@@ -1050,6 +1074,8 @@
     }
     const type = tagOf(el) === "INPUT" ? String(el.type || "").toLowerCase() : "";
     if (type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(norm(attrOf(el, "role")))) {
+      const pick = groupChoice(el, want);
+      if (pick) return pick.checked ? { ok: true, note: "already chosen", changed: false } : await doClick(pick, {});
       return { ok: false, note: "use click", changed: false };
     }
     const E = T();
@@ -1409,7 +1435,9 @@
         if (on) continue;
         const g = groupOf(el);
         const lg = g && (g.querySelector("legend") || (attrOf(g, "aria-labelledby") ? byId(g, attrOf(g, "aria-labelledby")) : null));
-        const lab = cleanLabel(lg ? lg.textContent : (g && attrOf(g, "aria-label")) || labelOf(el)).slice(0, 80) || kind;
+        // (2026-12-24, Smarsh: the stop line read "answer 'Yes'") a group with no legend is named by
+        // its question above the choices (groupLabel), never by one choice's own word
+        const lab = cleanLabel(lg ? lg.textContent : (g && attrOf(g, "aria-label")) || groupLabel(el) || labelOf(el)).slice(0, 80) || kind;
         if (!seen.has(lab)) { seen.add(lab); empty.push(lab); }
         continue;
       }
