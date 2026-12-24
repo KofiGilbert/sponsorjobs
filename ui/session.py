@@ -3521,7 +3521,7 @@ class WebIntake:
     def _restore_choice_projects(self, whole: dict) -> dict:
         """A project this page left out stays in the durable profile, in its own place: one the
         person's choices hid, and one the build cut (the project cap or the one-page fit, each
-        listed with Put back). The page is one resume; the saved profile is the person's
+        listed on the resume page with Add). The page is one resume; the saved profile is the person's
         material. Saving the page's projects as the profile used to make every cut permanent:
         an experienced person's third project went on the first build, the next went on
         another, and the saved profile ended with one project, so the next resume built from it
@@ -5084,7 +5084,8 @@ class WebIntake:
                 s["changes"] = self.changes_dict()
             except Exception:  # noqa: BLE001 - the page works without its change list
                 s["changes"] = None
-            # What the one-page fit cut, each with "Put back" (re-runs the fit check).
+            # What the one-page fit cut: the resume page's "Not on this resume", each with Add
+            # (put_back re-runs the fit check).
             from tailoring.changes import public_trim
             s["trims"] = [public_trim(t) for t in (getattr(self.assembled, "trims", None) or [])]
             # One-click refine chips from the coverage gaps the person's material supports:
@@ -5684,7 +5685,7 @@ class WebIntake:
         wrote = out.get("bullets_written_from_their_material") if out.get("ok") else None
         if wrote:
             lines.append("I filled the rest with more of your recent work. Check the new bullets "
-                         "in the summary above before you send.")
+                         "on your resume before you send.")
         pct = self._page_fill_pct()
         short = bool(getattr(self.assembled, "underfull", False))
         if short:
@@ -5705,7 +5706,7 @@ class WebIntake:
         return self._say(self._fact(
             "done", text, exact=["Accept & Save"],
             bullets_just_written_from_their_material=len(wrote or []) or None,
-            next="check the page (and the new bullets in the summary above, if any), then click "
+            next="check the page (and the new bullets on it, if any), then click "
                  "Accept & Save"))
 
     def _no_build_reply(self, reply: str, message: str) -> str:
@@ -6278,8 +6279,6 @@ class WebIntake:
             bits.append(f"{term} added")
         elif kind == "keyword_undo" and term:
             bits.append(f"{term} taken out")
-        elif kind == "put_back":
-            bits.append("1 item put back")
         elif kind == "projects" and isinstance(out, dict) and out.get("added"):
             bits.append(n(len(out["added"]), "project added", "projects added"))
         elif kind == "template":
@@ -6347,7 +6346,10 @@ class WebIntake:
                 flag = {"label": str(hon.get("label") or ""), "items": list(hon.get("items") or [])}
         except Exception:  # noqa: BLE001
             flag = None
+        # ``first``: the chat's one line reads "Your resume is ready." for the first build of this
+        # resume, "Your resume is updated." after that (app.js buildMsgEl).
         rec = {"id": str(run.get("id") or f"b{self._pdf_v}"), "kind": bt["kind"], "summary": summary,
+               "first": head == self.BUILD_FIRST,
                "steps": steps, "secs": secs, "items": items,
                "written": list(ch.get("written") or []), "cuts": list(ch.get("trimmed") or []),
                "fill": pct, "one_page": one_page, "flag": flag, "counts": self._build_counts(ch)}
@@ -10153,7 +10155,7 @@ class WebIntake:
         if n:
             parts.append(f"I filled the rest with more of your recent work: {n} new "
                          f"bullet{'' if n == 1 else 's'} from your own material. Check "
-                         f"{'it' if n == 1 else 'them'} in the summary above before you send.")
+                         f"{'it' if n == 1 else 'them'} on your resume before you send.")
         notes = [str(x) for x in (getattr(a, "bullet_notes", None) or []) if str(x).strip()]
         if self.essentials.get("override"):
             # "Just build it": no per-role asks, only what the page did.
@@ -10162,7 +10164,7 @@ class WebIntake:
         text = " ".join(parts)
         return self._fact("filled_page", text,
                           bullets_written_from_their_material=n or None,
-                          where_to_check="the build summary above lists each new bullet" if n else None,
+                          where_to_check="the resume page shows each new bullet" if n else None,
                           notes=notes or None)
 
     def _trims_note(self) -> str:
@@ -10171,12 +10173,12 @@ class WebIntake:
         if not n:
             return ""
         if n == 1:
-            text = "To fit one page I cut one item. It is in the summary above, with Put back."
+            text = "To fit one page I left out one item. It is on your resume page, under Not on this resume."
         else:
-            text = (f"To fit one page I cut {n} items. They are in the summary above, "
-                    "each with Put back.")
-        return self._fact("cut_to_fit", text, exact=["Put back"], items_cut=n,
-                          where="the build summary above, each with a Put back button")
+            text = (f"To fit one page I left out {n} items. They are on your resume page, "
+                    "under Not on this resume.")
+        return self._fact("cut_to_fit", text, exact=["Not on this resume"], items_cut=n,
+                          where="the resume page, under Not on this resume, each with an Add button")
 
     REFINE_CHIPS = 4
 
@@ -10198,9 +10200,10 @@ class WebIntake:
     @_locked
     @_builds("put_back")
     def put_back(self, trim_id: str) -> dict:
-        """Put one cut back on the page and re-run the one-page fit. When it fits (perhaps by
-        cutting something else, which is then listed with its own Put back) it stays; when it
-        cannot fit at all, nothing changes and the person is told why."""
+        """Put one cut back on the page and re-run the one-page fit: the resume page's "Add" on
+        a line under "Not on this resume" (resume_workspace.js putBack). When it fits (perhaps by
+        cutting something else, which is then listed there too) it stays; when it cannot fit at
+        all, nothing changes and the page says why."""
         import copy as _copy
         from tailoring.assembler import restore_trim
         trim_id = str(trim_id or "").strip()
@@ -10230,24 +10233,13 @@ class WebIntake:
             st = self._state()
             st.update({"put_back_ok": False,
                        "put_back_error": "That does not fit on one page, even with everything else that "
-                                         "can go cut. Shorten or remove something on the edit page, then put it back."})
+                                         "can go cut. Shorten or remove something on the edit page, then add it again."})
             return st
         self._persist()
         from tailoring.changes import public_trim
         moved = [public_trim(t) for t in b.trims if t.get("id") not in before_ids]
-        def clip(text, words=10):
-            w = str(text or "").split()
-            return " ".join(w[:words]) + ("..." if len(w) > words else "")
-        what = public_trim(trim)
-        note = f"Put back: {clip(what['text'], 14)}"
-        note += "" if note.endswith((".", "...")) else "."
-        if moved:
-            note += (" To keep one page, " + ("this" if len(moved) == 1 else f"these {len(moved)}")
-                     + " went instead, and you can put "
-                     + ("it" if len(moved) == 1 else "them") + " back too: "
-                     + "; ".join(clip(m["text"]) for m in moved[:3]))
-            note += "" if note.endswith((".", "...")) else "."
-        st = self._state([note])
+        # (2026-12-23, Kofi) nothing about it in the chat: the resume page's list repaints
+        st = self._state()
         st.update({"put_back_ok": True, "moved": moved})
         return st
 

@@ -690,8 +690,8 @@ body.tour-cut .view { transition: none !important; }
    "Edited" note. No card of its own: the bubble drops its frame so the steps read as quiet work,
    not as another message to read. While it runs, ONE muted line: the act spinner and the step it
    is on now, which the next step replaces with a short fade (2026-12-03, Claude Code's
-   "Cooking…" line; no ✓ list while it builds); done, one summary line with a chevron; open, the
-   steps, What changed, the written bullets and the cuts (Put back is a ghost button). Neutral greys. */
+   "Cooking…" line; no ✓ list while it builds). Done, it is one plain chat line with Open resume
+   (2026-12-23, app.js buildMsgEl), drawn like any other message. Neutral greys. */
 .build-msg, .apply-msg { max-width: 100%; width: 100%; }
 .build-msg .msg-bubble.bm-bubble, .apply-msg .msg-bubble.bm-bubble { flex: 1; min-width: 0; background: transparent; border: 0; box-shadow: none;
   padding: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
@@ -705,36 +705,13 @@ body.tour-cut .view { transition: none !important; }
 .bm-step.is-now { color: var(--ink-2); }
 .bm-mk { text-align: center; color: var(--faint); font-size: 11.5px; }
 .bm-tx { min-width: 0; overflow-wrap: anywhere; }
-.bm-sum { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 22px; margin: 0; padding: 0;
-  background: none; border: 0; color: var(--ink-2); font: inherit; text-align: left; cursor: pointer; }
-.bm-sum:hover { color: var(--ink); }
-.bm-sum:hover .act-caret { color: var(--ink-2); }
-.bm-sum:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: 4px; }
 .bm-ok { flex: none; width: 14px; text-align: center; color: var(--muted); font-size: 12px; }
-.bm-sum-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bm-sum .act-caret { flex: none; }
-.bm-sum[aria-expanded="true"] .act-caret { transform: rotate(180deg); }
-.bm-body { margin: 4px 0 0 22px; padding-left: 12px; border-left: 1px solid var(--border); display: grid; gap: 6px; }
-.bm-body[hidden] { display: none; }
-.bm-body .bm-steps { margin: 2px 0 0; }
-.bm-lbl { margin-top: 6px; font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
-.bm-items { margin: 0; padding: 0 0 0 16px; display: grid; gap: 3px; color: var(--ink-2); }
-.bm-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border);
-  border-radius: 8px; background: var(--surface); }
-.bm-row-t { flex: 1; min-width: 0; color: var(--ink-2); overflow-wrap: anywhere; }
-.bm-row-w { color: var(--faint); font-size: 11.5px; margin-right: 6px; }
-.bm-row .btn { flex: none; }
-.bm-foot { margin-top: 2px; color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 /* Apply after tailoring (app.js applyChat*): the apply agent's run told in the chat in the same
    grammar as a build. Live: a spinner, "Applying to <role> at <company>", the steps, and one muted
    line for what it waits on (a question, Send), which sits on the bar above the page. Done: one
-   summary line with the steps folded under it. */
+   plain chat line (2026-12-23). */
 .ap-now { margin: 6px 0 0 22px; color: var(--ink-2); overflow-wrap: anywhere; }
 .ap-now:empty { display: none; }
-.bm-flag { margin: 6px 0 0 22px; color: var(--flag); font-size: 12px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.bm-flag-l { font-weight: 600; }
-.bm-term { font-size: 11px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--flag-soft);
-  border: 1px solid color-mix(in srgb, var(--flag) 30%, transparent); }
 
 /* Honest pre-send review: a verdict header + a short checklist. The fabrication guard (level
    "flag") is the loud row; passes are quiet green, opportunities/gaps are neutral guidance. */

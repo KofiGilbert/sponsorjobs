@@ -2,7 +2,7 @@
 // fake DOM: while a build runs the chat shows ONE line, a spinner and the step it is on now in
 // short present tense ending in "…"; the next step REPLACES that line (a fresh node, so its fade
 // plays), it never appends a second one and never leaves a ✓ list; when the request ends the
-// line goes. Also the past-tense step list under the summary reads as sentences
+// line goes. Also the past-tense step list (the fill's and the apply run's) reads as sentences
 // (feedPast + the engine's summaries). tests/test_build_line.py runs it.
 "use strict";
 const path = require("path");
@@ -118,7 +118,7 @@ for (const [verb, [, words]] of Object.entries(W.BM_NOW)) {
   assert(words.startsWith(verb.split(" ")[0]), `the line for ${verb} starts with its verb: ${words}`);
 }
 
-// ---- the past-tense list under the summary (bmStepsHTML) reads as sentences
+// ---- the past-tense step list (bmStepsHTML, the fill's and the apply run's) reads as sentences
 const past = (verb, summary) => W.feedPast(verb) + (summary ? " " + summary : "");
 eq(past("Fitting the page", "and kept the new version, more lines reach the right edge"),
   "Fitted the page and kept the new version, more lines reach the right edge", "linefit kept");

@@ -56,7 +56,7 @@ def test_a_build_adds_one_agent_turn_with_its_steps_and_what_changed(fake_llm, w
     rec = turns[0]["build"]
     assert turns[0]["role"] == "agent" and turns[0]["content"] == rec["summary"]
     assert st["build"]["id"] == rec["id"]                       # the response carries it to the chat
-    assert rec["summary"].startswith("Built your resume")
+    assert rec["summary"].startswith("Built your resume") and rec["first"] is True
     assert rec["summary"].endswith("one page") or "% of the page" in rec["summary"]
     assert " · " in rec["summary"]
     # The steps, in order, plain: a verb, a summary, a state; never a time.
@@ -87,7 +87,7 @@ def test_a_rebuild_adds_a_new_turn_and_says_what_it_did(fake_llm, workdir):
     assert st["ok"] is True, st.get("reason")
     turns = _builds(s)
     assert len(turns) == 2 and turns[1]["build"]["id"] != turns[0]["build"]["id"]
-    assert st["build"]["summary"].startswith("Updated your resume")
+    assert st["build"]["summary"].startswith("Updated your resume") and st["build"]["first"] is False
     assert "Excel added" in st["build"]["summary"]
     # A rebuild says only what moved: an unchanged reword count is not said again.
     if turns[0]["build"]["counts"]["reworded"] == turns[1]["build"]["counts"]["reworded"]:
