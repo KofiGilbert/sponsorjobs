@@ -38,9 +38,31 @@ const fired = [], asked = [];
 const mk = () => D.createDetector({ now: () => clock, onFire: (r) => fired.push(r), onAsk: (a) => asked.push(a) });
 const GH = "https://job-boards.greenhouse.io/acme/jobs/7000001";
 
-// (a) the thank-you page alone is enough: the recipe's marker, or the model's reading
+// (2026-12-24, Outreach and BioMarin marked Applied with no Submit press) with no press of the
+// person's own Submit in this watch, no thank-you text counts
 let d = mk();
+d.arm({ recordId: 21, startUrl: GH, fillUrl: GH });
+d.signal({ kind: "page", how: "marker", pageUrl: GH });
+d.signal({ kind: "page", how: "model", pageUrl: GH });
+eq(fired.length, 0, "a thank-you text with no Submit press never fires");
+// a press older than this watch (the job page's Apply) is no Submit either
+d = mk();
+d.arm({ recordId: 22, startUrl: GH, fillUrl: GH });
+d.signal({ kind: "probe", clickAt: clock - 60_000, filledAtClick: 0, filledNow: 0, fieldsNow: 4 });
+d.signal({ kind: "page", how: "marker", pageUrl: GH });
+eq(fired.length, 0, "a press from before the watch never makes a thank-you text count");
+// the page seen a moment before the click note is read: counted once the click comes first
+d = mk();
+d.arm({ recordId: 23, startUrl: GH, fillUrl: GH });
+d.signal({ kind: "page", how: "marker", pageUrl: GH + "/confirmation" });
+d.signal({ kind: "probe", clickAt: clock, filledAtClick: 8, filledNow: 0, fieldsNow: 0 });
+eq([fired.length, fired[0] && fired[0].recordId], [1, 23], "a thank-you page right after the click fires");
+fired.length = 0;
+
+// (a) after the Submit press, the thank-you page alone is enough: the recipe's marker, or the model's reading
+d = mk();
 d.arm({ recordId: 1, startUrl: GH, fillUrl: GH });
+d.signal({ kind: "submit-click", at: clock, filled: 10 });
 d.signal({ kind: "page", how: "marker", pageUrl: GH + "/confirmation" });
 eq(fired.length, 1, "a marker fires");
 eq([fired[0].recordId, fired[0].how, fired[0].label], [1, "marker", "thank-you page"], "what fired");
@@ -51,12 +73,14 @@ d.signal({ kind: "page", how: "marker" });
 eq(fired.length, 1, "the same record re-armed in this session never fires twice");
 d.forget(1);
 d.arm({ recordId: 1, startUrl: GH, fillUrl: GH });
+d.signal({ kind: "submit-click", at: clock + 1, filled: 10 });
 d.signal({ kind: "page", how: "model", res: { matched: true, record_id: 1 } });
 eq([fired.length, fired[1].how, !!fired[1].res], [2, "model", true], "Fill again: a new send counts, the model's own reply rides along");
 
 // a confirmation inside a frame is page evidence too
 d = mk();
 d.arm({ recordId: 2, startUrl: "https://www.example-careers.com/job/9", fillUrl: "https://www.example-careers.com/job/9" });
+d.signal({ kind: "submit-click", at: clock, filled: 10 });
 d.signal({ kind: "page", how: "marker", frame: true, pageUrl: "https://boards.greenhouse.io/embed/job_app?for=x" });
 eq(fired[fired.length - 1].recordId, 2, "a frame's thank-you page fires");
 
@@ -167,6 +191,7 @@ eq([asked[asked.length - 1].recordId, asked[asked.length - 1].reason, asked[aske
    "starting another job asks about the one left behind, saying the person did press Submit");
 d.arm({ recordId: 13, startUrl: GH, fillUrl: GH + "/page2" });
 eq(asked[asked.length - 1].recordId, 12, "the next page of the same application is not a switch");
+d.signal({ kind: "submit-click", at: clock, filled: 10 });
 d.signal({ kind: "page", how: "marker" });
 eq(d.leave("closed"), null, "a sent application is never asked about");
 d.arm({ recordId: 14, startUrl: GH, fillUrl: GH });

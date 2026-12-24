@@ -140,6 +140,22 @@ function qsaSafe(sel, root) {
   function rootText(r) {
     try { return String((r.body ? r.body.textContent : r.textContent) || ""); } catch (e) { return ""; }
   }
+  // (2026-12-24, LiveRamp on Ashby) The words a person can SEE in a root: never a script's text (Ashby
+  // ships its "Your application has been received" message inside the job page's own data script,
+  // and textContent read it as the page saying so), a style, a template or a hidden element.
+  function shownText(r) {
+    try {
+      const host = r && r.body ? r.body : r;
+      if (!host) return "";
+      if (host.innerText != null && host.nodeType === 1) return String(host.innerText || "");
+      const parts = [];
+      for (const c of Array.from(host.children || [])) {
+        if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(c.tagName || "")) continue;
+        parts.push(c.innerText != null ? c.innerText : c.textContent);
+      }
+      return parts.join(" ");
+    } catch (e) { return ""; }
+  }
   // Visible iframes this engine CANNOT enter (cross-origin), not counting captcha widgets.
   function crossOriginFrames() {
     let n = 0;
@@ -258,12 +274,17 @@ function qsaSafe(sel, root) {
   function detectSuccess(recipe, url) {
     const r = recipe || recipeFor(url);
     const here = hereUrl(url);
-    const body = norm(searchRoots().map(rootText).join(" ")).slice(0, 20000);
+    const body = norm(searchRoots().map(shownText).join(" ")).slice(0, 20000);
     const markers = (r && r.success_markers) || [];
     // A "thank you" PHRASE only counts once the form is gone: while the recipe's submit button
     // (or, with no recipe, a file upload) is still on the page, the person has not submitted,
     // whatever the page says elsewhere. A selector or URL marker is specific enough on its own.
-    const formOpen = r ? !!firstShown(r.submit_buttons) : qsaDeep("input[type='file']").some(shown);
+    // (2026-12-24, BioMarin on Jobvite: "Thank you for considering a career at BioMarin" above the
+    // first page of the form, read as the thank-you page; the Tracker marked it Applied) the form
+    // is open too while the page has its Next / Continue, or three or more boxes to fill: a
+    // confirmation page keeps at most a search box or a small sign-up beside it.
+    const formOpen = (r ? !!firstShown(r.submit_buttons) || !!continueButton(r) : qsaDeep("input[type='file']").some(shown))
+      || openFormBoxes() >= 3;
     // (2026-12-01, a real Workday tenant) Candidate Home lists the person's PAST applications with
     // their status labels ("Inactive (1) ... Declined. Thank You For Applying"). The form is gone
     // there too, so an old application's label read as a new confirmation. Page-wide words never
@@ -307,7 +328,7 @@ function qsaSafe(sel, root) {
   const LIST_ITEM_SEL = "li, [role='listitem'], [role='row'], tr";
   function onlyInLists(want) {
     const count = (s) => { let n = 0, i = -1; while ((i = s.indexOf(want, i + 1)) !== -1) n++; return n; };
-    const total = searchRoots().reduce((n, r) => n + count(norm(rootText(r))), 0);
+    const total = searchRoots().reduce((n, r) => n + count(norm(shownText(r))), 0);
     if (!total) return false;
     const items = qsaDeep(LIST_ITEM_SEL).filter((el) => { try { return norm(el.textContent).includes(want); } catch (e) { return false; } });
     // the innermost entries only, so a nested list is not counted twice
@@ -315,6 +336,17 @@ function qsaSafe(sel, root) {
     const inner = items.filter((el) => !items.some((o) => inside(el, o)));
     const listed = inner.reduce((n, el) => n + count(norm(el.textContent)), 0);
     return listed >= total;
+  }
+  // Boxes a person could still fill on the page (never the site's search, a honeypot, a chat or
+  // a job alert beside the page): a confirmation page has none worth the name.
+  function openFormBoxes() {
+    let n = 0;
+    for (const el of qsaDeep("input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']), textarea, select")) {
+      if (!boxShown(el) || el.disabled) continue;
+      try { if (siteSearch(el) || honeypot(el) || sideWidget(el)) continue; } catch (e) { /* counted */ }
+      if (++n >= 3) break;
+    }
+    return n;
   }
   const SUCCESS_WORDS = /thank you for applying|thank you for your application|application (has been|was) (submitted|received)|we('| ha)?ve received your application/;
   const SUCCESS_WORDS_DIALOG = ["thank you for applying", "thank you for your application", "application has been submitted",
@@ -429,6 +461,8 @@ function qsaSafe(sel, root) {
     { key: "github",     ac: [],                        re: /github/ },
     { key: "website",    ac: ["url"],                   re: /portfolio|personal.?(web)?site|\bwebsite\b|\bblog\b|personal.?url/ },
     { key: "country",    ac: ["country", "country-name"], re: /\bcountry\b/ },
+    // (2026-12-24, AutoZone) the county of the person's ZIP code (the payload's, from the Census table)
+    { key: "county",     ac: [],                        re: /\bcounty\b/ },
     { key: "city",       ac: ["address-level2"],        re: /\bcity\b|\btown\b/ },
     { key: "state",      ac: ["address-level1"],        re: /\bstate\b|province|\bregion\b/ },
     { key: "zip",        ac: ["postal-code"],           re: /\bzip\b|postal|post.?code/ },
@@ -476,8 +510,24 @@ function qsaSafe(sel, root) {
     return norm(bits.filter(Boolean).join(" · "));
   }
 
+  // (2026-12-24, Bluesight on Lever: "Please enter your address (Street Address, City, State, Zip
+  // Code)" got only "60615") one box that asks for the whole address: it names an address and two
+  // or more of its parts, or says full / complete / mailing address. Mirrored in
+  // autoapply/planner.py full_address.
+  const FULL_ADDR_PARTS = [/\bstreet\b/, /\bcity\b|\btown\b/, /\bstate\b|\bprovince\b/, /\bzip\b|postal|post ?code/, /\bcountry\b/];
+  const FULL_ADDR_RE = /\b(full|complete|whole|entire)( (home|mailing|postal|residential|street))? address\b/;
+  function fullAddress(el, sig) {
+    if (!el || el.tagName === "SELECT") return false;
+    const own = norm([el.getAttribute("aria-label"), el.placeholder, (() => { try { const l = el.id ? labelFor(el) : null; return l ? l.textContent : ""; } catch (e) { return ""; } })(),
+                      (el.closest && el.closest("label") ? el.closest("label").textContent : "")].filter(Boolean).join(" "));
+    const text = own || sig || "";
+    if (!/\baddress\b/.test(text) || STREET_EXTRA_RE.test(text)) return false;
+    if (FULL_ADDR_RE.test(text)) return true;
+    return FULL_ADDR_PARTS.filter((re) => re.test(text)).length >= 2;
+  }
   function categorize(el, sig) {
     const ac = norm(el.getAttribute("autocomplete"));
+    if (fullAddress(el, sig)) return "address";
     // A middle, preferred or other name, or an address's second line: none of ours, even when
     // the page's autocomplete hint says otherwise.
     if (NAME_PART_RE.test(sig) && /name/.test(sig)) return null;
@@ -528,9 +578,10 @@ function qsaSafe(sel, root) {
 
   // An anti-spam trap that says so in its label (Workday: "Enter website. This input is for
   // robots only, do not enter if you're human."). A value in it marks the application as a bot's.
-  const HONEYPOT_RE = /robots? only|for robots|if you('|\u2019| a)re (a )?human|not (a )?human|leave (this|it)( field)? (blank|empty)|honey ?pot/i;
+  const HONEYPOT_RE = /robots? only|for robots|if you('|\u2019| a)re (a )?human|not (a )?human|leave (this|it)( field)? (blank|empty)|honey[ _-]?pot/i;
   function honeypot(el) {
-    const bits = [el.getAttribute("aria-label"), el.placeholder, el.name];
+    // (2026-12-24, AutoZone on Oracle) the trap is often named only by its name or id ("honey-pot")
+    const bits = [el.getAttribute("aria-label"), el.placeholder, el.name, el.id];
     if (el.id) { const l = labelFor(el); if (l) bits.push(l.textContent); }
     const p = el.closest && el.closest("label"); if (p) bits.push(p.textContent);
     bits.push(ariaLabelledText(el));
@@ -546,12 +597,17 @@ function qsaSafe(sel, root) {
     if (!el || String(el.tagName || "").toUpperCase() !== "INPUT") return false;
     const t = String(el.type || "text").toLowerCase();
     if (!/^(text|tel|number|password)$/.test(t)) return false;
-    if (/one-time-code/i.test(el.getAttribute("autocomplete") || "")) return true;
     const bits = [el.getAttribute("aria-label"), el.placeholder, el.name, el.id];
     if (el.id) { const l = labelFor(el); if (l) bits.push(l.textContent); }
     const p = el.closest && el.closest("label"); if (p) bits.push(p.textContent);
     bits.push(ariaLabelledText(el));
-    if (CODE_WORDS_RE.test(bits.filter(Boolean).join(" "))) return true;
+    const said = bits.filter(Boolean).join(" ");
+    // (2026-12-24, PayPal on Eightfold) the site marks its Phone box autocomplete="one-time-code" to
+    // keep browsers from filling it: a box that names itself a phone, a zip or a country code is
+    // never a code box, whatever its hint says
+    if (CODE_NOT_RE.test(said) && !CODE_WORDS_RE.test(said)) return false;
+    if (/one-time-code/i.test(el.getAttribute("autocomplete") || "")) return true;
+    if (CODE_WORDS_RE.test(said)) return true;
     // a row of 4+ one-character boxes in a container that holds nothing else to type in (a middle
     // initial beside other fields, or three initials, is not a code)
     if (el.maxLength === 1) {
@@ -565,9 +621,15 @@ function qsaSafe(sel, root) {
     return false;
   }
   // The page's code step: shown code boxes, as {ref (the first empty one), boxes, filled}, or null
+  const CODE_NOT_RE = /\b(phone|mobile|cell|telephone|zip|postal|post ?code|country|dial|calling|area)\b/i;
   function codeStep() {
     const boxes = qsaDeep("input").filter((e) => boxShown(e) && !e.disabled && codeBox(e));
     if (!boxes.length) return null;
+    // (2026-12-24, PayPal on Eightfold) a code step is a page that asks for the code: its code
+    // boxes and little else. A whole application form with one odd box is not one.
+    const others = qsaDeep("input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='checkbox']):not([type='radio']), select, textarea")
+      .filter((e) => boxShown(e) && !e.disabled && !boxes.includes(e) && !honeypot(e) && !siteSearch(e) && !sideWidget(e));
+    if (others.length > 2) return null;
     const empty = boxes.find((e) => !String(e.value || "").trim());
     return { ref: fieldRef(empty || boxes[0]), boxes: boxes.length, filled: !empty };
   }
@@ -705,9 +767,97 @@ function qsaSafe(sel, root) {
     }
     return false;
   }
+  // ---- (2026-12-24) What is never the application, whatever the page draws: a chat or chatbot
+  // (University of Miami on Phenom: the agent opened the recruiting chatbot, pressed "I'm interested"
+  // and typed the person's first name; Pella on Oracle: the resume went into the "Ask Me Something"
+  // chat's attachment), and a talent-community, newsletter or job-alert sign-up. Read from the
+  // structure the widget is built of (its elements' own names: a "chatbot-window", a <phenom-chatbot>,
+  // an "oda-chat-footer", a role=log), and for a sign-up from the small group's own heading; never a
+  // site's wording list. Nothing inside one is ever filled, pressed, typed into or uploaded to (only
+  // its own Close, when it covers the page).
+  const CHAT_TOKEN_RE = /^(chat|chats|chatbot|chatbots|chatbox|chatwidget|livechat|messenger|bot|bots|webchat)$/i;
+  function nameTokens(n) {
+    const raw = [n.tagName || "", n.id || "", typeof n.className === "string" ? n.className : (n.getAttribute && n.getAttribute("class")) || "",
+                 (n.getAttribute && (n.getAttribute("aria-label") || "")) || "", (n.getAttribute && (n.getAttribute("data-testid") || "")) || ""].join(" ");
+    return raw.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[^A-Za-z]+/).filter(Boolean);
+  }
+  function chatWidget(el) {
+    let n = el, hops = 0;
+    for (let i = 0; n && i < 24; i++) {
+      if (n.nodeType === 11) { n = n.host; if (++hops > 3) break; continue; }      // out of a shadow root
+      if (n.nodeType !== 1) break;
+      const tag = String(n.tagName || "").toUpperCase();
+      if (tag === "BODY" || tag === "HTML" || tag === "FORM" || tag === "MAIN") break;
+      if (n.getAttribute && n.getAttribute("role") === "log") return true;
+      if (nameTokens(n).some((t) => CHAT_TOKEN_RE.test(t))) return true;
+      n = n.parentNode;
+    }
+    return false;
+  }
+  const SIGNUP_RE = /\b(talent (community|network|pool|portal)|join (our|the) (talent|community|network|mailing list)|newsletter|job alerts?|get (job )?(alerts|notified)|sign up for (alerts|updates|job)|subscribe|stay (in touch|connected|informed)|keep me (posted|updated|informed))\b/i;
+  function signupWidget(el) {
+    for (let n = el && el.parentElement, i = 0; n && i < 7; n = n.parentElement, i++) {
+      const tag = String(n.tagName || "").toUpperCase();
+      if (tag === "BODY" || tag === "HTML") break;
+      const boxes = sideBoxes(n);
+      if (boxes.length > 3 || boxes.some((x) => /^file$/i.test(x.getAttribute("type") || ""))) break;   // the application's own area
+      let t = "";
+      try { t = String(n.innerText != null ? n.innerText : n.textContent || "").slice(0, 600); } catch (e) { t = ""; }
+      if (SIGNUP_RE.test(t)) return true;
+    }
+    return false;
+  }
+  /** "" when ``el`` may be part of the application; else what it is ("chat" | "signup" | "side"). */
+  function notApplication(el) {
+    if (!el) return "";
+    try { if (chatWidget(el)) return "chat"; } catch (e) { /* plain */ }
+    try { if (signupWidget(el)) return "signup"; } catch (e) { /* plain */ }
+    try { if (sideWidget(el)) return "side"; } catch (e) { /* plain */ }
+    return "";
+  }
+  // ---- (2026-12-24) The resume goes only into the application's resume box: Mirantis on
+  // SmartRecruiters put it in "Upload profile image", Pella in a chat's attachment, PayPal in
+  // Eightfold's "Use AI to find out how well you match". A file box is the resume's when its own
+  // words (or the words of its small area) say resume or CV, or when it is the form's only document
+  // box; never a box that takes only pictures or names a photo, a chat's or a sign-up's box, a
+  // site's match-scoring upload, or any box on a job page before the application opens.
+  const PHOTO_BOX_RE = /\b(photo|photograph|picture|image|avatar|headshot|selfie)\b/i;
+  const IMAGE_ONLY_RE = /^(image\/[\w.+*-]+|\.(png|jpe?g|gif|webp|heic|heif|svg|bmp|tiff?|avif))$/i;
+  const MATCH_BOX_RE = /\b(how well (you|your (resume|profile|skills)) (match|fit)|find (out )?(your )?(best |job )?match|match(ing)? (score|percentage|jobs)|see (how|if) (you|your resume) (match|fit)|jobs? (that )?(match|fit) (you|your)|recommend(ed)? jobs|similar jobs)\b/i;
+  function fileArea(f) {
+    let near = "";
+    for (let n = f.parentElement, i = 0; n && i < 5; n = n.parentElement, i++) {
+      if (qsaSafe("input, textarea, select", n).some((x) => x !== f && x.type !== "hidden" && x.type !== "file")) break;
+      try { near = String(n.innerText != null ? n.innerText : n.textContent || "").slice(0, 400); } catch (e) { near = ""; }
+    }
+    return near;
+  }
+  function resumeBoxNo(f, opts) {
+    if (!f) return "none";
+    const accept = String(f.getAttribute("accept") || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (accept.length && accept.every((a) => IMAGE_ONLY_RE.test(a))) return "photo";
+    const own = fileBoxWords(f);
+    const area = fileArea(f);
+    if (PHOTO_BOX_RE.test(own + " " + area) && !RESUME_BOX_RE.test(own)) return "photo";
+    const w = notApplication(f);
+    if (w === "chat" || w === "signup") return w;
+    if (MATCH_BOX_RE.test(own + " " + area)) return "match";
+    if (!(opts && opts.noJobPage)) { try { if (jobPageOnly()) return "job-page"; } catch (e) { /* not one */ } }
+    return "";
+  }
+  function resumeBoxOk(f) { return !resumeBoxNo(f); }
+  // Read back: does a file box of the page hold this file (by name)?
+  function holdsFileNamed(ref, name) {
+    const n = String(name || "").toLowerCase();
+    if (!n) return false;
+    const el = ref ? elByRef(ref) : null;
+    const boxes = el ? [el] : qsaDeep('input[type="file"]');
+    return boxes.some((f) => [...(f.files || [])].some((x) => String(x.name).toLowerCase() === n));
+  }
   /** A box that belongs to a site widget beside the application, never to the application. */
   function sideWidget(el) {
     if (!el) return false;
+    try { if (chatWidget(el)) return true; } catch (e) { /* plain */ }      // (2026-12-24) a chat is never the form
     if (jobAction(el)) return true;
     const p = sidePanel(el);
     if (p && smallGroup(p, p.matches && p.matches("footer, aside, [role='contentinfo'], [role='complementary']") ? 3 : 2)) return true;
@@ -777,7 +927,12 @@ function qsaSafe(sel, root) {
     for (const r of searchRoots()) {
       for (const el of sideBoxes(r)) {
         if (el.closest("[role='search'], search, header, nav") || siteSearch(el)) continue;
-        if (/^file$/i.test(el.getAttribute("type") || "")) return false;
+        if (/^file$/i.test(el.getAttribute("type") || "")) {
+          // (2026-12-24, PayPal on Eightfold) a match-scoring, chat or photo upload on the job page
+          // is not the application's
+          if (resumeBoxNo(el, { noJobPage: true })) continue;
+          return false;
+        }
         if (!sideWidget(el)) return false;
       }
     }
@@ -1061,10 +1216,14 @@ function qsaSafe(sel, root) {
       if (!own) continue;
       const mine = nv(f[own.key]);
       if (mine && have === mine) continue;
+      if (fullAddress(el, sig)) continue;                       // one box for the whole address
       // what it holds is another part of the person's address, or (in County) a street address
       const other = ADDR_PARTS.some((p) => p.key !== own.key && nv(f[p.key]) && nv(f[p.key]) === have);
       const streetInCounty = own.key === "county" && (STREETISH_RE.test(String(el.value || "")) || (nv(f.street) && have === nv(f.street)));
-      if (!other && !streetInCounty) continue;
+      // (2026-12-24, AutoZone: the site's own lookup left County "DuPage" for Chicago 60615) a
+      // county other than the one the person's ZIP code lies in ("Cook County" says the same as "Cook")
+      const wrongCounty = own.key === "county" && !!mine && have.replace(/\b(county|parish|borough)\b/g, "").trim() !== mine;
+      if (!other && !streetInCounty && !wrongCounty) continue;
       setBox(el, String(f[own.key] || ""));
       out.address++; out.labels.push(label(el) || own.key);
     }
@@ -1594,7 +1753,7 @@ function qsaSafe(sel, root) {
     return false;
   }
   function resumeInput() {
-    const boxes = qsaDeep('input[type="file"]').filter((f) => !f.disabled && !(f.files && f.files.length) && !siteParseBox(f));
+    const boxes = qsaDeep('input[type="file"]').filter((f) => !f.disabled && !(f.files && f.files.length) && !siteParseBox(f) && !resumeBoxNo(f));
     const named = boxes.find((f) => !isLetterBox(f) && RESUME_BOX_RE.test(fileBoxWords(f)));
     if (named) return named;
     const rest = boxes.filter((f) => !isLetterBox(f));
@@ -1833,7 +1992,7 @@ function qsaSafe(sel, root) {
   }
   // The resume's box even when it already holds a file (for the listing checks above).
   function resumeInputAny() {
-    const boxes = qsaDeep('input[type="file"]').filter((f) => !f.disabled && !siteParseBox(f));
+    const boxes = qsaDeep('input[type="file"]').filter((f) => !f.disabled && !siteParseBox(f) && !resumeBoxNo(f));
     return boxes.find((f) => !isLetterBox(f) && RESUME_BOX_RE.test(fileBoxWords(f)))
       || (boxes.filter((f) => !isLetterBox(f)).length === 1 ? boxes.find((f) => !isLetterBox(f)) : null);
   }
@@ -2112,16 +2271,23 @@ function qsaSafe(sel, root) {
   function pageBlocker() {
     for (const f of qsaDeep("iframe")) {
       const src = norm(f.getAttribute && f.getAttribute("src"));
+      // (2026-12-24, PayPal on Eightfold: "This form has a captcha" on a plain form) an INVISIBLE
+      // reCAPTCHA's badge (size=invisible, in the corner) is no challenge: the person meets one only
+      // when its challenge window opens (the bframe, a real frame of its own)
+      if (/size=invisible/.test(src) || (f.closest && f.closest(".grecaptcha-badge"))) continue;
       if (/recaptcha|hcaptcha|\bcaptcha\b|turnstile|arkoselabs|funcaptcha|challenges\.cloudflare/.test(src) && shownFrame(f))
         return "captcha";
     }
-    const body = norm((document.body && document.body.textContent) || "").slice(0, 5000);
-    if (/are you (a )?human|verify (that )?you.?re (a )?human|verify you are human|i'?m not a robot|complete the captcha|press (and|&) hold|unusual traffic|checking your browser before|checking if the site connection is secure|performing security verification/.test(body))
+    // Words alone never make a captcha: only the words a person sees (never a script's), and only
+    // on a page that is the check itself (no application form under it).
+    const body = norm(shownText(document)).slice(0, 5000);
+    if (/are you (a )?human|verify (that )?you.?re (a )?human|verify you are human|i'?m not a robot|complete the captcha|press (and|&) hold|unusual traffic|checking your browser before|checking if the site connection is secure|performing security verification/.test(body)
+        && openFormBoxes() < 3)
       return "captcha";
     // (2026-12-03, Capital One on Workday) Cloudflare's "Security Check" page and Turnstile's own markers
     // (its widget sits in a closed shadow root: no frame to see)
     if (qsaDeep(".cf-turnstile, #challenge-stage, #challenge-form, [id^='cf-chl-widget']").some(boxShown)
-        || (/security check/.test(body) && /human|ray id|support id|cloudflare/.test(body)) || /^(just a moment|attention required)/i.test(String(document.title || "")))
+        || (/security check/.test(body) && /human|ray id|support id|cloudflare/.test(body) && openFormBoxes() < 3) || /^(just a moment|attention required)/i.test(String(document.title || "")))
       return "captcha";
     const pw = qsaDeep('input[type="password"]').find((x) => !x.getBoundingClientRect || x.getBoundingClientRect().width > 0);
     // (2026-12-03, Intuit on Avature: Register is a register-AND-apply form: names, phone, address,
@@ -2216,7 +2382,7 @@ function qsaSafe(sel, root) {
     // the site's own search box (a careers header's "q") is never part of the step (live check,
     // Cotiviti on iCIMS 2026-11-27: the email box sits in a frame under a header search)
     const boxes = qsaDeep("input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']):not([type='checkbox']):not([type='radio']):not([type='search']), select, textarea")
-      .filter((e) => shown(e) && !siteSearch(e) && e.getAttribute("role") !== "searchbox"
+      .filter((e) => shown(e) && !siteSearch(e) && e.getAttribute("role") !== "searchbox" && !honeypot(e)
         && !/^(q|query|s|search|keywords?)$/i.test(e.getAttribute("name") || "") && !/^search\b/i.test(e.getAttribute("placeholder") || ""));
     if (boxes.length !== 1) return null;
     const b = boxes[0];
@@ -9151,6 +9317,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdScanLevel, wdReveal, wdRowAt, wdRowUnder, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
+    chatWidget, signupWidget, notApplication, resumeBoxNo, resumeBoxOk, holdsFileNamed, openFormBoxes, shownText,
     wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, groupTicked, untickExtra, pickSuggestion, suggestedFor, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, formUploadControl, registerAndApply, passwordStep,
     fileContext, fileKindOf, fileHeldRef,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,

@@ -8493,9 +8493,11 @@ def _confirm_verdict(page_url: str, title: str, text: str, fields: int) -> str:
 @_extension_only
 def autofill_confirm_check():
     """The Browser pane's page after an Autofill: does it confirm the application was sent?
-    Body {url (the application's start page), page_url, record_id?, title?, text, fields?}.
-    {verdict} and, on "yes", the same reply as /api/autofill/applied (the record is marked
-    applied and its Tracker card moves to Applied with today's date)."""
+    Body {url (the application's start page), page_url, record_id?, title?, text, fields?,
+    submitted (the shell saw the person's own Submit press since the fill)}. {verdict} and, on
+    "yes" with ``submitted``, the same reply as /api/autofill/applied (the record is marked
+    applied and its Tracker card moves to Applied with today's date). A "yes" without it marks
+    nothing (2026-12-24)."""
     b = request.json or {}
     text = " ".join(str(b.get("text") or "").split())[:4000]
     if len(text) < 20:
@@ -8506,7 +8508,11 @@ def autofill_confirm_check():
         fields = 0
     verdict = _confirm_verdict(str(b.get("page_url") or ""), str(b.get("title") or "")[:200], text, fields)
     out = {"ok": True, "verdict": verdict}
-    if verdict == "yes":
+    if verdict == "yes" and b.get("submitted") is not True:
+        # (2026-12-24, Outreach and BioMarin marked Applied with no Submit press) a page that reads
+        # like a confirmation marks nothing unless the shell saw the person's own Submit first
+        out.update({"matched": False, "record_id": None, "unpressed": True})
+    elif verdict == "yes":
         out.update(_mark_applied_from_page({"url": b.get("url"), "page_url": b.get("page_url"),
                                             "record_id": b.get("record_id"),
                                             "evidence": b.get("evidence") or [{"kind": "page-model"}]}))
@@ -8639,10 +8645,15 @@ def profile_autofill():
         "street": street or addr["street"], "city": own["city"] or addr["city"],
         "state": own["state"] or addr["state"], "zip": own["postal_code"] or addr["zip"],
         "country": own["country"],
+        # (2026-12-24, AutoZone: County "DuPage" for Chicago 60615) from the ZIP code, never a guess
+        "county": "",
         "linkedin": str(ident.get("linkedin") or "").strip(),
         "github": str(ident.get("github") or "").strip(),
         "website": str(ident.get("blog") or ident.get("website") or "").strip(),
     }
+    if fields["zip"] and str(fields["country"] or "US").strip().upper() in ("US", "USA", "UNITED STATES", "UNITED STATES OF AMERICA"):
+        from autoapply.county import county_for
+        fields["county"] = county_for(fields["zip"], fields["state"])
     prefs = _load_prefs()
     screening = {k: prefs[k] for k in ("work_authorized", "needs_sponsorship",
                                        "willing_to_relocate", "over_18")

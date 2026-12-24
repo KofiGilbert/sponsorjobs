@@ -132,6 +132,13 @@ company's brand apart from its legal name (`sourcing/brands.py`).
   is not copied, and the rows are credited "via Hacker News" (docs/feed.md). While it is off, no
   HN data is fetched, stored, published or credited.
 
+## Bundled ZIP-to-county table (public domain)
+
+- **US Census Bureau, 2020 ZCTA to County Relationship File** (https://www2.census.gov/geo/docs/maps-data/data/rel2020/zcta520/tab20_zcta520_county20_natl.txt),
+  a work of the US government, public domain. `seed/zip_county.tsv.gz` keeps, for each ZIP code
+  area, its state and the county holding at least 90% of its land area (ZIPs split more evenly
+  are left out). Autofill reads it to fill a form's County box from the person's own ZIP code.
+
 ## Bundled brand icons (CC0)
 
 - **Simple Icons** 16.33.0 (simpleicons.org, npm `simple-icons`) — **CC0 1.0 Universal**

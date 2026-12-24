@@ -1067,6 +1067,8 @@ function armSuccessWatch(wc, startUrl, recordId) {
     startUrl, fillUrl: wc.getURL() || "", recordId: recordId || null,
     read: () => wc.executeJavaScript(appliedWatch.PAGE_PROBE_JS, true),
     ask: (body) => postApp("/api/autofill/confirm-check", Object.assign({ evidence: [{ kind: "page-model" }] }, body)),
+    // (2026-12-24) the person's own Submit press in this watch, as the click probe noted it
+    pressed: () => { const s = sentDetect.shared().state(); return !!(s && s.clickAt && s.clickAt >= started - 15000); },
   });
   const check = async () => {
     const st = _successWatch;
@@ -1287,8 +1289,18 @@ const PAGE_GONE_POLL_MS = 1000;
 let _pageGoneAt = 0;                 // when a page the app was working on last went
 const PAGE_PROBE_JS = "window.TailorAutofill && window.TailorAutofill.pageProbe ? window.TailorAutofill.pageProbe() : null";
 function pathOf(u) { try { const x = new URL(String(u || "")); return x.host + x.pathname; } catch (e) { return String(u || "").split(/[?#]/)[0]; } }
+// (2026-12-24) the person's own press of a send-type button since ``since`` (ms), from the sent
+// detector's press note in the page (sent_detect.js CLICK_PROBE_JS; reading it arms it)
+async function pressedSince(wc, since) {
+  try {
+    const q = await fillKeys.capped(wc.executeJavaScript(sentDetect.CLICK_PROBE_JS, true).catch(() => null), 1500);
+    if (q && typeof q === "object" && Number(q.clickAt) >= since - 1000) return true;
+  } catch (e) { /* the page is changing */ }
+  const s = sentDetect.shared().state();
+  return !!(s && s.clickAt && s.clickAt >= since - 1000);
+}
 function watchWork(wc, recordId, kind) {
-  const w = { gone: "", timer: null, base: null, busy: false };
+  const w = { gone: "", timer: null, base: null, busy: false, at: Date.now() };
   const probe = async () => {
     if (!wc || wc.isDestroyed()) return null;
     const r = await fillKeys.capped(wc.executeJavaScript(PAGE_PROBE_JS, true).catch(() => null), 1500);
@@ -1314,8 +1326,10 @@ function watchWork(wc, recordId, kind) {
     try {
       const p = await probe();
       if (!p) return;
-      if (!w.base) { w.base = p; return; }
-      if (p.success) { end("submitted"); return; }
+      if (!w.base) { w.base = p; pressedSince(wc, w.at).catch(() => {}); return; }   // arms the press note
+      // (2026-12-24) the site's thank-you counts as "submitted" only after the person's own
+      // Submit press since this work began; else it is only the page moving on
+      if (p.success && (await pressedSince(wc, w.at))) { end("submitted"); return; }
       const moved = pathOf(p.url) !== pathOf(w.base.url) || (p.step > 0 && w.base.step > 0 && p.step !== w.base.step)
         || (p.step === -1 && w.base.step !== -1);        // a new document (the engine went with the old one)
       if (!moved) return;
@@ -1443,6 +1457,14 @@ async function paneSentPage() {
     hit = !!(await wc.executeJavaScript("window.TailorAutofill.detectSuccess()", true));
   } catch (e) { hit = false; }
   if (!hit) { try { hit = !!(await frameSuccess(wc, { probe: false })).hit; } catch (e) { hit = false; } }
+  // (2026-12-24, LiveRamp on Ashby: "This one is already sent." on a job never applied to, its
+  // page carrying the site's hidden success message) a page with a form still open is no
+  // confirmation, whatever words it holds
+  if (hit) {
+    let fields = 99;
+    try { fields = Number(await wc.executeJavaScript(OPEN_FIELDS_JS, true)) || 0; } catch (e) { fields = 99; }
+    if (fields >= 3) hit = false;
+  }
   return { sent: hit, how: hit ? "marker" : "", url };
 }
 ipcMain.handle("assist:page-sent", () => paneSentPage());
@@ -1576,9 +1598,9 @@ async function attachResume(wc, filePath) {
     await wc.debugger.sendCommand("DOM.enable");
     const ev = await pageWorld.evaluate(wc, { expression: RESUME_INPUT_JS });     // the engine's world
     const objectId = ev && ev.result && ev.result.objectId;
-    if (objectId) {
+    if (objectId && !(await notDocBox(wc.debugger, objectId))) {
       await wc.debugger.sendCommand("DOM.setFileInputFiles", { objectId, files: [filePath] });
-      attached = true;
+      attached = await holdsFile(wc.debugger, objectId, filePath);
     }
   } catch (e) {
     attached = false;
@@ -1717,6 +1739,29 @@ function submitScript(click) {
 // ``seen`` (optional): each file's fate, {ref, path, how: "attached" | "listed", earlier}, for the
 // agent's Review answers list ("listed": the box already held this file, the same name and size,
 // nothing was attached; ``earlier``: the box also holds another file of that name, left alone).
+// (2026-12-24, Mirantis / Pella / PayPal: the resume went into a profile-image box, a chat's
+// attachment and a match-scoring upload) a file box that is not the application's document box is
+// never given a file (autofill_core resumeBoxNo: a photo's, a chat's, a sign-up's, a match check, a
+// box on the job page); and a file counts as attached only once the box is read back holding it.
+const NOT_DOC_BOX_JS = `(function () { const E = window.TailorAutofill;
+  if (E && E.resumeBoxNo) { try { return String(E.resumeBoxNo(this) || ""); } catch (e) { return ""; } }
+  const acc = String(this.getAttribute("accept") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  return acc.length && acc.every((a) => /^(image\/|\.(png|jpe?g|gif|webp|heic|svg|bmp))/i.test(a)) ? "photo" : ""; })`;
+const HOLDS_FILE_JS = `(function (n) { try { return !!(this.files && Array.from(this.files).some((f) => f.name === n)); } catch (e) { return false; } })`;
+async function notDocBox(dbg, objectId, sid) {
+  try {
+    const r = sid ? await dbg.sendCommand("Runtime.callFunctionOn", { functionDeclaration: NOT_DOC_BOX_JS, objectId, returnByValue: true }, sid)
+                  : await dbg.sendCommand("Runtime.callFunctionOn", { functionDeclaration: NOT_DOC_BOX_JS, objectId, returnByValue: true });
+    return String((r && r.result && r.result.value) || "");
+  } catch (e) { return ""; }
+}
+async function holdsFile(dbg, objectId, filePath, sid) {
+  try {
+    const p = { functionDeclaration: HOLDS_FILE_JS, objectId, returnByValue: true, arguments: [{ value: path.basename(filePath) }] };
+    const r = sid ? await dbg.sendCommand("Runtime.callFunctionOn", p, sid) : await dbg.sendCommand("Runtime.callFunctionOn", p);
+    return !!(r && r.result && r.result.value);
+  } catch (e) { return false; }
+}
 async function cdpUploadFiles(wc, refs, filePath, seen) {
   const pathOf = typeof filePath === "function" ? filePath : () => filePath;
   const dbg = wc.debugger;
@@ -1733,6 +1778,8 @@ async function cdpUploadFiles(wc, refs, filePath, seen) {
         if (!objectId) continue;
         const file = pathOf(ref);
         if (!file) continue;
+        const no = await notDocBox(dbg, objectId);
+        if (no) { console.log("[upload] not the application's document box (" + no + "): left empty"); continue; }
         const d = await listedCheck(wc, ref, file);
         if (!d.upload) {                                          // never the same file twice
           if (seen) seen.push({ ref, path: file, how: d.own ? "attached" : "listed", earlier: !!d.earlier });
@@ -1741,6 +1788,7 @@ async function cdpUploadFiles(wc, refs, filePath, seen) {
         // By objectId: DOM.requestNode needs DOM.getDocument first, and without it every
         // upload here failed quietly (found on the real Gusto form, 2026-11-16).
         await dbg.sendCommand("DOM.setFileInputFiles", { files: [file], objectId });
+        if (!(await holdsFile(dbg, objectId, file))) { console.log("[upload] the box did not take the file"); continue; }
         done++;
         uploads.noteUpload(uploadLog, d.file);
         if (seen) seen.push({ ref, path: file, how: "attached", earlier: !!d.earlier });
@@ -2827,56 +2875,39 @@ function personStepLine(info) { return info && info.state === "code" ? codeStepL
 // (2026-11-26, owner decision; docs/apply-failure-modes.md case 7.) A page that only asks for an
 // email before the application (autofill_core emailStep: read from its shape). Asked once per
 // site on the bar and the Orb ("This site creates a profile with your email. Fill it in for
-// you?"); the answer is kept per site (/api/autofill/email-step, editable on Memory). Yes: the
-// pointer types the application's email in sight and stops. Never Next, never the check box or
-// the captcha, never a password, never a code. The page watch fills the form once the person
-// has pressed Next.
+// you?"); the answer is kept per site (/api/autofill/email-step, editable on Memory).
+// (2026-12-24, AutoZone on Oracle) no longer asked: nothing is typed or pressed on it, like any
+// sign-in page; the person is told with the sign-in line. Never Next, never the check box or the
+// captcha, never a password, never a code. The page watch fills the form once they are through.
 function hostOfPage(wc) { try { return new URL(wc.getURL()).hostname.replace(/^www\./, ""); } catch (e) { return ""; } }
 async function emailStepTurn(wc, recordId, page, es, opts) {
   const host = hostOfPage(wc);
   const pref = host ? await getApp("/api/autofill/email-step?host=" + encodeURIComponent(host)) : null;
-  const choice = (pref && pref.choice) || "";
-  let state = choice === "yes" ? "typed" : choice === "self" ? "self" : "ask";
-  if (state === "typed" && !(await typeEmailStep(wc, recordId, es))) state = "self";
+  // (2026-12-24, AutoZone on Oracle: the email typed and NEXT pressed on the email-first page) the
+  // page is the person's like any sign-in: nothing is typed or pressed, whatever was saved for
+  // this site; the page watch fills the form once they are through
+  void pref;
+  const state = "self";
   if (!opts.fromWatch) armPageWatch(wc, recordId, page, await mainSignature(wc));
   const info = { host, state, tick: !!es.tick || !!es.captcha, button: es.button || "" };
   sendProgress({ record_id: recordId || null, page, filled: 0, left: [], email_step: info, message: emailStepLine(info) });
   return { ok: false, reason: "email-step", email_step: info, page };
 }
+// (2026-12-24) the sign-in stop line: the email-first page is a way in, the person's like a sign-in
 function emailStepLine(info) {
-  if (info.state === "ask") return "This site creates a profile with your email. Fill it in for you?";
-  // (2026-12-12, Walmart: the line said Next under a button that says Continue) the button's own word
-  const btn = String(info.button || "").trim() || "Next";
-  if (info.state === "typed") return info.tick ? "Tick the check box and press " + btn + ". I'll fill the form after." : "Press " + btn + ". I'll fill the form after.";
-  return "Fill in your email and press " + btn + ". I'll fill the form after.";
+  void info;
+  return "Sign in or create your account here. I'll fill the form after.";
 }
-// the application's email, typed in sight into the page's one email box; nothing else is touched
-async function typeEmailStep(wc, recordId, es) {
-  const p = await fetchAutofillPayload(recordId);
-  const email = String((p && p.fields && p.fields.email) || "").trim();
-  if (!email || !es || !es.ref || wc.isDestroyed()) return false;
-  if (es.filled) return true;
-  await pointerOn(wc);
-  const ref = JSON.stringify(es.ref);
-  await wc.executeJavaScript(`(async () => { const T = window.TailorAutofill;
-    if (T.walkTo) await T.walkTo(${ref}); if (T.pointAt) T.pointAt(${ref}, "Filling: Email"); return true; })()`, true).catch(() => false);
-  // (2026-12-02) with real keys first, the way the site's framework hears (typeReal); the page's
-  // own typing when they are not possible
-  const real = await fillKeys.capped(typeReal(wc, es.ref, email, { perChar: 40 }), 10000);
-  if (real === true) return true;
-  return !!(await wc.executeJavaScript(`window.TailorAutofill.typeVisibly(${ref}, ${JSON.stringify(email)})`, true).catch(() => false));
-}
-// The person's answer to the ask: kept for this site; Yes types the email now.
+// The person's answer to the ask (an older bar's): kept for this site; nothing is typed (2026-12-24).
 ipcMain.handle("assist:email-step", async (_e, choice, recordId) => {
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
   if (!wc) return { ok: false };
   const host = hostOfPage(wc);
   const c = choice === "yes" ? "yes" : "self";
   if (host) await postApp("/api/autofill/email-step", { host, choice: c });
-  let state = "self";
-  // read for the button's own word on either answer; the email is typed only on Yes
+  const state = "self";
+  // read for the button's own word; (2026-12-24) the email is never typed for the person
   const es = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.emailStep ? window.TailorAutofill.emailStep() : null", true).catch(() => null);
-  if (c === "yes" && es && es.ref && await typeEmailStep(wc, recordId, es)) state = "typed";
   const info = { host, state, tick: !!(es && (es.tick || es.captcha)), button: (es && es.button) || "" };
   return { ok: true, email_step: info, message: emailStepLine(info) };
 });

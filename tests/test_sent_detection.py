@@ -126,10 +126,22 @@ def test_the_models_yes_is_recorded_as_the_thank_you_page(A, monkeypatch):
     rid = _add(A, "Engineer", "gh:lark2", url="https://boards.greenhouse.io/lark/jobs/2")
     c = A.app.test_client()
     done = {"url": "https://boards.greenhouse.io/lark/jobs/2", "page_url": "https://boards.greenhouse.io/lark/jobs/2/confirmation",
-            "record_id": rid, "text": "Thank you for applying. Your application has been received.", "fields": 0}
+            "record_id": rid, "text": "Thank you for applying. Your application has been received.", "fields": 0, "submitted": True}
     assert c.post("/api/autofill/confirm-check", headers=H, json=done).get_json()["verdict"] == "yes"
     assert _data(A, rid)["sent_evidence"]["label"] == "thank-you page"
     assert "Application submitted: thank-you page" in _notes(c, "gh:lark2")
+
+
+def test_a_yes_with_no_submit_press_marks_nothing(A, monkeypatch):
+    # (2026-12-24, Outreach on Lever and BioMarin on Jobvite: marked Applied with no Submit press)
+    monkeypatch.setattr(A, "_confirm_model", lambda s, u: '{"submitted": "yes"}')
+    rid = _add(A, "Engineer", "gh:lark9", url="https://boards.greenhouse.io/lark/jobs/9")
+    c = A.app.test_client()
+    body = {"url": "https://boards.greenhouse.io/lark/jobs/9", "page_url": "https://boards.greenhouse.io/lark/jobs/9",
+            "record_id": rid, "text": "Thank you for your interest in Lark. Please fill in the form below.", "fields": 7}
+    out = c.post("/api/autofill/confirm-check", headers=H, json=body).get_json()
+    assert out["verdict"] == "yes" and out["matched"] is False and out.get("unpressed") is True
+    assert not _data(A, rid).get("applied_at")
 
 
 def test_you_said_yes_shows_on_the_timeline(A):

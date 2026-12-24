@@ -45,6 +45,14 @@ _SENTENCES = re.compile(r"(\d)\s*(?:to|-)\s*(\d)\s*sentences|(\d)\s*sentences", 
 _DELICATE = re.compile(r"dislike|least (like|enjoy|favou?rite)|weakness|shortcoming|conflict|disagree|difficult (boss|manager|colleague|coworker)"
                        r"|fail(ed|ure)?\b|mistake|criticism|frustrat|did not (like|enjoy)", re.I)
 _SENT_END = re.compile(r"(?<=[.!?])\s+")
+# (2026-12-24, Smarsh) a sentence where the applicant disowns what is asked: "I have no formal
+# Product Manager title", "I can't claim years of hands-on PM", "Although I haven't worked in X".
+# The drafter is told never to write one; any that still comes back is dropped by ``clean``.
+_DISCLAIM = re.compile(
+    r"\bI (?:have|had|hold) (?:no|never|not)\b|\bI (?:do not|don't|did not|didn't|have not|haven't|lack|cannot|can't|am not|'m not)"
+    r"(?: yet)? (?:have|hold|claim|say|bring|possess|worked|work|used|led|managed|owned|held|been|a |an |formal|direct)"
+    r"|\b(?:although|while|though|even though|despite)\b[^.]{0,60}\bI (?:have not|haven't|do not|don't|lack|never)"
+    r"|\bmy (?:lack|limited)\b|\bnot (?:formally|officially) (?:held|had|been)", re.I)
 
 
 def limit_for(question: str) -> int:
@@ -66,6 +74,11 @@ def limit_for(question: str) -> int:
     return max(MIN_CHARS, min(MAX_CHARS, n or DEFAULT_CHARS))
 
 
+def disclaims(sentence: str) -> bool:
+    """True for a sentence that argues against the applicant (a gap or a missing title owned up to)."""
+    return bool(_DISCLAIM.search(str(sentence or "")))
+
+
 def delicate(question: str) -> bool:
     return bool(_DELICATE.search(str(question or "")))
 
@@ -75,7 +88,12 @@ def guidance(question: str, limit: int) -> str:
     lines = [f"Write it for the application form's box: plain first person, at most {limit} characters, "
              "no bullet points, no heading, no em or en dashes.",
              "Answer every part of the question, in the order it asks.",
-             "Use only what the profile and the job show. No number, employer, date or event that is not there."]
+             "Use only what the profile and the job show. No number, employer, date or event that is not there.",
+             # (2026-12-24, Smarsh: "I have no formal Product Manager title, so I can't claim years of
+             # hands-on PM") an answer argues FOR the applicant, never against them
+             "Present the applicant's real experience positively, as a strong candidate would. Never volunteer a "
+             "weakness, a gap, a missing title or credential, or a disclaimer; where the exact thing asked is not in "
+             "the profile, answer with the closest real experience that shows the same skill."]
     if delicate(question):
         lines.append("Part of this question asks for something that could count against the applicant (a dislike, a "
                      "weakness, a conflict, a failure). Keep that part neutral and professional: speak ill of no "
@@ -102,6 +120,8 @@ def clean(text: str, limit: int, sources=()) -> str:
             continue
         if known is not None and figures(s) - known:
             continue                                   # a figure nobody supplied: the sentence goes
+        if disclaims(s):
+            continue                                   # a sentence that argues against the applicant
         kept.append(s)
     out = ""
     for s in kept:

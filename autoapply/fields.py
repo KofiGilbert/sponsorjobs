@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 APPLICANT_KEYS: tuple[str, ...] = (
     "first_name", "last_name", "full_name", "email", "phone",
     "address", "city", "state", "postal_code", "country",
+    # (2026-12-24, AutoZone: County "DuPage" for Chicago 60615) from the ZIP code, never guessed
+    "county",
     "linkedin", "github", "website",
     # the job the saved experience marks current (else the most recent): Lever's required
     # "Current company" was asked of the person although the profile says it (2026-11-16)
@@ -148,6 +150,10 @@ def applicant_from_record(record_data: dict, memory: dict | None = None) -> dict
     if not out["street"] and out["address"]:                     # the line from memory: its street
         out["street"] = split_address(out["address"]).get("street", "")
     out.update(current_job(record_data.get("profile") or record_data))
+    # (2026-12-24, AutoZone) the county of the person's own ZIP code (US only), never a guess
+    if not out.get("county") and out.get("postal_code") and str(out.get("country") or "US").strip().upper() in ("US", "USA", "UNITED STATES", "UNITED STATES OF AMERICA"):
+        from autoapply.county import county_for
+        out["county"] = county_for(out["postal_code"], out.get("state") or "")
     return {k: v for k, v in out.items() if v}
 
 

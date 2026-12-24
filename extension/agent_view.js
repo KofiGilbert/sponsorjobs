@@ -393,6 +393,7 @@
     const flags = [];
     if (isRequired(el)) flags.push("required");
     if (isDisabled(el)) flags.push("disabled");
+    { const w = widgetOf(el, true); if (w) flags.push("widget=" + w); }
     const tail = flags.length ? " " + flags.join(" ") : "";
     if (kind === "button" || kind === "a" || CLICK_ROLES.test(kind)) {
       const text = textOf(el);
@@ -1185,6 +1186,26 @@
     return { ok: true, note: y0 === y1 ? "already at the " + (sign < 0 ? "top" : "bottom") : "", changed: false };
   }
 
+  // What an element belongs to when it is not the application: "chat" | "signup" | "" (autofill_core
+  // notApplication; a plain side box such as the site's search is the view's own business).
+  function widgetOf(el, cheap) {
+    const E = T();
+    let w = "";
+    // the view marks chats only (read from the elements' own names, cheap on every line); an action
+    // is checked in full (a sign-up's group is read from its words)
+    try { w = !E ? "" : cheap ? (E.chatWidget && E.chatWidget(el) ? "chat" : "") : E.notApplication ? String(E.notApplication(el) || "") : ""; }
+    catch (e) { w = ""; }
+    return w === "chat" || w === "signup" ? w : "";
+  }
+  const CLOSE_WORDS = /^(close|close (chat|chatbot|window|dialog)|minimi[sz]e|dismiss|hide|no,? thanks|not now|end chat|\u00d7|x)\b/i;
+  function closeControl(el) {
+    const words = cleanText(textOf(el) || "");
+    return CLOSE_WORDS.test(words) || /\b(close|minimi[sz]e|dismiss)\b/i.test(attrOf(el, "aria-label") || "");
+  }
+  const WIDGET_NOTE = {
+    chat: "refused: that is the site's chat or chatbot, never the application. Leave it (close it only if it covers the page) and use the page's own form; if the chat is the only way to apply, report blocked needs-person",
+    signup: "refused: that is a talent community, newsletter or job alert sign-up, never the application. Leave it and use the application form",
+  };
   async function act(action) {
     action = action || {};
     const op = String(action.op || "").toLowerCase();
@@ -1198,6 +1219,14 @@
     const el = element(action.index);
     if (!el) return { ok: false, note: "no such index", changed: false };
     if (!el.isConnected) return { ok: false, note: "element gone", changed: false };
+    // (2026-12-24, University of Miami on Phenom: the run opened the recruiting chatbot, pressed
+    // "I'm interested" and typed the person's first name there) a chat, a chatbot, a talent
+    // community or newsletter sign-up is never the application: nothing in one is pressed, typed
+    // into or picked, only its own Close when it covers the page
+    const away = widgetOf(el);
+    if (away && !(op === "click" && closeControl(el))) {
+      return { ok: false, note: WIDGET_NOTE[away] || WIDGET_NOTE.chat, changed: false, widget: away };
+    }
     try {
       if (op === "click") return await doClick(el, { force: !!action.force, plain: !!action.plain });
       if (op === "type") return await doType(el, action.text, { answer: !!action.answer, plain: !!action.plain });

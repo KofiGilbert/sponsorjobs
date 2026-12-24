@@ -24,8 +24,9 @@ const emailStepLine = new Function(src + "; return emailStepLine;")();
     assert(es && es.tick === tick && es.button === button, q + ": " + JSON.stringify(es));
   }
   await b.close();
-  assert(emailStepLine({ state: "typed", tick: true, button: "Continue" }) === "Tick the check box and press Continue. I'll fill the form after.", "typed line");
-  assert(emailStepLine({ state: "self", button: "Continue" }) === "Fill in your email and press Continue. I'll fill the form after.", "self line");
-  assert(emailStepLine({ state: "typed", tick: false }) === "Press Next. I'll fill the form after.", "no button read: Next");
+  // (2026-12-24, AutoZone on Oracle) nothing is typed for the person: one sign-in line, whatever the state
+  for (const st of [{ state: "typed", tick: true, button: "Continue" }, { state: "self", button: "Continue" }, { state: "ask" }]) {
+    assert(emailStepLine(st) === "Sign in or create your account here. I'll fill the form after.", "the sign-in line: " + emailStepLine(st));
+  }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

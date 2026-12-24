@@ -8,7 +8,8 @@
 // saying Ready to send, because nothing was watching after the agent stopped, and the Workday
 // recipe knew none of those words.
 //
-// A page is counted as sent on a page signal only, never on an assumption:
+// A page is counted as sent on a page signal only, never on an assumption, and only after a press
+// of the application's Submit noted during this watch on the application's own site (2026-12-24):
 //   * the recipe's success markers (autofill_core.js detectSuccess: words once the form is gone,
 //     a selector, a URL, words in an open dialog);
 //   * Workday's completed-application address on a Workday host;
@@ -104,20 +105,34 @@ const hostOf = (url) => { try { return (new URL(url).hostname || "").toLowerCase
 
 // p: the probe's answer. o: {host (the Ready to send page's host), since (when the watch began,
 // ms), now}. {how: "marker"|"url"|"home", phrase} when the site took it, else null.
+// (2026-12-24, Outreach on Lever: marked Applied when the pane had moved on to another job whose
+// page carried a hidden "application received" message) a marker or Workday's completed address
+// counts only after a Submit press noted in THIS watch, on the application's own site.
+const PAGE_AFTER_SUBMIT_MS = 15 * 60 * 1000;
+function siteOf(host) {
+  const parts = String(host || "").split(".").filter(Boolean);
+  if (parts.length <= 2) return parts.join(".");
+  const second = parts[parts.length - 2];
+  const short = parts[parts.length - 1].length === 2 && /^(co|com|ac|org|net|gov|edu)$/.test(second);
+  return parts.slice(short ? -3 : -2).join(".");
+}
 function sentVerdict(p, o) {
   if (!p || typeof p !== "object") return null;
   o = o || {};
   const phrase = String(p.phrase || "").slice(0, 160);
-  if (p.success) return { how: "marker", phrase };
   const url = String(p.url || "");
   const host = hostOf(url);
-  let path = "";
-  try { path = new URL(url).pathname; } catch (e) { path = ""; }
-  if (WORKDAY_HOST_RE.test(host) && WORKDAY_DONE_RE.test(path)) return { how: "url", phrase };
   const at = Number(p.clickedAt) || 0;
   const now = Number(o.now) || Date.now();
   const since = Number(o.since) || 0;
   const readyHost = String(o.host || "").toLowerCase().replace(/^www\./, "");
+  const pressed = !!at && at >= since - 1000 && now - at <= PAGE_AFTER_SUBMIT_MS;
+  const ownSite = !readyHost || !host || siteOf(host) === siteOf(readyHost);
+  if (!pressed || !ownSite) return null;
+  if (p.success) return { how: "marker", phrase };
+  let path = "";
+  try { path = new URL(url).pathname; } catch (e) { path = ""; }
+  if (WORKDAY_HOST_RE.test(host) && WORKDAY_DONE_RE.test(path)) return { how: "url", phrase };
   // "Active (0)" on Candidate Home: no application is in progress, so nothing was just sent,
   // whatever was pressed before (2026-12-01).
   const active = p.active == null ? -1 : Number(p.active);
@@ -128,4 +143,4 @@ function sentVerdict(p, o) {
   return null;
 }
 
-module.exports = { SENT_PROBE_JS, sentVerdict, HOME_AFTER_SUBMIT_MS };
+module.exports = { SENT_PROBE_JS, sentVerdict, HOME_AFTER_SUBMIT_MS, PAGE_AFTER_SUBMIT_MS };
