@@ -1,0 +1,16 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply (phone box marked one-time-code)</title></head>
+<body>
+<!-- (2026-12-24, PayPal on Eightfold) made-up application form whose Phone box carries
+     autocomplete="one-time-code", and an invisible reCAPTCHA badge: no code page, no human check. -->
+<form>
+<label for="fn">First name</label><input id="fn">
+<label for="ln">Last name</label><input id="ln">
+<label for="em">Email</label><input type="email" id="em">
+<label for="ph">Phone</label><input type="tel" id="ph" autocomplete="one-time-code">
+<label for="cv">Resume</label><input type="file" id="cv">
+<button type="submit">Submit application</button>
+</form>
+<div class="grecaptcha-badge" style="width:256px;height:60px"><iframe title="reCAPTCHA" src="about:blank" style="width:256px;height:60px"></iframe></div>
+<p>This site is protected by reCAPTCHA. Please verify you are human if asked.</p>
+</body></html>

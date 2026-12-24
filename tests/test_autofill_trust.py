@@ -1,0 +1,109 @@
+"""The Autofill trust fixes from the 30-real-job measurement (2026-12-24). Made-up values only.
+
+The page-side fixes run in a real Chromium on made-up pages (tests/js/test_autofill_trust.js);
+the engine-side ones are checked here: the county from the ZIP code, one box for the whole
+address, a bare "Degree" list of levels, no guessed office or condition of the job, and written
+answers that never argue against the person.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from autoapply import commonsense as C
+from autoapply import drafts, planner, protocol
+from autoapply.county import county_for
+from autoapply.fields import applicant_from_record
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _playwright_dir() -> Path:
+    for c in (os.environ.get("SJ_PLAYWRIGHT_DIR"), ROOT / "shell-electron" / "node_modules" / "playwright",
+              Path.home() / "sponsorjobs" / "shell-electron" / "node_modules" / "playwright"):
+        if c and (Path(c) / "package.json").exists():
+            return Path(c)
+    pytest.skip("playwright not installed")
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_side_fixes_on_made_up_pages():
+    env = dict(os.environ, SJ_PLAYWRIGHT_DIR=str(_playwright_dir()))
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_autofill_trust.js")], capture_output=True,
+                         text=True, timeout=240, env=env)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout[-2000:] + out.stderr[-2000:]
+
+
+# ----------------------------------------------------------------- AutoZone: County from the ZIP code
+def test_the_county_comes_from_the_zip_code_never_a_guess():
+    assert county_for("60615") == "Cook" and county_for("60615", "IL") == "Cook"
+    assert county_for("60106") == "DuPage"
+    assert county_for("60615-1234") == "Cook"
+    assert county_for("60615", "CA") == ""            # a state that does not match: theirs
+    assert county_for("") == "" and county_for("ABCDE") == "" and county_for("00000") == ""
+    a = applicant_from_record({"identity": {"name": "Dana Lee", "address": "1 Main St, Chicago, IL 60615"}})
+    assert a.get("county") == "Cook"
+    assert planner.contact_key("County *") == "county" and planner.contact_key("County of residence") == "county"
+
+
+# ----------------------------------------------------------------- Bluesight: the whole address
+def test_one_box_for_the_whole_address_takes_the_whole_address():
+    lbl = "Please enter your address (Street Address, City, State, Zip Code)"
+    assert planner.full_address(lbl) and planner.contact_key(lbl) == "address"
+    assert planner.full_address("Full mailing address")
+    for part in ("Zip Code", "Street Address", "Address Line 2", "City", "Home address"):
+        assert not planner.full_address(part), part
+    assert planner.contact_key("Zip Code") == "postal_code"
+    f = [planner.FormField("a", lbl, "text"), planner.FormField("c", "City", "text")]
+    ctx = planner.KnownContext(applicant={"address": "1 Main St, Chicago, IL 60615", "street": "1 Main St",
+                                          "city": "Chicago", "postal_code": "60615"})
+    acts = {x.ref: x for x in planner.plan_known(f, ctx).actions}
+    assert acts["a"].source == "address" and acts["c"].source == "city"
+
+
+# ----------------------------------------------------------------- AutoZone: Degree from the MBA
+def test_a_bare_degree_list_of_levels_gets_the_level():
+    opts = ["Associate's Degree/College Diploma (13 years)", "Bachelor's Degree (16 years)",
+            "Doctorate Degree (over 19 years)", "High School Diploma/GED (11 years)", "Higher Degree", "Master's Degree"]
+    assert C.education_question("Degree", opts) == "level"
+    assert C.education_answer("Degree", opts, "masters") == ("Master's Degree", "history")
+    # a bare "Degree" box of a school entry (no list of levels) stays as before
+    assert C.education_question("Degree") == ""
+    assert C.education_question("Degree", ["Computer Science", "Economics"]) == ""
+
+
+# ----------------------------------------------------------------- OpenAI, Whoop, TMEIC, Smarsh: no guess
+def test_office_and_days_on_site_are_never_the_models_guess():
+    for q in ("Which location are you applying for?", "Are you able to work from our office three days a week?",
+              "Are you open to working on-site?", "Are you comfortable with a hybrid schedule?"):
+        assert planner.is_fact_question(q), q
+    raw = {"actions": [{"ref": "l", "op": "select", "value": "US - Atlanta"}]}
+    f = [planner.FormField("l", "Which location are you applying for?", "select", options=["US - Atlanta", "US - New York"])]
+    assert planner.parse_plan(raw, f) == []
+
+
+def test_no_start_date_or_condition_with_nothing_saved():
+    for q in ("Are you available to travel, domestically and internationally, less than 15%?",
+              "Are you able to work from our office three days a week?"):
+        v = protocol.check({"op": "click", "index": 4, "value": "Yes", "source": "posting", "class": "common_sense"}, q, ["Yes", "No"], None)
+        assert not v.ok, q
+
+
+# ----------------------------------------------------------------- Smarsh: never against the person
+def test_written_answers_never_argue_against_the_person():
+    bad = "I have no formal Product Manager title, so I can't claim years of hands-on PM."
+    assert drafts.disclaims(bad)
+    assert drafts.disclaims("Although I haven't worked in healthcare, I built data pipelines.")
+    assert not drafts.disclaims("I led the payments roadmap for three years.")
+    assert not drafts.disclaims("I never stop learning.")
+    good = "I owned the reporting product end to end, from discovery to launch, for regulated clients."
+    out = drafts.clean(bad + " " + good, 600)
+    assert out == good
+    assert "never volunteer" in drafts.guidance("Why this role?", 600).lower()
+    v = protocol.check({"op": "type", "index": 3, "text": bad + " " + good, "source": "resume", "class": "factual"},
+                       "State your total years in hands-on product management", [], None)
+    assert not v.ok and "argues for the person" in v.reason

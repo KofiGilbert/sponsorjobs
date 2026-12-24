@@ -1059,6 +1059,8 @@ function qsaSafe(sel, root) {
   function labelFits(el, key) {
     const ac = norm(el.getAttribute("autocomplete"));
     if (ac && CATEGORIES.some((c) => c.ac.includes(ac))) return true;
+    // (2026-12-24, Bluesight) one box for the whole address says so at length
+    if (key === "address" && fullAddress(el, "")) return true;
     const lab = cleanLabel(rawLabel(el));
     if (lab.length > 60) return false;
     if (tagOf(el) === "TEXTAREA" && key !== "street") return false;
