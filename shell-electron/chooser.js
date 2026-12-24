@@ -16,7 +16,9 @@
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function uploadViaChooser(cdp, pt, file, waitMs) {
+// ``refuse(backendNodeId)`` (optional) -> a reason string when the box the chooser opened for is
+// not the application's document box (a profile photo's, a chat's): then nothing is chosen.
+async function uploadViaChooser(cdp, pt, file, waitMs, refuse) {
   if (!cdp || !pt || !file || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return false;
   let off = null;
   let done = null;
@@ -34,6 +36,8 @@ async function uploadViaChooser(cdp, pt, file, waitMs) {
     await cdp.send("Input.dispatchMouseEvent", Object.assign({ type: "mouseReleased" }, at));
     const got = await Promise.race([opened, delay(waitMs || 4000).then(() => null)]);
     if (!got || !got.backendNodeId) return false;
+    // (2026-12-24, Mirantis: a profile image box took the resume through its chooser)
+    if (typeof refuse === "function" && await Promise.resolve(refuse(got.backendNodeId)).catch(() => "")) return false;
     await cdp.send("DOM.setFileInputFiles", { files: [file], backendNodeId: got.backendNodeId });
     return true;
   } catch (e) {

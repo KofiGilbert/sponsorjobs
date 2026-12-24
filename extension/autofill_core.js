@@ -1831,6 +1831,12 @@ function qsaSafe(sel, root) {
         if (near.length > w.length + 10) break;
       }
       if (LETTER_BOX_RE.test(near) && !RESUME_BOX_RE.test(near)) continue;
+      // (2026-12-24, Mirantis on SmartRecruiters: "Upload profile image" got the resume through its
+      // file chooser) never a photo's button, nor one whose own file box is not the document's
+      if (/\b(photo|image|picture|avatar|headshot|selfie|logo)\b/i.test(w) && !RESUME_BOX_RE.test(w)) continue;
+      const fbox = (b.control && String(b.control.type || "").toLowerCase() === "file") ? b.control
+        : (box && box.querySelector ? box.querySelector("input[type='file']") : null);
+      if (fbox && resumeBoxNo(fbox)) continue;
       let sc = 1;
       if (want && canon(near).includes(want)) sc += 5;
       if (want && canon(w).includes(want)) sc += 6;           // the button named by its own words

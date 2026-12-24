@@ -1161,7 +1161,9 @@ function createAgent(deps) {
   const NOT_RESUME_JS = `(function () { const E = window.TailorAutofill;
     if (E && E.resumeBoxNo) { try { return String(E.resumeBoxNo(this) || ""); } catch (e) { return ""; } }
     const acc = String(this.getAttribute("accept") || "").split(",").map((x) => x.trim()).filter(Boolean);
-    return acc.length && acc.every((a) => /^(image\/|\.(png|jpe?g|gif|webp|heic|svg|bmp))/i.test(a)) ? "photo" : ""; })`;
+    if (acc.length && acc.every((a) => /^(image\\/|\\.(png|jpe?g|jfif|pjpeg|pjp|gif|webp|heic|heif|svg|bmp|tiff?|ico|avif)$)/i.test(a))) return "photo";
+    const own = [this.getAttribute("aria-label"), this.name, this.id, this.title].join(" ");
+    return /(photo|image|picture|avatar|headshot|selfie)/i.test(own) && !/(resume|cv|document)/i.test(own) ? "photo" : ""; })`;
   // read back: the box holds the file by its name (only then is it "uploaded")
   const HOLDS_FILE_JS = `(function (n) { try { return !!(this.files && Array.from(this.files).some((f) => f.name === n)); } catch (e) { return false; } })`;
   const NOT_RESUME_NOTE = {

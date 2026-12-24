@@ -153,3 +153,23 @@ def test_the_postings_own_office_lines_leave_the_choice_open():
 
     q, opts = "Which location are you applying for?", ["Select...", "US - Atlanta", "US - New York"]
     assert protocol.default_answer(qclass.OFFICE, "US - Atlanta", q, opts, M)[0] is False
+
+
+def test_the_shells_photo_box_checks_are_valid_code_and_see_an_image_only_box():
+    """(2026-12-24, Mirantis) the page-world fallback of the file-box check was a syntax error (one
+    backslash inside a template string), so a profile image box took the resume."""
+    import subprocess
+    js = r"""
+global.window = {};
+const fs = require("fs");
+const mk = (acc, aria) => ({ getAttribute: (k) => k === "accept" ? acc : (k === "aria-label" ? aria : null), name: "", id: "", title: "" });
+for (const [file, name] of [["shell-electron/main.js", "NOT_DOC_BOX_JS"], ["shell-electron/agent.js", "NOT_RESUME_JS"]]) {
+  const m = fs.readFileSync(file, "utf8").match(new RegExp("const " + name + " = (`[\\s\\S]*?`);"));
+  const f = new Function("return " + eval(m[1]))();
+  if (f.call(mk(".bmp,.gif,.jfif,.jpeg,.jpg,.png,.tif,.tiff,.webp", "Upload profile image")) !== "photo") throw new Error(name + " photo");
+  if (f.call(mk(".pdf,.doc,.docx", "Resume")) !== "") throw new Error(name + " resume");
+}
+console.log("ok");
+"""
+    out = subprocess.run(["node", "-e", js], cwd=ROOT, capture_output=True, text=True)
+    assert out.returncode == 0 and "ok" in out.stdout, out.stderr

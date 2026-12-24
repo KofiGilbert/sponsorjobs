@@ -102,6 +102,11 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
   assert(yn.r && yn.r.ok && yn.yes && !yn.no, "the Yes choice is pressed: " + JSON.stringify(yn));
   assert(yn.before.length === 1 && /visa sponsorship/.test(yn.before[0]), "the empty group is named by its question: " + JSON.stringify(yn.before));
 
+  // Mirantis: a profile image's Upload button is never the resume's way in
+  await at("photo_button.html");
+  const pb = await p.evaluate(() => [window.TailorAutofill.uploadButtonPoint("resume"), window.TailorAutofill.uploadButtonPoint("")]);
+  assert(!pb[0] && !pb[1], "no upload button for the resume on a photo-only page: " + JSON.stringify(pb));
+
   await b.close();
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

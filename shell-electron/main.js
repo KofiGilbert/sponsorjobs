@@ -1666,7 +1666,16 @@ async function attachViaChooser(wc, filePath, label) {
     on: (fn) => { const h = (_e, method, params) => fn(method, params); dbg.on("message", h); return () => dbg.removeListener("message", h); },
   };
   let ok = false;
-  try { ok = await require("./chooser").uploadViaChooser(cdp, pt, filePath); } catch (e) { ok = false; } finally { release(); }
+  const refuse = async (backendNodeId) => {
+    try {
+      const r = await dbg.sendCommand("DOM.resolveNode", { backendNodeId });
+      const objectId = r && r.object && r.object.objectId;
+      const no = objectId ? await notDocBox(dbg, objectId) : "";
+      if (no) console.log("[upload] the chooser opened for a box that is not the application's document box (" + no + "): nothing chosen");
+      return no;
+    } catch (e) { return ""; }
+  };
+  try { ok = await require("./chooser").uploadViaChooser(cdp, pt, filePath, 4000, refuse); } catch (e) { ok = false; } finally { release(); }
   if (ok) {
     try { uploads.noteUpload(uploadLog, { name: path.basename(filePath), path: filePath, size: fs.statSync(filePath).size }); } catch (e) { /* noted or not */ }
   }
@@ -1743,10 +1752,14 @@ function submitScript(click) {
 // attachment and a match-scoring upload) a file box that is not the application's document box is
 // never given a file (autofill_core resumeBoxNo: a photo's, a chat's, a sign-up's, a match check, a
 // box on the job page); and a file counts as attached only once the box is read back holding it.
+// The page's own world may not hold the engine: then the box's accept list (only image types:
+// Mirantis's ".bmp,.gif,.jfif,.jpeg,.jpg,.png,.tif,.tiff,.webp") or its own name says a photo.
 const NOT_DOC_BOX_JS = `(function () { const E = window.TailorAutofill;
   if (E && E.resumeBoxNo) { try { return String(E.resumeBoxNo(this) || ""); } catch (e) { return ""; } }
   const acc = String(this.getAttribute("accept") || "").split(",").map((x) => x.trim()).filter(Boolean);
-  return acc.length && acc.every((a) => /^(image\/|\.(png|jpe?g|gif|webp|heic|svg|bmp))/i.test(a)) ? "photo" : ""; })`;
+  if (acc.length && acc.every((a) => /^(image\\/|\\.(png|jpe?g|jfif|pjpeg|pjp|gif|webp|heic|heif|svg|bmp|tiff?|ico|avif)$)/i.test(a))) return "photo";
+  const own = [this.getAttribute("aria-label"), this.name, this.id, this.title].join(" ");
+  return /(photo|image|picture|avatar|headshot|selfie)/i.test(own) && !/(resume|cv|document)/i.test(own) ? "photo" : ""; })`;
 const HOLDS_FILE_JS = `(function (n) { try { return !!(this.files && Array.from(this.files).some((f) => f.name === n)); } catch (e) { return false; } })`;
 async function notDocBox(dbg, objectId, sid) {
   try {
