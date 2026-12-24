@@ -229,6 +229,19 @@ app told people "this one needs you", and nobody was told. Now:
 - Apply the migration before deploying: `npx wrangler d1 migrations apply DB --remote`, then
   `npx wrangler deploy` (both from the `worker` folder).
 
+## When the job feed goes wrong (`worker/src/feed_health.ts`)
+
+The feed workflow writes one row per run to `feed_run` in the search database (`SEARCH_DB`), also for
+refused and failed runs. Every hour the Worker reads it and opens ONE incident when the last run was
+refused or failed, no list was published for 8 hours, a source was held from the list, or the list
+shrank two runs in a row. The incident shows at the top of Overview and under Notifications, is
+logged on the Alerts page, and is e-mailed once to `FEED_ALERT_TO` (or the first `ADMIN_EMAILS`
+address) inside the daily e-mail limit. It clears by itself after a good publish.
+
+- Apply both migrations before deploying: `npx wrangler d1 migrations apply DB --remote` (adds
+  `feed_alert`) and `npx wrangler d1 migrations apply SEARCH_DB --remote` (adds `feed_run`), then
+  `npx wrangler deploy` (all from the `worker` folder).
+
 ## Changing things later
 
 - Different cost rates or the Resend thresholds: constants at the top of `worker/src/admin.ts`.

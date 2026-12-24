@@ -14,6 +14,7 @@ import { type MailLimitSetting, MAX_MAIL_DAILY_LIMIT, MIN_MAIL_DAILY_LIMIT } fro
 import { type CreditView, usd2 } from "./ai_credit";
 import type { SiteChatStats } from "./site_chat";
 import { BILLING_URL } from "./outage";
+import { alertProblems, type FeedAlert } from "./feed_health";
 import type { RunOutcomes, StopGroup } from "./stoplog";
 import { minutesCard } from "./admin_testers";
 import type { InterviewMinutes } from "./testers";
@@ -44,9 +45,12 @@ export interface Attention { level: "bad" | "warn" | "ok"; text: string; sub?: s
 
 export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue; feed: Feed; runs: Runs; env: Env;
                                now: number; suspended: number; cf?: CfVerdict; alerts?: AuditRow[]; credit?: CreditView;
-                               siteChat?: SiteChatStats }): Attention[] {
+                               siteChat?: SiteChatStats; feedAlert?: FeedAlert | null }): Attention[] {
   const out: Attention[] = [];
   const { stats: s, now } = o;
+  // (2026-12-24) the job feed's open incident (src/feed_health.ts), one line per problem, first
+  const feedNow = alertProblems(o.feedAlert);
+  for (const p of feedNow) out.push({ level: p.level, icon: "broadcast", text: p.text, sub: o.feedAlert?.since ? ago(o.feedAlert.since, now) : undefined, href: "/feed" });
   if (o.cf?.level === "pay") out.push({ level: "bad", icon: "card", text: "Time to switch to Workers Paid ($5 a month)", sub: o.cf.reasons[0], href: "/health#cloudflare" });
   else if (o.cf?.level === "close") out.push({ level: "warn", icon: "card", text: "Getting close to the Cloudflare free plan", sub: o.cf.reasons[0], href: "/health#cloudflare" });
   if (s.ai.state === "company_outage") out.push({ level: "bad", icon: "bug", text: "The company AI key is failing", sub: ago(s.ai.since, now), href: "/alerts" });
@@ -69,11 +73,11 @@ export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue
   const test = (o.alerts ?? []).find((a) => a.action === "test_alert");
   if (test && now - test.at < 600) out.push({ level: "ok", icon: "broadcast", text: "Test alert: outage alerts show here", sub: ago(test.at, now), href: "/alerts" });
   if (!o.feed.ok) out.push({ level: "bad", icon: "broadcast", text: "The job feed could not be read", href: "/feed" });
-  else if (o.feed.generated_at && now - o.feed.generated_at > FEED_STALE_HOURS * 3600) {
+  else if (!feedNow.length && o.feed.generated_at && now - o.feed.generated_at > FEED_STALE_HOURS * 3600) {
     out.push({ level: "warn", icon: "broadcast", text: "The job feed is out of date", sub: `Built ${ago(o.feed.generated_at, now)}`, href: "/feed" });
   }
   for (const r of o.runs.latest) {
-    if (r.conclusion === "failure" && (r.workflow === "feed" || r.workflow === "grow-boards" || r.workflow === "tests")) {
+    if (r.conclusion === "failure" && ((r.workflow === "feed" && !feedNow.length) || r.workflow === "grow-boards" || r.workflow === "tests")) {
       out.push({ level: "bad", icon: "bug", text: `GitHub "${r.workflow}" failed`, sub: ago(r.at, now), href: "/feed" });
     }
   }
@@ -95,6 +99,19 @@ export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue
   if (o.revenue.mode === "test") out.push({ level: "warn", icon: "card", text: "Stripe is in test mode", href: "/revenue" });
   if (o.suspended) out.push({ level: "ok", icon: "user", text: `${o.suspended} account${o.suspended === 1 ? " is" : "s are"} suspended`, href: "/users?filter=suspended" });
   return out;
+}
+
+/** (2026-12-24) The open job feed incident on top of the Overview, in the Cloudflare banner's style. */
+export function feedBanner(a: FeedAlert | null | undefined, now: number): string {
+  const ps = alertProblems(a);
+  if (!ps.length) return "";
+  const bad = ps.some((p) => p.level === "bad");
+  const head = ps[0]!.text;
+  const rest = ps.slice(1).map((p) => p.text);
+  const mailed = a?.mailed_at ? `E-mailed ${ago(a.mailed_at, now).toLowerCase()}` : a?.mail_note ? `Not e-mailed: ${a.mail_note}` : "";
+  return `<div class="flash notice ${bad ? "bad" : "warn"}" role="${bad ? "alert" : "status"}"><span class="dot ${bad ? "bad" : "warn"}"></span>` +
+    `<span class="nt">${esc(head)}</span>` + (rest.length || mailed ? `<span class="muted">${esc([...rest, mailed].filter(Boolean).join(". "))}.</span>` : "") +
+    `<span class="nlinks"><a class="btn" href="/feed">Job list</a></span></div>`;
 }
 
 const ACTIVITY_ICON: Record<Activity["kind"], string> = { signup: "signup", purchase: "card", admin: "admin" };
@@ -482,6 +499,8 @@ function alertDetail(a: AuditRow): string {
     const left = /about (-?\$[\d.]+) left/.exec(a.detail)?.[1];
     return `${left ? `About ${esc(left)} left. ` : ""}<a href="${BILLING_URL}" target="_blank" rel="noopener noreferrer">Top up</a>`;
   }
+  if (a.action === "feed_alert") return esc(a.detail.split("\n")[0]!.slice(0, 120)) + ` <a href="/feed">Job list</a>`;
+  if (a.action === "feed_ok") return esc(a.detail.slice(0, 120));
   if (a.action === "ai_recovered") {
     const down = /\(down (\d+) min/.exec(a.detail)?.[1];
     return down ? `Calls go through again after ${esc(down)} min` : "Calls go through again";
@@ -515,7 +534,8 @@ export function alertsPage(o: { stats: Stats; env: Env; ai: { state: string; sin
   const e = s.sign_in_emails;
   const stateBadge = s.ai.state === "ok" ? badge("Working", "ok") : s.ai.state === "transient" ? badge("Busy", "warn") : badge("Down", "bad");
   const kind = (a: AuditRow) => a.action === "ai_outage" ? badge("Outage", "bad") : a.action === "ai_recovered" ? badge("Back", "ok")
-    : a.action === "ai_credit_low" ? badge("Low credit", "bad") : badge("Test", "warn");
+    : a.action === "ai_credit_low" ? badge("Low credit", "bad") : a.action === "feed_alert" ? badge("Job feed", "bad")
+    : a.action === "feed_ok" ? badge("Feed back", "ok") : badge("Test", "warn");
   return title("Alerts") +
     kpi("AI Key", s.ai.state === "ok" ? "Working" : s.ai.state === "transient" ? "Busy" : "Down", { tone: "a" }) +
     kpi("Last Alert", o.alerts[0] ? ago(o.alerts[0].at, now) : "None", { tone: "b" }) +
