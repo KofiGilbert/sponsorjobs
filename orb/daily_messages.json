@@ -4,11 +4,11 @@
     "kind": "morale",
     "when": "rejection",
     "text": {
-      "en": "A no stings more than a win feels good. That is how minds work. It does not mean you are failing.",
-      "de": "Ein Nein tut mehr weh, als ein Erfolg guttut. So arbeitet der Kopf. Es heißt nicht, dass du scheiterst.",
-      "es": "Un no duele más de lo que alegra un logro. Así funciona la mente. No significa que estés fallando.",
-      "fr": "Un refus fait plus mal qu'une réussite ne fait plaisir. C'est ainsi que fonctionne l'esprit. Cela ne veut pas dire que vous échouez.",
-      "pt": "Um não dói mais do que uma vitória alegra. É assim que a mente funciona. Isso não significa que você está falhando."
+      "en": "A no stings more than a win feels good. That is how minds work, not a sign you are failing.",
+      "de": "Ein Nein tut mehr weh, als ein Erfolg guttut. So arbeitet der Kopf, kein Zeichen, dass du scheiterst.",
+      "es": "Un no duele más de lo que alegra un logro. Así funciona la mente, no es señal de que estés fallando.",
+      "fr": "Un refus fait plus mal qu'une réussite ne fait plaisir. C'est ainsi que fonctionne l'esprit, pas un signe d'échec.",
+      "pt": "Um não dói mais do que uma vitória alegra. É assim que a mente funciona, não um sinal de que você está falhando."
     },
     "action": null,
     "source": "Amabile & Kramer, progress principle (diary research; small wins; setbacks weigh about 2-3x more). https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity",
@@ -20,11 +20,11 @@
     "kind": "morale",
     "when": "rejection",
     "text": {
-      "en": "After a no, talk to yourself the way you would to a friend. Studies show this helps people prepare longer for the next try.",
-      "de": "Sprich nach einem Nein mit dir wie mit einer vertrauten Person. Studien zeigen: Das hilft, sich länger auf den nächsten Versuch vorzubereiten.",
-      "es": "Tras un no, háblate como le hablarías a alguien que te importa. Los estudios muestran que eso ayuda a prepararse más para el próximo intento.",
-      "fr": "Après un refus, parlez-vous comme à un proche. Les études montrent que cela aide à mieux se préparer pour la prochaine fois.",
-      "pt": "Depois de um não, fale consigo como falaria com alguém querido. Estudos mostram que isso ajuda a se preparar mais para a próxima vez."
+      "en": "After a no, talk to yourself as you would to a friend. Studies show it helps people prepare longer.",
+      "de": "Sprich nach einem Nein mit dir wie mit einem Freund. Studien zeigen, dass man sich dann länger vorbereitet.",
+      "es": "Después de un no, háblate como le hablarías a un amigo. Los estudios muestran que así la gente se prepara más tiempo.",
+      "fr": "Après un refus, parlez-vous comme à un ami. Les études montrent que cela aide à se préparer plus longtemps.",
+      "pt": "Depois de um não, fale consigo como falaria com um amigo. Estudos mostram que isso ajuda a se preparar por mais tempo."
     },
     "action": null,
     "source": "Breines & Chen 2012, PSPB: self-compassion after failure led to longer study for a retest. https://pubmed.ncbi.nlm.nih.gov/22645164/",
@@ -36,11 +36,11 @@
     "kind": "morale",
     "when": "rejection",
     "text": {
-      "en": "Most applications end in a no or no reply, even for strong people. Research shows about 4 in 100 tailored applications get an interview.",
-      "de": "Die meisten Bewerbungen enden mit einem Nein oder gar keiner Antwort, selbst bei starken Profilen. Studien zeigen: Etwa 4 von 100 angepassten führen zum Gespräch.",
-      "es": "La mayoría de las solicitudes termina en un no o en silencio, incluso con perfiles fuertes. Según estudios, unas 4 de cada 100 adaptadas llevan a una entrevista.",
-      "fr": "La plupart des candidatures se terminent par un refus ou le silence, même pour de bons profils. Selon les études, environ 4 sur 100 adaptées mènent à un entretien.",
-      "pt": "A maioria das candidaturas termina em não ou em silêncio, mesmo para bons perfis. Estudos mostram que cerca de 4 em 100 adaptadas levam a uma entrevista."
+      "en": "Most applications end in a no or silence, even for strong people. About 4 in 100 tailored ones get interviews.",
+      "de": "Die meisten Bewerbungen enden mit einem Nein oder ohne Antwort, auch bei starken Leuten. Etwa 4 von 100 angepassten führen zu Interviews.",
+      "es": "La mayoría de las postulaciones acaban en un no o sin respuesta, incluso para gente fuerte. Unas 4 de cada 100 adaptadas logran entrevistas.",
+      "fr": "La plupart des candidatures finissent par un refus ou un silence, même pour de bons profils. Environ 4 sur 100 adaptées mènent à un entretien.",
+      "pt": "A maioria das candidaturas termina em um não ou em silêncio, mesmo para pessoas fortes. Cerca de 4 em 100 personalizadas geram entrevistas."
     },
     "action": null,
     "source": "One large job-tracking dataset, Q1 2026 (139,927 self-reported applications, 25,635 people; outcomes likely under-reported). https://huntr.co/research/job-search-trends-q1-2026 Tailored resumes: 4.23% interview rate. Also Michigan JOBS inoculation against setbacks.",
@@ -52,11 +52,11 @@
     "kind": "morale",
     "when": "rejection",
     "text": {
-      "en": "Write for ten minutes about how this search feels. Studies show people who lost a job and did this found work sooner.",
-      "de": "Schreib zehn Minuten darüber, wie sich diese Suche anfühlt. Studien zeigen: Wer seinen Job verloren hatte und das tat, fand schneller Arbeit.",
-      "es": "Escribe diez minutos sobre cómo se siente esta búsqueda. Los estudios muestran que quienes perdieron su empleo y lo hicieron encontraron trabajo antes.",
-      "fr": "Écrivez dix minutes sur ce que vous ressentez. Les études montrent que les personnes licenciées qui l'ont fait ont retrouvé un emploi plus vite.",
-      "pt": "Escreva por dez minutos sobre como esta busca faz você se sentir. Estudos mostram que quem perdeu o emprego e fez isso achou trabalho mais rápido."
+      "en": "Write for ten minutes about how this search feels. People who lost a job and did this found work sooner.",
+      "de": "Schreib zehn Minuten darüber, wie sich diese Suche anfühlt. Wer nach einem Jobverlust das tat, fand schneller Arbeit.",
+      "es": "Escribe diez minutos sobre cómo te hace sentir esta búsqueda. Quienes perdieron su empleo e hicieron esto encontraron trabajo antes.",
+      "fr": "Écrivez dix minutes sur ce que cette recherche vous fait ressentir. Les personnes sans emploi qui l'ont fait ont retrouvé du travail plus vite.",
+      "pt": "Escreva por dez minutos sobre como esta busca faz você se sentir. Quem perdeu o emprego e fez isso encontrou trabalho mais cedo."
     },
     "action": null,
     "source": "Spera, Buhrfeind & Pennebaker 1994, Academy of Management Journal: expressive writing, faster reemployment. https://www.apa.org/research/action/writing",
@@ -68,11 +68,11 @@
     "kind": "morale",
     "when": "rejection",
     "text": {
-      "en": "You do not have to feel fine. Studies show that letting a hard feeling be there, instead of fighting it, helps you feel better over time.",
-      "de": "Du musst dich nicht gut fühlen. Studien zeigen: Wer ein schweres Gefühl zulässt, statt dagegen zu kämpfen, fühlt sich mit der Zeit besser.",
-      "es": "No tienes que sentirte bien. Los estudios muestran que dejar que un sentimiento difícil esté ahí, sin pelear con él, ayuda a sentirse mejor con el tiempo.",
-      "fr": "Vous n'avez pas à aller bien. Les études montrent qu'accepter une émotion difficile, sans la combattre, aide à se sentir mieux avec le temps.",
-      "pt": "Você não precisa se sentir bem. Estudos mostram que aceitar um sentimento difícil, sem lutar contra ele, ajuda a se sentir melhor com o tempo."
+      "en": "You do not have to feel fine. Letting a hard feeling be, instead of fighting it, helps it pass.",
+      "de": "Du musst dich nicht gut fühlen. Ein schweres Gefühl zuzulassen, statt dagegen zu kämpfen, hilft, dass es vorbeigeht.",
+      "es": "No tienes que sentirte bien. Dejar estar un sentimiento difícil, sin pelear con él, ayuda a que pase.",
+      "fr": "Vous n'avez pas à aller bien. Laisser une émotion difficile exister, sans la combattre, l'aide à passer.",
+      "pt": "Você não precisa se sentir bem. Deixar um sentimento difícil existir, sem lutar contra ele, ajuda a passar."
     },
     "action": null,
     "source": "Ford, Lam, John & Mauss 2018, JPSP: habitually accepting negative feelings predicted better psychological health. https://pmc.ncbi.nlm.nih.gov/articles/PMC5767148",
@@ -125,11 +125,11 @@
     "kind": "tip",
     "when": "rejection",
     "text": {
-      "en": "That one is closed, but others are still open. On your Tracker, pick one job you haven't applied to yet and move it forward today.",
-      "de": "Diese Stelle ist zu, andere sind noch offen. Wähle in deiner Übersicht eine Stelle, auf die du dich noch nicht beworben hast, und bring sie heute voran.",
-      "es": "Esa ya cerró, pero otras siguen abiertas. En tu Seguimiento, elige un empleo al que aún no te hayas postulado y avanza con él hoy.",
-      "fr": "Celle-ci est fermée, mais d'autres restent ouvertes. Dans votre Suivi, choisissez une offre où vous n'avez pas encore postulé et avancez-la aujourd'hui.",
-      "pt": "Essa vaga fechou, mas outras continuam abertas. No seu Acompanhamento, escolha uma vaga em que você ainda não se candidatou e avance com ela hoje."
+      "en": "That one is closed, but others are open. Pick one job on your Tracker and move it forward today.",
+      "de": "Diese ist geschlossen, aber andere sind offen. Wähle eine Stelle in deiner Übersicht und bring sie heute voran.",
+      "es": "Esa está cerrada, pero otras siguen abiertas. Elige un empleo en tu Seguimiento y avánzalo hoy.",
+      "fr": "Celle-ci est close, mais d'autres sont ouvertes. Choisissez un poste dans votre Suivi et faites-le avancer aujourd'hui.",
+      "pt": "Essa está encerrada, mas outras estão abertas. Escolha uma vaga no seu Acompanhamento e avance com ela hoje."
     },
     "action": {
       "go": "tracker",
@@ -166,11 +166,11 @@
     "kind": "morale",
     "when": "rejection",
     "text": {
-      "en": "One no is about one role on one day. Your degree, your skills and your projects are exactly what they were yesterday.",
-      "de": "Ein Nein betrifft eine Stelle an einem Tag. Dein Abschluss, deine Fähigkeiten und deine Projekte sind genau die von gestern.",
-      "es": "Un no habla de un puesto en un día concreto. Tu título, tus habilidades y tus proyectos siguen siendo los de ayer.",
-      "fr": "Un refus concerne un poste, un jour donné. Votre diplôme, vos compétences et vos projets sont exactement ceux d'hier.",
-      "pt": "Um não é sobre uma vaga em um dia. Seu diploma, suas habilidades e seus projetos são exatamente os mesmos de ontem."
+      "en": "One no is about one role on one day. Your degree, skills and projects are the same as yesterday.",
+      "de": "Ein Nein betrifft eine Stelle an einem Tag. Dein Abschluss, deine Fähigkeiten und Projekte sind dieselben wie gestern.",
+      "es": "Un no es sobre un puesto en un día. Tu título, tus habilidades y tus proyectos son los mismos que ayer.",
+      "fr": "Un refus concerne un poste, un jour donné. Votre diplôme, vos compétences et vos projets sont les mêmes qu'hier.",
+      "pt": "Um não é sobre uma vaga em um dia. Seu diploma, suas habilidades e seus projetos são os mesmos de ontem."
     },
     "action": null,
     "source": "Bandura 1977: mastery experiences are the strongest source of self-efficacy. https://www.simplypsychology.org/self-efficacy.html Also Neff (mindfulness: see pain without exaggerating it).",
@@ -182,11 +182,11 @@
     "kind": "morale",
     "when": "rejection",
     "text": {
-      "en": "Studies show job seekers often work harder the day after a bad day. Rest today if you need it. Tomorrow can be that day.",
-      "de": "Studien zeigen: Nach einem schlechten Tag suchen viele am nächsten Tag intensiver. Ruh dich heute aus, wenn du es brauchst. Morgen kann dieser Tag sein.",
-      "es": "Los estudios muestran que quien busca empleo suele esforzarse más al día siguiente de un mal día. Descansa hoy si lo necesitas. Mañana puede ser ese día.",
-      "fr": "Les études montrent qu'on cherche souvent plus activement le lendemain d'un mauvais jour. Reposez-vous aujourd'hui si besoin. Demain sera peut-être ce jour.",
-      "pt": "Estudos mostram que quem procura emprego costuma se esforçar mais no dia seguinte a um dia ruim. Descanse hoje se precisar. Amanhã pode ser esse dia."
+      "en": "Job seekers often work harder the day after a bad day. Rest today if needed. Tomorrow can be that day.",
+      "de": "Arbeitssuchende arbeiten am Tag nach einem schlechten Tag oft mehr. Ruh dich heute aus, wenn nötig. Morgen kann dieser Tag sein.",
+      "es": "Quien busca empleo suele esforzarse más el día después de un mal día. Descansa hoy si hace falta. Mañana puede ser ese día.",
+      "fr": "Les chercheurs d'emploi travaillent souvent plus le lendemain d'une mauvaise journée. Reposez-vous aujourd'hui si besoin. Demain peut être ce jour-là.",
+      "pt": "Quem procura emprego costuma se esforçar mais no dia seguinte a um dia ruim. Descanse hoje se precisar. Amanhã pode ser esse dia."
     },
     "action": null,
     "source": "Wanberg, Zhu & Van Hooft 2010, 'The job search grind' (3-week daily diary study). https://bm.hkust.edu.hk/bizinsight/2011/01/insights-job-search-grind People worked harder after bad days.",
@@ -198,11 +198,11 @@
     "kind": "morale",
     "when": "rejection",
     "text": {
-      "en": "Turned down after an interview? Your resume got you the interview. Note the hardest question and practice it before the next one.",
-      "de": "Nach einem Interview abgelehnt? Dein Lebenslauf hat dich bis ins Gespräch gebracht. Notier die schwierigste Frage und übe sie vor dem nächsten.",
-      "es": "¿Un no después de una entrevista? Tu CV te llevó hasta ahí. Anota la pregunta más difícil y practícala antes de la próxima.",
-      "fr": "Un refus après un entretien ? Votre CV vous a ouvert la porte. Notez la question la plus difficile et entraînez-vous avant le prochain.",
-      "pt": "Um não depois de uma entrevista? Seu currículo levou você até lá. Anote a pergunta mais difícil e pratique antes da próxima."
+      "en": "Turned down after an interview? Your resume got you there. Practice the hardest question before the next one.",
+      "de": "Nach einem Interview abgesagt? Dein Lebenslauf hat dich dorthin gebracht. Übe die schwerste Frage vor dem nächsten.",
+      "es": "¿Te rechazaron tras una entrevista? Tu currículum te llevó hasta ahí. Practica la pregunta más difícil antes de la próxima.",
+      "fr": "Refusé après un entretien ? Votre CV vous y a mené. Travaillez la question la plus difficile avant le prochain.",
+      "pt": "Recusado depois de uma entrevista? Seu currículo levou você até lá. Pratique a pergunta mais difícil antes da próxima."
     },
     "action": {
       "go": "prep",
@@ -298,11 +298,11 @@
     "kind": "morale",
     "when": "interview",
     "text": {
-      "en": "Treat this interview as something to learn from, not a verdict. Afterwards, write down one thing to try differently next time.",
-      "de": "Sieh dieses Interview als Gelegenheit zu lernen, nicht als Urteil. Schreib danach eine Sache auf, die du nächstes Mal anders machst.",
-      "es": "Toma esta entrevista como algo de lo que aprender, no como un veredicto. Después, anota una cosa que harás distinto la próxima vez.",
-      "fr": "Voyez cet entretien comme une occasion d'apprendre, pas comme un verdict. Ensuite, notez une chose à faire autrement la prochaine fois.",
-      "pt": "Encare esta entrevista como aprendizado, não como veredito. Depois, anote uma coisa para fazer diferente da próxima vez."
+      "en": "Treat this interview as something to learn from, not a verdict. Afterwards, note one thing to try differently.",
+      "de": "Sieh dieses Interview als etwas, aus dem du lernst, nicht als Urteil. Notiere danach eine Sache, die du anders machen willst.",
+      "es": "Toma esta entrevista como algo de lo que aprender, no como un veredicto. Después, anota una cosa que harías distinto.",
+      "fr": "Voyez cet entretien comme une occasion d'apprendre, pas comme un verdict. Ensuite, notez une chose à faire autrement.",
+      "pt": "Veja esta entrevista como algo para aprender, não como um veredito. Depois, anote uma coisa para fazer diferente."
     },
     "action": null,
     "source": "van Hooft & Noordzij 2009 field experiment: learning-goal orientation in job search. https://repub.eur.nl/pub/73001",
@@ -314,11 +314,11 @@
     "kind": "tip",
     "when": "interview",
     "text": {
-      "en": "Hiring managers want to see you can do the actual work. Pick one result from similar work and be ready to tell it with a number.",
-      "de": "Entscheider wollen sehen, dass du die eigentliche Arbeit kannst. Wähl ein Ergebnis aus ähnlicher Arbeit und erzähl es mit einer Zahl.",
-      "es": "Quien contrata quiere ver que puedes hacer el trabajo real. Elige un resultado de un trabajo parecido y cuéntalo con una cifra.",
-      "fr": "Les recruteurs veulent voir que vous savez faire le vrai travail. Choisissez un résultat d'un travail similaire et racontez-le avec un chiffre.",
-      "pt": "Quem contrata quer ver que você consegue fazer o trabalho de verdade. Escolha um resultado de um trabalho parecido e conte com um número."
+      "en": "Hiring managers want proof you can do the work. Have one result from similar work ready, with a number.",
+      "de": "Personalverantwortliche wollen sehen, dass du die Arbeit kannst. Halte ein Ergebnis aus ähnlicher Arbeit bereit, mit einer Zahl.",
+      "es": "Quien contrata quiere pruebas de que sabes hacer el trabajo. Ten listo un resultado de un trabajo parecido, con una cifra.",
+      "fr": "Les recruteurs veulent la preuve que vous savez faire le travail. Ayez un résultat chiffré d'un travail similaire prêt.",
+      "pt": "Quem contrata quer provas de que você sabe fazer o trabalho. Tenha pronto um resultado de um trabalho parecido, com um número."
     },
     "action": {
       "go": "prep",
@@ -339,10 +339,10 @@
     "kind": "tip",
     "when": "interview",
     "text": {
-      "en": "Write three questions to ask them about the team's real work. It shows you want this job, not just any job.",
-      "de": "Schreib drei Fragen zur echten Arbeit des Teams auf. Das zeigt, dass du genau diesen Job willst, nicht irgendeinen.",
-      "es": "Escribe tres preguntas sobre el trabajo real del equipo. Muestra que quieres este empleo, no uno cualquiera.",
-      "fr": "Préparez trois questions sur le travail réel de l'équipe. Cela montre que vous voulez ce poste, pas n'importe lequel.",
+      "en": "Write three questions to ask about the team's real work. It shows you want this job, not any job.",
+      "de": "Schreib drei Fragen zur echten Arbeit des Teams auf. Das zeigt, dass du diese Stelle willst, nicht irgendeine.",
+      "es": "Escribe tres preguntas sobre el trabajo real del equipo. Muestra que quieres este empleo, no cualquiera.",
+      "fr": "Écrivez trois questions sur le vrai travail de l'équipe. Cela montre que vous voulez ce poste, pas n'importe lequel.",
       "pt": "Escreva três perguntas sobre o trabalho real da equipe. Isso mostra que você quer esta vaga, não qualquer uma."
     },
     "action": null,
@@ -355,11 +355,11 @@
     "kind": "tip",
     "when": "interview",
     "text": {
-      "en": "If you get an offer, ask politely for more. Research shows people who asked got about 12% more, and few offers were taken back.",
-      "de": "Wenn du ein Angebot bekommst, bitte höflich um mehr. Studien zeigen: Wer fragte, bekam etwa 12 % mehr, und kaum ein Angebot wurde zurückgezogen.",
-      "es": "Si recibes una oferta, pide más con amabilidad. Los estudios muestran que quienes pidieron obtuvieron cerca de un 12 % más, y pocas ofertas se retiraron.",
-      "fr": "Si vous recevez une offre, demandez poliment plus. Les études montrent que ceux qui ont demandé ont obtenu environ 12 % de plus, et peu d'offres ont été retirées.",
-      "pt": "Se receber uma oferta, peça mais com educação. Estudos mostram que quem pediu ganhou cerca de 12% a mais, e poucas ofertas foram retiradas."
+      "en": "Got an offer? Politely ask for more. People who asked got about 12% more, and few offers were taken back.",
+      "de": "Ein Angebot bekommen? Frag höflich nach mehr. Wer fragte, bekam etwa 12 % mehr, und kaum ein Angebot wurde zurückgezogen.",
+      "es": "¿Recibiste una oferta? Pide más con cortesía. Quienes pidieron obtuvieron un 12 % más, y pocas ofertas se retiraron.",
+      "fr": "Une offre ? Demandez poliment plus. Ceux qui l'ont fait ont obtenu environ 12 % de plus, et peu d'offres ont été retirées.",
+      "pt": "Recebeu uma oferta? Peça mais com educação. Quem pediu ganhou cerca de 12% a mais, e poucas ofertas foram retiradas."
     },
     "action": null,
     "source": "Cullen, Pakzad-Hurson & Perez-Truglia, UCLA Anderson field experiment: counters averaged about 12.45% more; rescinds rarer than feared. https://anderson-review.ucla.edu/most-job-seekers-skip-negotiation-and-pay-a-high-price/",
@@ -371,11 +371,11 @@
     "kind": "tip",
     "when": "interview",
     "text": {
-      "en": "Before the interview, open the Interview tab and do a recorded practice round. It asks five questions from the job post and gives you feedback.",
-      "de": "Öffne vor dem Interview Interviewvorbereitung und mach eine aufgezeichnete Übungsrunde. Sie stellt fünf Fragen aus der Stellenanzeige und gibt dir Feedback.",
-      "es": "Antes de la entrevista, abre Preparación de entrevistas y haz una ronda de práctica grabada. Te hace cinco preguntas de la oferta y te da comentarios.",
-      "fr": "Avant l'entretien, ouvrez Préparation d'entretien et faites un entraînement enregistré. Il pose cinq questions tirées de l'offre et vous donne un retour.",
-      "pt": "Antes da entrevista, abra Preparação para entrevistas e faça uma rodada de treino gravada. Ela faz cinco perguntas da vaga e dá um retorno."
+      "en": "Before the interview, do a recorded practice round in Interview prep. It asks questions from the job post.",
+      "de": "Mach vor dem Interview eine aufgezeichnete Übungsrunde in Interviewvorbereitung. Sie stellt Fragen aus der Stellenanzeige.",
+      "es": "Antes de la entrevista, haz una ronda de práctica grabada en Preparación de entrevistas. Hace preguntas del anuncio.",
+      "fr": "Avant l'entretien, faites un entraînement enregistré dans Préparation d'entretien. Il pose des questions tirées de l'offre.",
+      "pt": "Antes da entrevista, faça uma rodada de treino gravada em Preparação para entrevistas. Ela faz perguntas do anúncio da vaga."
     },
     "action": {
       "go": "prep",
@@ -396,11 +396,11 @@
     "kind": "tip",
     "when": "quiet",
     "text": {
-      "en": "Pick a when and a where: 'After lunch, at my desk, I'll tailor one resume.' Plans that specific get done more often.",
-      "de": "Leg ein Wann und Wo fest: 'Nach dem Mittagessen, am Schreibtisch, passe ich einen Lebenslauf an.' So konkrete Pläne werden öfter umgesetzt.",
-      "es": "Elige un cuándo y un dónde: 'Después de comer, en mi escritorio, adaptaré un CV.' Los planes así de concretos se cumplen más a menudo.",
-      "fr": "Choisissez un moment et un lieu : « Après le déjeuner, à mon bureau, j'adapte un CV. » Des plans aussi précis sont plus souvent tenus.",
-      "pt": "Escolha um quando e um onde: 'Depois do almoço, na minha mesa, vou adaptar um currículo.' Planos assim concretos são cumpridos com mais frequência."
+      "en": "Pick when and where: 'After lunch, at my desk, I'll tailor one resume.' Plans that specific get done more.",
+      "de": "Leg Zeit und Ort fest: 'Nach dem Mittag, am Schreibtisch, passe ich einen Lebenslauf an.' So konkrete Pläne klappen öfter.",
+      "es": "Elige cuándo y dónde: 'Después de comer, en mi escritorio, adaptaré un currículum.' Los planes así de concretos se cumplen más.",
+      "fr": "Choisissez quand et où : 'Après le déjeuner, à mon bureau, j'adapte un CV.' Les plans aussi précis aboutissent plus souvent.",
+      "pt": "Escolha quando e onde: 'Depois do almoço, na minha mesa, vou adaptar um currículo.' Planos assim concretos dão mais certo."
     },
     "action": {
       "go": "jobs",
@@ -421,11 +421,11 @@
     "kind": "morale",
     "when": "quiet",
     "text": {
-      "en": "Studies of habits show that missing one day does not undo your progress. Slow weeks are normal, so start again small.",
-      "de": "Studien zu Gewohnheiten zeigen: Ein verpasster Tag macht Fortschritte nicht zunichte. Ruhige Wochen sind normal, fang einfach klein wieder an.",
-      "es": "Los estudios sobre hábitos muestran que faltar un día no borra tu progreso. Las semanas lentas son normales, así que vuelve a empezar poco a poco.",
-      "fr": "Les études sur les habitudes montrent qu'un jour manqué n'efface pas vos progrès. Les semaines lentes sont normales : repartez en petit.",
-      "pt": "Estudos sobre hábitos mostram que perder um dia não apaga seu progresso. Semanas lentas são normais, então recomece aos poucos."
+      "en": "Habit studies show missing one day does not undo your progress. Slow weeks are normal, so restart small.",
+      "de": "Studien zu Gewohnheiten zeigen: Ein verpasster Tag macht deinen Fortschritt nicht zunichte. Langsame Wochen sind normal, fang klein wieder an.",
+      "es": "Los estudios sobre hábitos muestran que saltarte un día no borra tu progreso. Las semanas lentas son normales, vuelve a empezar poco a poco.",
+      "fr": "Les études sur les habitudes montrent qu'un jour manqué n'efface pas vos progrès. Les semaines lentes sont normales, reprenez petit.",
+      "pt": "Estudos sobre hábitos mostram que perder um dia não desfaz seu progresso. Semanas lentas são normais, recomece aos poucos."
     },
     "action": {
       "go": "jobs",
@@ -462,11 +462,11 @@
     "kind": "morale",
     "when": "quiet",
     "text": {
-      "en": "Make the first step tiny: open one posting and read it closely. Small wins are one of the biggest boosts to motivation at work.",
-      "de": "Mach den ersten Schritt winzig: Öffne eine Anzeige und lies sie genau. Kleine Erfolge gehören zu den stärksten Motivationsschüben bei der Arbeit.",
-      "es": "Haz que el primer paso sea mínimo: abre una oferta y léela con calma. Los pequeños logros están entre los mayores impulsos de motivación en el trabajo.",
-      "fr": "Faites un tout premier pas : ouvrez une offre et lisez-la attentivement. Les petites victoires comptent parmi les plus grands moteurs de motivation au travail.",
-      "pt": "Faça o primeiro passo ser mínimo: abra uma vaga e leia com atenção. Pequenas vitórias estão entre os maiores impulsos de motivação no trabalho."
+      "en": "Make the first step tiny: open one posting and read it closely. Small wins are a big boost to motivation.",
+      "de": "Mach den ersten Schritt winzig: Öffne eine Anzeige und lies sie genau. Kleine Erfolge geben der Motivation viel Schwung.",
+      "es": "Haz el primer paso diminuto: abre un anuncio y léelo con calma. Los pequeños logros dan un gran impulso a la motivación.",
+      "fr": "Faites un tout petit premier pas : ouvrez une offre et lisez-la attentivement. Les petites victoires motivent beaucoup.",
+      "pt": "Faça o primeiro passo bem pequeno: abra um anúncio e leia com atenção. Pequenas vitórias dão um grande impulso à motivação."
     },
     "action": {
       "go": "jobs",
@@ -487,11 +487,11 @@
     "kind": "morale",
     "when": "quiet",
     "text": {
-      "en": "Worry about your visa timeline is normal. It is a real deadline. You do not need to feel calm to do one small thing.",
-      "de": "Sorge wegen der Visafrist ist normal, es ist eine echte Frist. Du musst nicht ruhig sein, um eine kleine Sache zu tun.",
-      "es": "Preocuparte por el plazo de tu visa es normal: es una fecha límite real. No hace falta sentir calma para hacer una cosa pequeña.",
-      "fr": "S'inquiéter du délai de son visa est normal : c'est une vraie échéance. Inutile d'être calme pour faire une petite chose.",
-      "pt": "Se preocupar com o prazo do visto é normal: é um prazo real. Você não precisa sentir calma para fazer uma coisa pequena."
+      "en": "Worrying about your visa deadline is normal. It is real. You can do one small thing without feeling calm.",
+      "de": "Sorgen um deine Visumsfrist sind normal. Die Frist ist echt. Du kannst einen kleinen Schritt machen, auch ohne ruhig zu sein.",
+      "es": "Preocuparte por el plazo de tu visa es normal. Es real. Puedes dar un pequeño paso sin sentirte en calma.",
+      "fr": "S'inquiéter du délai de son visa est normal. Il est réel. Vous pouvez faire un petit pas sans vous sentir calme.",
+      "pt": "Se preocupar com o prazo do seu visto é normal. Ele é real. Você pode dar um pequeno passo sem se sentir calmo."
     },
     "action": null,
     "source": "Ford, Lam, John & Mauss 2018, JPSP: habitually accepting negative feelings predicted better psychological health. https://pmc.ncbi.nlm.nih.gov/articles/PMC5767148 Also Bastian et al. 2012, Emotion. https://www.psy.uq.edu.au/~uqbbast1/Bastian%20et%20al%20Emotion%202012.pdf",
@@ -668,11 +668,11 @@
     "kind": "tip",
     "when": "progress",
     "text": {
-      "en": "Send resumes while the postings are fresh. Your Tracker shows which jobs already have a resume ready, so you can apply now.",
-      "de": "Bewirb dich, solange die Anzeigen frisch sind. Deine Übersicht zeigt, für welche Stellen schon ein Lebenslauf bereit ist.",
-      "es": "Envía tus currículums mientras las ofertas son recientes. Tu Seguimiento muestra qué empleos ya tienen un currículum listo.",
-      "fr": "Envoyez vos CV tant que les offres sont récentes. Votre Suivi montre les offres pour lesquelles un CV est déjà prêt.",
-      "pt": "Envie currículos enquanto as vagas são recentes. Seu Acompanhamento mostra quais vagas já têm um currículo pronto."
+      "en": "Send resumes while postings are fresh. Your Tracker shows which jobs have a resume ready to send.",
+      "de": "Schick Lebensläufe, solange die Anzeigen frisch sind. Deine Übersicht zeigt, für welche Stellen ein Lebenslauf bereitliegt.",
+      "es": "Envía currículums mientras los anuncios son recientes. Tu Seguimiento muestra qué empleos tienen un currículum listo.",
+      "fr": "Envoyez vos CV tant que les offres sont récentes. Votre Suivi montre quels postes ont un CV prêt à envoyer.",
+      "pt": "Envie currículos enquanto os anúncios são recentes. Seu Acompanhamento mostra quais vagas têm um currículo pronto para enviar."
     },
     "action": {
       "go": "tracker",
@@ -709,11 +709,11 @@
     "kind": "tip",
     "when": "progress",
     "text": {
-      "en": "Add one recorded practice interview this week, so you're ready when an interview call comes.",
-      "de": "Mach diese Woche ein aufgezeichnetes Übungsinterview, damit du bereit bist, wenn eine Einladung kommt.",
-      "es": "Haz esta semana una entrevista de práctica grabada, para tenerlo todo listo cuando llegue una llamada.",
-      "fr": "Faites cette semaine un entretien d'entraînement enregistré, pour que tout soit prêt quand un appel arrivera.",
-      "pt": "Faça nesta semana uma entrevista de treino gravada, para ter tudo pronto quando uma chamada chegar."
+      "en": "Practice one recorded interview this week, so you're ready when an interview call comes.",
+      "de": "Übe diese Woche ein aufgezeichnetes Interview, damit du bereit bist, wenn eine Einladung kommt.",
+      "es": "Practica esta semana una entrevista grabada, para estar listo cuando llegue una llamada para entrevista.",
+      "fr": "Entraînez-vous cette semaine sur un entretien enregistré, pour être prêt quand un appel pour un entretien arrivera.",
+      "pt": "Pratique nesta semana uma entrevista gravada, para estar pronto quando chegar uma chamada para entrevista."
     },
     "action": {
       "go": "prep",
@@ -750,7 +750,7 @@
     "kind": "morale",
     "when": "returning",
     "text": {
-      "en": "Your jobs and resumes are saved. The Tracker shows what is waiting, so you do not have to remember it all.",
+      "en": "Your jobs and resumes are saved. The Tracker shows what's waiting, so you don't have to remember it all.",
       "de": "Deine Jobs und Lebensläufe sind gespeichert. Der Tracker zeigt, was wartet, du musst dir nicht alles merken.",
       "es": "Tus empleos y CV están guardados. El Tracker muestra lo que está pendiente, así que no tienes que recordarlo todo.",
       "fr": "Vos offres et vos CV sont enregistrés. Le Tracker montre ce qui attend, inutile de tout retenir.",
@@ -866,11 +866,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Pick one job you really want and tailor your resume for it. A careful application usually goes further than a rushed one.",
-      "de": "Such dir einen Job aus, den du wirklich willst, und pass deinen Lebenslauf dafür an. Eine sorgfältige Bewerbung bringt meist mehr als eine hastige.",
-      "es": "Elige un empleo que de verdad quieras y adapta tu CV a él. Una postulación cuidada suele llegar más lejos que una apresurada.",
-      "fr": "Choisissez une offre qui vous tient à cœur et adaptez votre CV pour elle. Une candidature soignée va souvent plus loin qu'une candidature bâclée.",
-      "pt": "Escolha uma vaga que você quer de verdade e adapte seu currículo para ela. Uma candidatura cuidadosa costuma ir mais longe que uma apressada."
+      "en": "Pick one job you really want and tailor your resume for it. A careful application usually beats a rushed one.",
+      "de": "Wähle eine Stelle, die du wirklich willst, und pass deinen Lebenslauf dafür an. Eine sorgfältige Bewerbung schlägt meist eine hastige.",
+      "es": "Elige un empleo que de verdad quieras y adapta tu currículum para él. Una postulación cuidada suele superar a una apresurada.",
+      "fr": "Choisissez un poste que vous voulez vraiment et adaptez votre CV. Une candidature soignée vaut souvent mieux qu'une candidature bâclée.",
+      "pt": "Escolha uma vaga que você realmente quer e adapte seu currículo para ela. Uma candidatura cuidadosa costuma superar uma apressada."
     },
     "action": {
       "go": "jobs",
@@ -891,11 +891,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Open a resume to see which key words from the job post are already on it. You can add a missing one if it's true for you.",
-      "de": "Öffne einen Lebenslauf und sieh, welche Schlüsselwörter der Anzeige schon darin stehen. Ein fehlendes kannst du ergänzen, wenn es stimmt.",
-      "es": "Abre un currículum para ver qué palabras clave del anuncio ya aparecen. Puedes añadir una que falte si es cierta para ti.",
-      "fr": "Ouvrez un CV pour voir quels mots clés de l'offre y figurent déjà. Vous pouvez en ajouter un qui manque s'il est vrai pour vous.",
-      "pt": "Abra um currículo para ver quais palavras-chave da vaga já estão nele. Você pode adicionar uma que falta, se for verdade para você."
+      "en": "Open a resume to see which job post words it already has. Add a missing one if it's true.",
+      "de": "Öffne einen Lebenslauf und sieh, welche Wörter der Anzeige er schon enthält. Ergänze ein fehlendes, wenn es stimmt.",
+      "es": "Abre un currículum para ver qué palabras del anuncio ya tiene. Añade una que falte si es cierta.",
+      "fr": "Ouvrez un CV pour voir quels mots de l'offre il contient déjà. Ajoutez-en un qui manque s'il est vrai.",
+      "pt": "Abra um currículo para ver quais palavras do anúncio ele já tem. Adicione uma que falta, se for verdade."
     },
     "action": {
       "go": "resumes",
@@ -916,11 +916,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "About 9 in 10 employers say good candidates get screened out for missing a job's exact words. Use the posting's words.",
-      "de": "Etwa 9 von 10 Arbeitgebern sagen: Gute Leute fallen raus, weil die genauen Wörter der Anzeige fehlen. Nutze die Wörter der Anzeige.",
-      "es": "Cerca de 9 de cada 10 empresas dicen que se descarta a buena gente por no usar las palabras exactas del empleo. Usa las palabras del anuncio.",
-      "fr": "Environ 9 employeurs sur 10 disent que de bons profils sont écartés faute des mots exacts de l'offre. Reprenez les mots de l'annonce.",
-      "pt": "Cerca de 9 em 10 empresas dizem que bons candidatos são descartados por não usar as palavras exatas da vaga. Use as palavras do anúncio."
+      "en": "About 9 in 10 employers say good candidates get screened out for missing a job's exact words. Use those words.",
+      "de": "Etwa 9 von 10 Arbeitgebern sagen, dass gute Bewerber aussortiert werden, weil ihnen die genauen Wörter der Stelle fehlen. Nutze diese Wörter.",
+      "es": "Unos 9 de cada 10 empleadores dicen que se descarta a buenos candidatos por no usar las palabras exactas del empleo. Usa esas palabras.",
+      "fr": "Environ 9 employeurs sur 10 disent que de bons candidats sont écartés faute des mots exacts de l'offre. Utilisez ces mots.",
+      "pt": "Cerca de 9 em 10 empregadores dizem que bons candidatos são descartados por não usar as palavras exatas da vaga. Use essas palavras."
     },
     "action": {
       "go": "resumes",
@@ -941,11 +941,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "A recruiter's first look is a quick skim. Put your strongest result for this role in the first bullet of each job.",
-      "de": "Der erste Blick eines Recruiters ist ein schnelles Überfliegen. Setz dein stärkstes Ergebnis für diese Stelle in den ersten Punkt jeder Station.",
-      "es": "La primera mirada de un reclutador es rápida. Pon tu mejor resultado para este puesto en el primer punto de cada empleo.",
-      "fr": "Le premier regard d'un recruteur est un survol rapide. Placez votre meilleur résultat pour ce poste en première ligne de chaque expérience.",
-      "pt": "O primeiro olhar de um recrutador é rápido. Coloque seu resultado mais forte para esta vaga no primeiro item de cada experiência."
+      "en": "A recruiter's first look is a quick skim. Put your strongest result for this role first in each job.",
+      "de": "Der erste Blick eines Recruiters ist ein schnelles Überfliegen. Setz dein stärkstes Ergebnis für diese Stelle bei jedem Job an den Anfang.",
+      "es": "La primera mirada de un reclutador es rápida. Pon tu mejor resultado para este puesto primero en cada empleo.",
+      "fr": "Le premier regard d'un recruteur est un survol rapide. Placez votre meilleur résultat pour ce poste en premier dans chaque emploi.",
+      "pt": "A primeira olhada de um recrutador é rápida. Coloque seu melhor resultado para esta vaga em primeiro lugar em cada emprego."
     },
     "action": {
       "go": "resumes",
@@ -966,11 +966,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Show each skill with proof: what you did and the result. Over half of employers say they want skills shown with examples.",
-      "de": "Belege jede Fähigkeit: was du getan hast und was dabei herauskam. Über die Hälfte der Arbeitgeber will Fähigkeiten mit Beispielen sehen.",
-      "es": "Muestra cada habilidad con pruebas: qué hiciste y el resultado. Más de la mitad de las empresas quiere ver habilidades con ejemplos.",
-      "fr": "Prouvez chaque compétence : ce que vous avez fait et le résultat. Plus de la moitié des employeurs veulent des exemples.",
-      "pt": "Mostre cada habilidade com provas: o que você fez e o resultado. Mais da metade das empresas quer ver habilidades com exemplos."
+      "en": "Show each skill with proof: what you did and the result. Over half of employers want skills shown with examples.",
+      "de": "Zeig jede Fähigkeit mit einem Beleg: was du getan hast und das Ergebnis. Über die Hälfte der Arbeitgeber will Beispiele sehen.",
+      "es": "Muestra cada habilidad con pruebas: qué hiciste y el resultado. Más de la mitad de los empleadores quieren ejemplos.",
+      "fr": "Montrez chaque compétence avec une preuve : ce que vous avez fait et le résultat. Plus de la moitié des employeurs veulent des exemples.",
+      "pt": "Mostre cada habilidade com provas: o que você fez e o resultado. Mais da metade dos empregadores quer exemplos."
     },
     "action": {
       "go": "resumes",
@@ -991,11 +991,11 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Employers say they care less about GPA now. Only about 4 in 10 still screen by it. What you can show you've done counts more.",
-      "de": "Arbeitgeber achten weniger auf die Note. Nur etwa 4 von 10 filtern noch danach. Was du nachweisen kannst, zählt mehr.",
-      "es": "Las empresas dicen que ya importa menos el promedio. Solo unas 4 de cada 10 filtran por él. Lo que puedes demostrar pesa más.",
-      "fr": "Les employeurs disent se soucier moins de la moyenne. Seuls 4 sur 10 environ filtrent encore dessus. Ce que vous prouvez compte plus.",
-      "pt": "Empresas dizem que se importam menos com a nota. Só cerca de 4 em 10 ainda filtram por ela. O que você consegue mostrar vale mais."
+      "en": "Fewer employers screen by GPA now, about 4 in 10. What you can show you've done counts more.",
+      "de": "Weniger Arbeitgeber sieben heute nach Notendurchschnitt aus, etwa 4 von 10. Was du nachweislich getan hast, zählt mehr.",
+      "es": "Menos empleadores filtran ahora por promedio, unos 4 de cada 10. Lo que puedes mostrar que hiciste cuenta más.",
+      "fr": "Moins d'employeurs trient sur la moyenne aujourd'hui, environ 4 sur 10. Ce que vous pouvez montrer avoir fait compte plus.",
+      "pt": "Menos empregadores filtram pela média agora, cerca de 4 em 10. O que você pode mostrar que fez conta mais."
     },
     "action": null,
     "source": "NACE Job Outlook 2026: 42% screen by GPA (73% in 2019). https://naceweb.org/about-us/press/2026/skills-based-hiring-grows-but-college-students-dont-fully-understand-it 70% use skills-based hiring for entry level.",
@@ -1007,11 +1007,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "About 9 in 10 employers rank problem-solving as a key skill. Show one bullet about a problem you solved and what changed.",
-      "de": "Etwa 9 von 10 Arbeitgebern halten Problemlösen für wichtig. Zeige in einem Punkt ein Problem, das du gelöst hast, und was sich geändert hat.",
-      "es": "Cerca de 9 de cada 10 empresas ven la resolución de problemas como clave. Muestra en un punto un problema que resolviste y qué cambió.",
-      "fr": "Environ 9 employeurs sur 10 jugent la résolution de problèmes essentielle. Montrez dans une ligne un problème résolu et ce qui a changé.",
-      "pt": "Cerca de 9 em 10 empresas veem a resolução de problemas como essencial. Mostre em um item um problema que você resolveu e o que mudou."
+      "en": "About 9 in 10 employers rank problem-solving as key. Write one bullet about a problem you solved and what changed.",
+      "de": "Etwa 9 von 10 Arbeitgebern halten Problemlösen für zentral. Schreib einen Stichpunkt über ein gelöstes Problem und was sich änderte.",
+      "es": "Unos 9 de cada 10 empleadores consideran clave resolver problemas. Escribe una viñeta sobre un problema que resolviste y qué cambió.",
+      "fr": "Environ 9 employeurs sur 10 jugent la résolution de problèmes essentielle. Écrivez une puce sur un problème résolu et ce qui a changé.",
+      "pt": "Cerca de 9 em 10 empregadores consideram essencial resolver problemas. Escreva um tópico sobre um problema que você resolveu e o que mudou."
     },
     "action": {
       "go": "resumes",
@@ -1032,11 +1032,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "About 3 in 4 employers value written communication. Every email you send is a writing sample, so keep it short and clear.",
-      "de": "Etwa 3 von 4 Arbeitgebern schätzen schriftliche Kommunikation. Jede E-Mail ist eine Schreibprobe, halte sie kurz und klar.",
-      "es": "Unas 3 de cada 4 empresas valoran la comunicación escrita. Cada correo que envías es una muestra de tu escritura: que sea breve y claro.",
-      "fr": "Environ 3 employeurs sur 4 valorisent l'écrit. Chaque e-mail est un échantillon de votre écriture : restez court et clair.",
-      "pt": "Cerca de 3 em 4 empresas valorizam a escrita. Cada e-mail que você envia é uma amostra: seja breve e claro."
+      "en": "About 3 in 4 employers value written communication. Every email is a writing sample, so keep it short and clear.",
+      "de": "Etwa 3 von 4 Arbeitgebern schätzen schriftliche Kommunikation. Jede E-Mail ist eine Schreibprobe, also halte sie kurz und klar.",
+      "es": "Unos 3 de cada 4 empleadores valoran la comunicación escrita. Cada correo es una muestra de escritura, así que sé breve y claro.",
+      "fr": "Environ 3 employeurs sur 4 valorisent la communication écrite. Chaque e-mail est un échantillon d'écriture, alors soyez bref et clair.",
+      "pt": "Cerca de 3 em 4 empregadores valorizam a comunicação escrita. Cada e-mail é uma amostra de escrita, então seja breve e claro."
     },
     "action": {
       "go": "tracker",
@@ -1057,11 +1057,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Research shows referred applicants get an interview about 4 in 10 times. Cold applications get about 3 in 100. Ask one contact today.",
-      "de": "Studien zeigen: Mit Empfehlung kommt es etwa 4 von 10 Mal zum Gespräch, ohne etwa 3 von 100. Frag heute eine Kontaktperson.",
-      "es": "Los estudios muestran que con recomendación hay entrevista unas 4 de cada 10 veces, y sin ella unas 3 de cada 100. Pide ayuda a un contacto hoy.",
-      "fr": "Les études montrent qu'avec une recommandation, on obtient un entretien environ 4 fois sur 10, contre 3 sur 100 sans. Sollicitez un contact aujourd'hui.",
-      "pt": "Estudos mostram que, com indicação, há entrevista cerca de 4 em 10 vezes; sem, cerca de 3 em 100. Peça ajuda a um contato hoje."
+      "en": "Referrals get an interview about 4 in 10 times, other applications about 3 in 100. Ask one contact today.",
+      "de": "Empfohlene Bewerbungen führen etwa 4 von 10 Mal zum Interview, andere etwa 3 von 100. Frag heute einen Kontakt.",
+      "es": "Las recomendaciones logran entrevista unas 4 de cada 10 veces, las demás postulaciones unas 3 de cada 100. Pide ayuda a un contacto hoy.",
+      "fr": "Les candidatures recommandées obtiennent un entretien environ 4 fois sur 10, les autres environ 3 sur 100. Sollicitez un contact aujourd'hui.",
+      "pt": "Indicações geram entrevista cerca de 4 em 10 vezes, outras candidaturas cerca de 3 em 100. Peça ajuda a um contato hoje."
     },
     "action": null,
     "source": "Large ATS dataset (38M applications, 2021-2024): application-to-interview ~40% referred vs ~3% inbound. https://www.ashbyhq.com/talent-trends-report/reports/referrals?read=full",
@@ -1073,11 +1073,11 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Applying without a contact still works. Research shows about half of hires come that way. A contact just helps each one count more.",
-      "de": "Bewerben ohne Kontakt funktioniert auch. Studien zeigen: Etwa die Hälfte der Einstellungen kommt so zustande. Ein Kontakt hilft nur zusätzlich.",
-      "es": "Postular sin contacto también funciona. Los estudios muestran que cerca de la mitad de las contrataciones viene así. Un contacto solo ayuda más.",
-      "fr": "Postuler sans contact marche aussi. Les études montrent qu'environ la moitié des embauches se font ainsi. Un contact aide simplement davantage.",
-      "pt": "Se candidatar sem contato também funciona. Estudos mostram que cerca de metade das contratações vem assim. Um contato só ajuda mais."
+      "en": "Applying without a contact still works: about half of hires come that way. A contact helps each one count more.",
+      "de": "Bewerben ohne Kontakt funktioniert trotzdem: Etwa die Hälfte der Einstellungen läuft so. Ein Kontakt lässt jede Bewerbung mehr zählen.",
+      "es": "Postular sin un contacto también funciona: cerca de la mitad de las contrataciones llegan así. Un contacto ayuda a que cada una cuente más.",
+      "fr": "Postuler sans contact marche aussi : environ la moitié des embauches se font ainsi. Un contact aide chaque candidature à compter davantage.",
+      "pt": "Candidatar-se sem um contato também funciona: cerca de metade das contratações vem assim. Um contato ajuda cada uma a contar mais."
     },
     "action": null,
     "source": "Large ATS dataset (~250K hires, 2021-H1 2025): inbound applicants made 43-52% of hires. https://www.ashbyhq.com/talent-trends-report/reports/inbound",
@@ -1089,7 +1089,7 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "People you know only a little can help more than close friends. Research shows they led to the most job changes.",
+      "en": "People you know a little can help more than close friends. Research shows they led to the most job changes.",
       "de": "Flüchtige Bekannte können mehr helfen als enge Freunde. Studien zeigen: Über sie kam es am häufigsten zu neuen Jobs.",
       "es": "Las personas que conoces poco pueden ayudar más que tus amigos cercanos. Los estudios muestran que llevaron a más cambios de empleo.",
       "fr": "Les personnes que vous connaissez peu peuvent aider plus que vos proches. Les études montrent qu'elles mènent à plus de changements d'emploi.",
@@ -1105,7 +1105,7 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Email one alum at a company you like. Keep it short, and ask about their path rather than for a job.",
+      "en": "Email one alum at a company you like. Keep it short, and ask about their path, not for a job.",
       "de": "Schreib jemandem aus deiner Uni, der bei einer Firma arbeitet, die dich interessiert. Kurz halten und nach dem Werdegang fragen, nicht nach einem Job.",
       "es": "Escribe a un exalumno de tu universidad en una empresa que te guste. Sé breve y pregunta por su trayectoria, no por un empleo.",
       "fr": "Écrivez à un ancien de votre école dans une entreprise qui vous plaît. Faites court et interrogez-le sur son parcours plutôt que de demander un poste.",
@@ -1137,11 +1137,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Applied about a week ago? One short, polite follow-up is normal. Your Tracker shows when one is due and can write it for you.",
-      "de": "Vor etwa einer Woche beworben? Eine kurze, höfliche Nachfrage ist normal. Deine Übersicht zeigt, wann sie fällig ist, und kann sie für dich schreiben.",
-      "es": "¿Te postulaste hace una semana? Un seguimiento breve y amable es normal. Tu Seguimiento te avisa cuándo toca y puede escribirlo por ti.",
-      "fr": "Vous avez postulé il y a une semaine ? Une relance courte et polie est normale. Votre Suivi indique quand la faire et peut la rédiger pour vous.",
-      "pt": "Candidatou-se há uma semana? Um acompanhamento curto e educado é normal. Seu Acompanhamento mostra quando enviar e pode escrevê-lo por você."
+      "en": "Applied about a week ago? One short, polite follow-up is normal. Your Tracker shows when one is due.",
+      "de": "Vor etwa einer Woche beworben? Eine kurze, höfliche Nachfrage ist normal. Deine Übersicht zeigt, wann eine fällig ist.",
+      "es": "¿Postulaste hace una semana? Un seguimiento breve y amable es normal. Tu Seguimiento muestra cuándo toca.",
+      "fr": "Candidature envoyée il y a une semaine ? Une relance courte et polie est normale. Votre Suivi indique quand en faire une.",
+      "pt": "Candidatou-se há cerca de uma semana? Um acompanhamento curto e educado é normal. Seu Acompanhamento mostra quando fazer."
     },
     "action": {
       "go": "tracker",
@@ -1162,11 +1162,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Research shows about 4 in 10 applications arrive in a posting's first 2 days. Check what's new on Jobs and apply early.",
-      "de": "Studien zeigen: Etwa 4 von 10 Bewerbungen kommen in den ersten 2 Tagen einer Anzeige. Schau auf Jobs, was neu ist, und bewirb dich früh.",
-      "es": "Los estudios muestran que unas 4 de cada 10 solicitudes llegan en los primeros 2 días de un anuncio. Mira lo nuevo en Empleos y postula pronto.",
-      "fr": "Les études montrent qu'environ 4 candidatures sur 10 arrivent dans les 2 premiers jours d'une annonce. Voyez les nouveautés dans Emplois et postulez tôt.",
-      "pt": "Estudos mostram que cerca de 4 em 10 candidaturas chegam nos primeiros 2 dias de uma vaga. Veja as novas em Vagas e candidate-se cedo."
+      "en": "About 4 in 10 applications arrive in a posting's first 2 days. Check what's new on Jobs and apply early.",
+      "de": "Etwa 4 von 10 Bewerbungen kommen in den ersten 2 Tagen einer Anzeige. Schau auf Jobs, was neu ist, und bewirb dich früh.",
+      "es": "Unas 4 de cada 10 postulaciones llegan en los 2 primeros días de un anuncio. Mira lo nuevo en Empleos y postula pronto.",
+      "fr": "Environ 4 candidatures sur 10 arrivent dans les 2 premiers jours d'une offre. Voyez les nouveautés dans Emplois et postulez tôt.",
+      "pt": "Cerca de 4 em 10 candidaturas chegam nos 2 primeiros dias de um anúncio. Veja as novas em Vagas e candidate-se cedo."
     },
     "action": {
       "go": "jobs",
@@ -1203,11 +1203,11 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Research shows a first offer often takes about 3 months. A long search is a normal search, not a sign something is wrong.",
-      "de": "Studien zeigen: Das erste Angebot dauert oft etwa 3 Monate. Eine lange Suche ist normal und kein Zeichen, dass etwas falsch läuft.",
-      "es": "Los estudios muestran que la primera oferta suele tardar unos 3 meses. Una búsqueda larga es normal, no señal de que algo va mal.",
-      "fr": "Les études montrent que la première offre prend souvent environ 3 mois. Une longue recherche est normale, pas le signe d'un problème.",
-      "pt": "Estudos mostram que a primeira oferta costuma levar cerca de 3 meses. Uma busca longa é normal, não sinal de que algo está errado."
+      "en": "A first offer often takes about 3 months. A long search is a normal search, not a sign something's wrong.",
+      "de": "Ein erstes Angebot dauert oft etwa 3 Monate. Eine lange Suche ist eine normale Suche, kein Zeichen, dass etwas falsch läuft.",
+      "es": "Una primera oferta suele tardar unos 3 meses. Una búsqueda larga es una búsqueda normal, no una señal de que algo va mal.",
+      "fr": "Une première offre prend souvent environ 3 mois. Une longue recherche est une recherche normale, pas le signe d'un problème.",
+      "pt": "Uma primeira oferta costuma levar cerca de 3 meses. Uma busca longa é uma busca normal, não um sinal de que algo está errado."
     },
     "action": null,
     "source": "One large job-tracking dataset, Q1 2026 (139,927 self-reported applications, 25,635 people; outcomes likely under-reported). https://huntr.co/research/job-search-trends-q1-2026 Median 108 days to first offer.",
@@ -1236,11 +1236,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "When two people look equal, employers say they pick the one with a related internship. A project you can explain is the next best proof.",
-      "de": "Wenn zwei gleich wirken, wählen Arbeitgeber laut eigener Aussage die Person mit passendem Praktikum. Ein erklärbares Projekt ist der nächste Beleg.",
-      "es": "Si dos personas parecen iguales, las empresas dicen elegir a quien tiene unas prácticas relacionadas. Un proyecto que sepas explicar es la siguiente mejor prueba.",
-      "fr": "À profils égaux, les employeurs disent choisir la personne qui a fait un stage lié au poste. Un projet que vous savez expliquer est la meilleure preuve suivante.",
-      "pt": "Quando duas pessoas parecem iguais, empresas dizem escolher quem tem um estágio na área. Um projeto que você saiba explicar é a prova seguinte."
+      "en": "When two people look equal, employers pick the one with a related internship. A project you can explain comes next.",
+      "de": "Wenn zwei gleich wirken, nehmen Arbeitgeber die Person mit passendem Praktikum. Danach zählt ein Projekt, das du erklären kannst.",
+      "es": "Cuando dos personas parecen iguales, los empleadores eligen a la que tiene una práctica afín. Luego cuenta un proyecto que sepas explicar.",
+      "fr": "À profils égaux, les employeurs choisissent celui qui a un stage lié au poste. Ensuite vient un projet que vous savez expliquer.",
+      "pt": "Quando duas pessoas parecem iguais, os empregadores escolhem quem tem um estágio relacionado. Depois vem um projeto que você sabe explicar."
     },
     "action": {
       "go": "projects",
@@ -1261,11 +1261,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Only show projects you can explain in an interview. To practice, take the quiz on your project in Projects. It asks about your own code.",
-      "de": "Zeig nur Projekte, die du im Interview erklären kannst. Zum Üben mach in Projekte das Quiz zu deinem Projekt. Es fragt nach deinem eigenen Code.",
-      "es": "Muestra solo proyectos que puedas explicar en una entrevista. Para practicar, haz el cuestionario de tu proyecto en Proyectos. Pregunta sobre tu propio código.",
-      "fr": "Ne montrez que des projets que vous savez expliquer en entretien. Pour vous entraîner, faites le quiz de votre projet dans Projets. Il porte sur votre propre code.",
-      "pt": "Mostre só projetos que você sabe explicar numa entrevista. Para praticar, faça o quiz do seu projeto em Projetos. Ele pergunta sobre o seu próprio código."
+      "en": "Only show projects you can explain. To practice, take your project's quiz in Projects. It asks about your own code.",
+      "de": "Zeig nur Projekte, die du erklären kannst. Zum Üben mach in Projekte das Quiz zu deinem Projekt. Es fragt nach deinem Code.",
+      "es": "Muestra solo proyectos que sepas explicar. Para practicar, haz el cuestionario de tu proyecto en Proyectos. Pregunta por tu propio código.",
+      "fr": "Ne montrez que des projets que vous savez expliquer. Pour vous entraîner, faites le quiz de votre projet dans Projets. Il porte sur votre code.",
+      "pt": "Mostre só projetos que você sabe explicar. Para praticar, faça o quiz do seu projeto em Projetos. Ele pergunta sobre seu próprio código."
     },
     "action": {
       "go": "projects",
@@ -1286,11 +1286,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "After you pass a project's quiz on Projects, publish it. Its link goes on your resume, so a recruiter can click through to your real code.",
-      "de": "Wenn du das Quiz zu einem Projekt bestanden hast, veröffentliche es. Der Link kommt in deinen Lebenslauf, so sieht ein Recruiter deinen echten Code.",
-      "es": "Cuando apruebes el quiz de un proyecto en Proyectos, publícalo. Su enlace va en tu CV, y un reclutador puede ver tu código real.",
-      "fr": "Une fois le quiz d'un projet réussi dans Projets, publiez-le. Son lien va sur votre CV, et un recruteur peut voir votre vrai code.",
-      "pt": "Depois de passar no quiz de um projeto em Projetos, publique-o. O link vai para o seu currículo, e um recrutador pode ver seu código real."
+      "en": "Passed a project's quiz? Publish it. Its link goes on your resume, so recruiters can see your real code.",
+      "de": "Quiz zu einem Projekt bestanden? Veröffentliche es. Der Link kommt in deinen Lebenslauf, so sehen Recruiter deinen echten Code.",
+      "es": "¿Aprobaste el cuestionario de un proyecto? Publícalo. Su enlace va en tu currículum, así los reclutadores ven tu código real.",
+      "fr": "Quiz d'un projet réussi ? Publiez-le. Son lien va sur votre CV, pour que les recruteurs voient votre vrai code.",
+      "pt": "Passou no quiz de um projeto? Publique. O link vai no seu currículo, para os recrutadores verem seu código real."
     },
     "action": {
       "go": "projects",
@@ -1311,11 +1311,11 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Visa questions, little US experience and bias are barriers that F-1 job seekers name. They are real, and they are not a measure of you.",
-      "de": "Visafragen, wenig US-Erfahrung und Vorurteile nennen F-1-Suchende als Hürden. Sie sind real, aber kein Maß für dich.",
-      "es": "Quienes buscan empleo con F-1 mencionan como barreras la visa, la poca experiencia en EE. UU. y los prejuicios. Son reales y no te definen.",
-      "fr": "Les chercheurs d'emploi en F-1 citent comme obstacles le visa, le peu d'expérience aux États-Unis et les préjugés. Ils sont réels et ne vous mesurent pas.",
-      "pt": "Quem busca emprego com F-1 cita como barreiras o visto, a pouca experiência nos EUA e o preconceito. São reais e não medem seu valor."
+      "en": "Visa questions, little US experience and bias are real barriers for F-1 job seekers. None of them measure you.",
+      "de": "Visumsfragen, wenig US-Erfahrung und Vorurteile sind echte Hürden für F-1-Jobsuchende. Keine davon misst deinen Wert.",
+      "es": "Las preguntas de visa, la poca experiencia en EE. UU. y los prejuicios son barreras reales para quienes buscan con F-1. Ninguna te define.",
+      "fr": "Les questions de visa, le peu d'expérience aux États-Unis et les préjugés sont de vrais obstacles pour les étudiants F-1. Aucun ne vous mesure.",
+      "pt": "Perguntas sobre visto, pouca experiência nos EUA e preconceito são barreiras reais para quem busca emprego com F-1. Nenhuma mede você."
     },
     "action": null,
     "source": "NAFSA poster (East-West Center): F-1 job seekers named visa issues, lack of US experience and discrimination as barriers; F-1 peers supported their search. https://www.eastwestcenter.org/sites/default/files/2023-11/NAFSA%20Poster.pdf",
@@ -1328,11 +1328,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Research shows interviews that ask everyone the same questions are among the best at showing who will do well. Practice common questions.",
-      "de": "Studien zeigen: Interviews, in denen alle dieselben Fragen bekommen, sagen am besten voraus, wer gut sein wird. Übe häufige Fragen.",
-      "es": "Los estudios muestran que las entrevistas con las mismas preguntas para todos son de las mejores para saber quién rendirá bien. Practica preguntas comunes.",
-      "fr": "Les études montrent que les entretiens aux mêmes questions pour tous sont parmi les meilleurs pour repérer qui réussira. Entraînez-vous aux questions courantes.",
-      "pt": "Estudos mostram que entrevistas com as mesmas perguntas para todos estão entre as melhores para prever quem vai se dar bem. Pratique perguntas comuns."
+      "en": "Interviews asking everyone the same questions are among the best at showing who does well. Practice common questions.",
+      "de": "Interviews mit gleichen Fragen für alle zeigen mit am besten, wer gut sein wird. Übe häufige Fragen.",
+      "es": "Las entrevistas con las mismas preguntas para todos están entre las que mejor muestran quién rendirá bien. Practica preguntas comunes.",
+      "fr": "Les entretiens avec les mêmes questions pour tous sont parmi les meilleurs pour révéler qui réussira. Entraînez-vous aux questions courantes.",
+      "pt": "Entrevistas com as mesmas perguntas para todos estão entre as que melhor mostram quem vai se sair bem. Pratique perguntas comuns."
     },
     "action": {
       "go": "prep",
@@ -1353,11 +1353,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "In practice interviews, aim for 140 to 160 words a minute. Your report shows your pace, so you can see if nerves speed you up.",
-      "de": "Peil in Übungsinterviews 140 bis 160 Wörter pro Minute an. Dein Bericht zeigt dein Tempo, so siehst du, ob Nervosität dich schneller macht.",
-      "es": "En las entrevistas de práctica, apunta a 140 a 160 palabras por minuto. Tu informe muestra tu ritmo, así ves si los nervios te aceleran.",
-      "fr": "En entretien d'entraînement, visez 140 à 160 mots par minute. Votre rapport affiche votre rythme : vous verrez si le stress vous fait accélérer.",
-      "pt": "Nas entrevistas de treino, mire em 140 a 160 palavras por minuto. Seu relatório mostra seu ritmo, assim você vê se o nervosismo acelera sua fala."
+      "en": "In practice interviews, aim for 140 to 160 words a minute. Your report shows if nerves speed you up.",
+      "de": "Ziel in Übungsinterviews: 140 bis 160 Wörter pro Minute. Dein Bericht zeigt, ob Nervosität dich schneller macht.",
+      "es": "En las entrevistas de práctica, apunta a 140 a 160 palabras por minuto. Tu informe muestra si los nervios te aceleran.",
+      "fr": "En entretien d'entraînement, visez 140 à 160 mots par minute. Votre rapport montre si le stress vous fait accélérer.",
+      "pt": "Nas entrevistas de treino, mire em 140 a 160 palavras por minuto. Seu relatório mostra se o nervosismo acelera você."
     },
     "action": {
       "go": "prep",
@@ -1378,11 +1378,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "After a practice round, read the stronger version of one answer in your report. Then say it again out loud, in your own words.",
-      "de": "Lies nach einer Übungsrunde in deinem Bericht die stärkere Version einer Antwort. Sag sie dann laut in deinen eigenen Worten.",
-      "es": "Después de una ronda de práctica, lee en tu informe la versión mejorada de una respuesta. Luego dila en voz alta, con tus propias palabras.",
-      "fr": "Après un entraînement, lisez dans votre rapport la version améliorée d'une réponse. Puis redites-la à voix haute, avec vos propres mots.",
-      "pt": "Depois de uma rodada de treino, leia no seu relatório a versão melhorada de uma resposta. Depois diga em voz alta, com suas palavras."
+      "en": "After practice, read one stronger answer in your report. Then say it aloud in your own words.",
+      "de": "Lies nach dem Üben eine stärkere Antwort in deinem Bericht. Sag sie dann laut, in deinen eigenen Worten.",
+      "es": "Después de practicar, lee una respuesta mejorada en tu informe. Luego dila en voz alta, con tus palabras.",
+      "fr": "Après l'entraînement, lisez une réponse améliorée dans votre rapport. Puis dites-la à voix haute, avec vos mots.",
+      "pt": "Depois de praticar, leia uma resposta mais forte no seu relatório. Depois diga em voz alta, com suas palavras."
     },
     "action": {
       "go": "prep",
@@ -1403,7 +1403,7 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "You already did something hard: you moved far from home to study. That is real evidence of what you can handle.",
+      "en": "You already did something hard: you moved far from home to study. That's real proof of what you can handle.",
       "de": "Du hast schon etwas Schweres geschafft: Du bist zum Studieren weit weg von zu Hause gezogen. Das ist ein echter Beleg dafür, was du bewältigen kannst.",
       "es": "Ya hiciste algo difícil: te fuiste lejos de casa para estudiar. Es una prueba real de lo que eres capaz de afrontar.",
       "fr": "Vous avez déjà fait quelque chose de difficile : partir loin de chez vous pour étudier. C'est une vraie preuve de ce dont vous êtes capable.",
@@ -1420,7 +1420,7 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Studying abroad built real strengths: adapting fast, working across cultures, often more than one language. Name one in your next interview.",
+      "en": "Studying abroad built real strengths: adapting fast, working across cultures, often more languages. Name one in your next interview.",
       "de": "Das Studium im Ausland hat echte Stärken aufgebaut: schnelle Anpassung, Arbeit über Kulturen hinweg, oft mehr als eine Sprache. Nenn eine im nächsten Interview.",
       "es": "Estudiar en el extranjero te dio fortalezas reales: adaptarte rápido, trabajar entre culturas, a menudo más de un idioma. Menciona una en tu próxima entrevista.",
       "fr": "Étudier à l'étranger vous a donné de vrais atouts : vous adapter vite, travailler entre cultures, souvent plusieurs langues. Citez-en un au prochain entretien.",
@@ -1496,11 +1496,11 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Plan one evening fully off this week: no job boards, no email. Rest is part of a long search, not a break from it.",
-      "de": "Plan diese Woche einen Abend ganz frei: keine Jobbörsen, keine Mails. Erholung gehört zu einer langen Suche dazu.",
-      "es": "Planea una tarde libre por completo esta semana: sin portales de empleo ni correo. Descansar es parte de una búsqueda larga.",
-      "fr": "Prévoyez une soirée totalement libre cette semaine : ni offres, ni e-mails. Le repos fait partie d'une longue recherche.",
-      "pt": "Planeje uma noite totalmente livre nesta semana: sem sites de vagas, sem e-mail. Descansar faz parte de uma busca longa."
+      "en": "Plan one evening fully off this week: no job boards, no email. Rest is part of a long search.",
+      "de": "Plane diese Woche einen Abend ganz frei: keine Jobbörsen, keine E-Mails. Ruhe gehört zu einer langen Suche.",
+      "es": "Planea una tarde libre esta semana: sin portales de empleo, sin correo. Descansar es parte de una búsqueda larga.",
+      "fr": "Prévoyez une soirée sans rien cette semaine : pas de sites d'emploi, pas d'e-mails. Le repos fait partie d'une longue recherche.",
+      "pt": "Planeje uma noite livre nesta semana: sem sites de vagas, sem e-mail. Descansar faz parte de uma busca longa."
     },
     "action": null,
     "source": "MacGowan, Gabriel, da Motta Veiga & Chawla 2022, JAP: weekly detachment led to more vigor, effort and later interviews. https://experts.arizona.edu/en/publications/does-psychological-detachment-benefit-job-seekers-a-two-study-wee/",
@@ -1512,7 +1512,7 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "You do not need to feel hopeful to take a step. Studies show optimistic people did not search more than others.",
+      "en": "You don't need to feel hopeful to take a step. Studies show optimistic people didn't search more than others.",
       "de": "Du musst nicht hoffnungsvoll sein, um einen Schritt zu tun. Studien zeigen: Optimistische suchen nicht mehr als andere.",
       "es": "No necesitas sentir esperanza para dar un paso. Los estudios muestran que las personas optimistas no buscaban más que las demás.",
       "fr": "Inutile de se sentir plein d'espoir pour avancer. Les études montrent que les optimistes ne cherchent pas plus que les autres.",
@@ -1528,7 +1528,7 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Research shows taking the first step without being asked helps most. Do one thing today that nobody asked you to do.",
+      "en": "Taking the first step without being asked helps most. Do one thing today that nobody asked you to do.",
       "de": "Studien zeigen: Am meisten hilft es, von selbst den ersten Schritt zu tun. Tu heute eine Sache, die niemand von dir verlangt hat.",
       "es": "Los estudios muestran que ayuda mucho dar el primer paso sin que te lo pidan. Haz hoy una cosa que nadie te haya pedido.",
       "fr": "Les études montrent qu'il est très utile de faire le premier pas sans qu'on vous le demande. Faites aujourd'hui une chose que personne ne vous a demandée.",
@@ -1544,11 +1544,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "After tailoring, check which skills the job wants that your resume doesn't show. Add one only if it's true. If not, learn it next.",
-      "de": "Prüfe nach dem Anpassen, welche gewünschten Fähigkeiten dein Lebenslauf nicht zeigt. Füge eine nur hinzu, wenn sie stimmt. Sonst lerne sie als Nächstes.",
-      "es": "Después de adaptar, revisa qué habilidades pide el empleo que tu currículum no muestra. Añade una solo si es cierta. Si no, apréndela.",
-      "fr": "Après l'adaptation, voyez quelles compétences demandées votre CV ne montre pas. N'en ajoutez une que si elle est vraie. Sinon, apprenez-la.",
-      "pt": "Depois de adaptar, veja quais habilidades a vaga pede que seu currículo não mostra. Adicione só se for verdade. Se não, aprenda-a."
+      "en": "After tailoring, see which job skills your resume doesn't show. Add one only if it's true. If not, learn it.",
+      "de": "Sieh nach dem Anpassen, welche gefragten Fähigkeiten dein Lebenslauf nicht zeigt. Ergänze eine nur, wenn sie stimmt. Sonst lerne sie.",
+      "es": "Tras adaptar, mira qué habilidades del empleo no muestra tu currículum. Añade una solo si es cierta. Si no, apréndela.",
+      "fr": "Après l'adaptation, regardez quelles compétences demandées votre CV ne montre pas. Ajoutez-en une seulement si c'est vrai. Sinon, apprenez-la.",
+      "pt": "Depois de adaptar, veja quais habilidades da vaga seu currículo não mostra. Adicione uma só se for verdade. Se não, aprenda."
     },
     "action": {
       "go": "resumes",
@@ -1642,9 +1642,9 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Spend most of your time on employers that have sponsored visas before. On Jobs, you can choose to see only those employers.",
-      "de": "Verbringe die meiste Zeit mit Arbeitgebern, die schon Visa gesponsert haben. Unter Jobs kannst du nur diese Arbeitgeber anzeigen.",
-      "es": "Dedica la mayor parte de tu tiempo a empleadores que ya han patrocinado visas. En Empleos puedes ver solo esos empleadores.",
+      "en": "Spend most of your time on employers that have sponsored visas before. Jobs can show only those employers.",
+      "de": "Verbring die meiste Zeit mit Arbeitgebern, die schon Visa gesponsert haben. Unter Jobs kannst du nur diese anzeigen.",
+      "es": "Dedica casi todo tu tiempo a empleadores que ya han patrocinado visas. En Empleos puedes ver solo a esos empleadores.",
       "fr": "Consacrez l'essentiel de votre temps aux employeurs qui ont déjà parrainé des visas. Dans Emplois, vous pouvez n'afficher que ceux-là.",
       "pt": "Dedique a maior parte do tempo a empregadores que já patrocinaram vistos. Em Vagas, você pode ver só esses empregadores."
     },
@@ -1668,7 +1668,7 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Bring up your work authorization by the first recruiter call at the latest, and lead with what you can do for them.",
+      "en": "Mention your work authorization by the first recruiter call. Lead with what you can do for them.",
       "de": "Sprich die Arbeitserlaubnis spätestens im ersten Recruiter-Gespräch an und stell voran, was du für sie leisten kannst.",
       "es": "Habla de tu autorización de trabajo a más tardar en la primera llamada con quien recluta, y empieza por lo que puedes aportar.",
       "fr": "Parlez de votre autorisation de travail au plus tard lors du premier appel avec le recruteur, et commencez par ce que vous pouvez apporter.",
@@ -1728,11 +1728,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "OPT lets you go unemployed for 90 days in total. STEM OPT adds 60, so 150. Work in your field, 20 or more hours a week, counts as employed.",
-      "de": "Bei OPT darfst du insgesamt 90 Tage ohne Job sein. STEM OPT bringt 60 dazu, also 150. Arbeit in deinem Fach mit 20 oder mehr Stunden pro Woche zählt als Beschäftigung.",
-      "es": "Con OPT puedes estar 90 días en total sin empleo. STEM OPT suma 60, o sea 150. Trabajar en tu área 20 horas o más por semana cuenta como empleo.",
-      "fr": "En OPT, vous pouvez rester 90 jours au total sans emploi. STEM OPT en ajoute 60, soit 150. Travailler dans votre domaine 20 heures ou plus par semaine compte comme un emploi.",
-      "pt": "Na OPT, você pode ficar 90 dias no total sem emprego. A STEM OPT soma 60, ou seja, 150. Trabalhar na sua área por 20 horas ou mais por semana conta como emprego."
+      "en": "OPT allows 90 jobless days in total. STEM OPT adds 60. 20+ hours a week in your field counts.",
+      "de": "OPT erlaubt insgesamt 90 Tage ohne Job. STEM OPT gibt 60 dazu. 20+ Stunden pro Woche in deinem Fach zählen.",
+      "es": "OPT permite 90 días sin empleo en total. STEM OPT suma 60. Trabajar 20+ horas semanales en tu campo cuenta.",
+      "fr": "L'OPT permet 90 jours sans emploi au total. Le STEM OPT en ajoute 60. 20 h+ par semaine dans votre domaine comptent.",
+      "pt": "O OPT permite 90 dias sem emprego no total. O STEM OPT soma 60. 20+ horas por semana na sua área contam."
     },
     "action": null,
     "source": "Study in the States, F-1 OPT (90 days unemployment; related to major; 20+ hours/week) and USCIS STEM OPT page (+60, 150 total). https://studyinthestates.dhs.gov/sevis-help-hub/student-records/fm-student-employment/f-1-optional-practical-training-opt ; https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt",
@@ -1745,11 +1745,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "STEM OPT needs an employer enrolled in E-Verify. The STEM OPT filter on Jobs shows employers on record with it; confirm with them too.",
-      "de": "STEM OPT braucht einen Arbeitgeber, der bei E-Verify registriert ist. Der STEM-OPT-Filter auf Jobs zeigt eingetragene Arbeitgeber; frag trotzdem nach.",
-      "es": "El STEM OPT exige una empresa inscrita en E-Verify. El filtro STEM OPT de Empleos muestra las que constan como inscritas; confírmalo también con ellas.",
-      "fr": "Le STEM OPT exige un employeur inscrit à E-Verify. Le filtre STEM OPT dans Emplois montre ceux qui le sont officiellement ; vérifiez aussi auprès d'eux.",
-      "pt": "O STEM OPT exige uma empresa inscrita no E-Verify. O filtro STEM OPT em Vagas mostra as que constam como inscritas; confirme também com elas."
+      "en": "STEM OPT needs an employer enrolled in E-Verify. The STEM OPT filter on Jobs shows them. Confirm with them too.",
+      "de": "STEM OPT braucht einen Arbeitgeber bei E-Verify. Der STEM-OPT-Filter unter Jobs zeigt sie. Frag trotzdem beim Arbeitgeber nach.",
+      "es": "STEM OPT requiere un empleador inscrito en E-Verify. El filtro STEM OPT en Empleos los muestra. Confírmalo con ellos también.",
+      "fr": "Le STEM OPT exige un employeur inscrit à E-Verify. Le filtre STEM OPT dans Emplois les montre. Vérifiez aussi auprès d'eux.",
+      "pt": "O STEM OPT exige um empregador inscrito no E-Verify. O filtro STEM OPT em Vagas mostra quais são. Confirme com eles também."
     },
     "action": {
       "go": "jobs_stemopt",
@@ -1771,11 +1771,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "On STEM OPT, the job must be paid, and you and your employer sign a training plan, Form I-983. A new employer means a new I-983.",
-      "de": "Bei STEM OPT muss der Job bezahlt sein, und du und dein Arbeitgeber unterschreibt einen Ausbildungsplan, das Formular I-983. Neuer Arbeitgeber, neues I-983.",
-      "es": "En STEM OPT el empleo debe ser pagado, y tú y tu empleador firman un plan de capacitación, el Formulario I-983. Un empleador nuevo requiere un I-983 nuevo.",
-      "fr": "En STEM OPT, l'emploi doit être rémunéré, et vous signez avec l'employeur un plan de formation, le formulaire I-983. Nouvel employeur, nouveau I-983.",
-      "pt": "Na STEM OPT, o trabalho deve ser pago, e você e o empregador assinam um plano de treinamento, o Formulário I-983. Novo empregador, novo I-983."
+      "en": "On STEM OPT the job must be paid, and you and your employer sign Form I-983. New employer, new form.",
+      "de": "Bei STEM OPT muss der Job bezahlt sein, und du und dein Arbeitgeber unterschreibt Formular I-983. Neuer Arbeitgeber, neues Formular.",
+      "es": "Con STEM OPT el empleo debe ser pagado, y tú y tu empleador firman el Formulario I-983. Nuevo empleador, nuevo formulario.",
+      "fr": "En STEM OPT, l'emploi doit être payé, et vous et votre employeur signez le formulaire I-983. Nouvel employeur, nouveau formulaire.",
+      "pt": "No STEM OPT o emprego deve ser pago, e você e seu empregador assinam o Formulário I-983. Novo empregador, novo formulário."
     },
     "action": null,
     "source": "USCIS STEM OPT page: paid work, Form I-983 training plan, new I-983 for each new employer. https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt",
@@ -1788,7 +1788,7 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Universities, nonprofits linked to them, and nonprofit research groups can hire on H-1B with no lottery, and at any time of year.",
+      "en": "Universities, their linked nonprofits and nonprofit research groups can hire on H-1B without the lottery, any time of year.",
       "de": "Universitäten, mit ihnen verbundene gemeinnützige Organisationen und gemeinnützige Forschungsgruppen können H-1B-Anträge ohne Lotterie und das ganze Jahr über stellen.",
       "es": "Las universidades, las organizaciones sin fines de lucro vinculadas a ellas y los grupos de investigación sin fines de lucro pueden contratar con H-1B sin sorteo y en cualquier época del año.",
       "fr": "Les universités, les organisations à but non lucratif qui leur sont liées et les groupes de recherche à but non lucratif peuvent embaucher en H-1B sans tirage au sort, à tout moment de l'année.",
@@ -1814,11 +1814,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "To see if an employer has sponsored before, check the visa record on the job's page, or search the free USCIS H-1B Employer Data Hub.",
-      "de": "Ob ein Arbeitgeber schon gesponsert hat, zeigt der Visa-Verlauf auf der Seite der Stelle oder der kostenlose USCIS H-1B Employer Data Hub.",
-      "es": "Para saber si un empleador ya patrocinó, mira el historial de visas en la página del empleo o busca en el USCIS H-1B Employer Data Hub, que es gratis.",
-      "fr": "Pour savoir si un employeur a déjà parrainé, regardez l'historique des visas sur la page de l'offre, ou cherchez dans le USCIS H-1B Employer Data Hub, gratuit.",
-      "pt": "Para saber se um empregador já patrocinou, veja o histórico de vistos na página da vaga ou pesquise no USCIS H-1B Employer Data Hub, que é gratuito."
+      "en": "Has an employer sponsored before? Check the visa record on the job's page or the USCIS H-1B Employer Data Hub.",
+      "de": "Hat ein Arbeitgeber schon gesponsert? Sieh in den Visadaten auf der Stellenseite nach oder im USCIS H-1B Employer Data Hub.",
+      "es": "¿Un empleador ya patrocinó antes? Revisa el historial de visas en la página del empleo o el USCIS H-1B Employer Data Hub.",
+      "fr": "Un employeur a-t-il déjà parrainé ? Consultez l'historique des visas sur la page de l'offre ou le USCIS H-1B Employer Data Hub.",
+      "pt": "Um empregador já patrocinou antes? Veja o histórico de vistos na página da vaga ou o USCIS H-1B Employer Data Hub."
     },
     "action": {
       "go": "jobs_sponsors",
@@ -1840,7 +1840,7 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Employers may legally ask if you will need sponsorship now or later. If you will need H-1B later, the honest answer is yes.",
+      "en": "Employers may legally ask if you'll need sponsorship now or later. Needing H-1B later means the honest answer is yes.",
       "de": "Arbeitgeber dürfen legal fragen, ob du jetzt oder später Sponsoring brauchst. Wenn du später H-1B brauchst, lautet die ehrliche Antwort ja.",
       "es": "Las empresas pueden preguntar legalmente si necesitarás patrocinio ahora o después. Si luego necesitarás H-1B, la respuesta honesta es sí.",
       "fr": "Les employeurs ont le droit de demander si vous aurez besoin d'un parrainage maintenant ou plus tard. Si vous aurez besoin du H-1B, la réponse honnête est oui.",
@@ -1857,11 +1857,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Explain your status in one line: you can work now on OPT, which you apply for yourself, and would need H-1B sponsorship later.",
-      "de": "Erkläre deinen Status in einem Satz: Du kannst jetzt mit OPT arbeiten, die du selbst beantragst, und brauchst später H-1B-Sponsoring.",
-      "es": "Explica tu situación en una frase: puedes trabajar ahora con OPT, que tramitas por tu cuenta, y más adelante necesitarías patrocinio H-1B.",
-      "fr": "Expliquez votre statut en une phrase : vous pouvez travailler maintenant en OPT, que vous demandez vous-même, et il faudrait un parrainage H-1B plus tard.",
-      "pt": "Explique sua situação em uma frase: você pode trabalhar agora com OPT, que você solicita por conta própria, e precisaria de patrocínio H-1B mais tarde."
+      "en": "Your status in one line: you can work now on OPT, which you apply for yourself, and need H-1B later.",
+      "de": "Dein Status in einem Satz: Du kannst jetzt mit OPT arbeiten, das du selbst beantragst, und brauchst später H-1B.",
+      "es": "Tu estatus en una frase: puedes trabajar ya con OPT, que tramitas tú mismo, y necesitarás H-1B más adelante.",
+      "fr": "Votre statut en une phrase : vous pouvez travailler dès maintenant en OPT, que vous demandez vous-même, et aurez besoin d'un H-1B plus tard.",
+      "pt": "Seu status em uma frase: você pode trabalhar já com OPT, que você mesmo solicita, e precisará de H-1B depois."
     },
     "action": {
       "go": "prep",
@@ -1883,11 +1883,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Jobs that need US citizenship or a security clearance carry a badge on Jobs. Skip those and spend your time on roles open to you.",
-      "de": "Jobs, die die US-Staatsbürgerschaft oder eine Sicherheitsfreigabe verlangen, tragen auf Jobs ein Abzeichen. Überspring sie und nutze deine Zeit für Stellen, die dir offenstehen.",
-      "es": "Los empleos que exigen ciudadanía estadounidense o una habilitación de seguridad llevan una insignia en Empleos. Sáltalos y dedica tu tiempo a puestos abiertos para ti.",
-      "fr": "Les offres qui exigent la citoyenneté américaine ou une habilitation de sécurité portent un badge dans Emplois. Passez-les et consacrez votre temps aux postes qui vous sont ouverts.",
-      "pt": "Vagas que exigem cidadania americana ou credencial de segurança têm um selo em Vagas. Pule essas e dedique seu tempo às vagas abertas para você."
+      "en": "Jobs that need US citizenship or a security clearance carry a badge. Skip those for roles open to you.",
+      "de": "Stellen, die US-Staatsbürgerschaft oder eine Sicherheitsfreigabe verlangen, tragen ein Abzeichen. Überspring sie für Stellen, die dir offenstehen.",
+      "es": "Los empleos que exigen ciudadanía de EE. UU. o una autorización de seguridad llevan una insignia. Sáltalos y elige puestos abiertos para ti.",
+      "fr": "Les postes qui exigent la citoyenneté américaine ou une habilitation de sécurité portent un badge. Laissez-les pour des postes ouverts à vous.",
+      "pt": "Vagas que exigem cidadania americana ou autorização de segurança têm um selo. Pule essas e escolha vagas abertas para você."
     },
     "action": {
       "go": "jobs_sponsors",
@@ -1910,11 +1910,11 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "At the end of today, write down what you did, however small. Seeing your own progress is one of the strongest lifts to motivation.",
-      "de": "Schreib heute Abend auf, was du geschafft hast, egal wie klein. Den eigenen Fortschritt zu sehen, motiviert besonders stark.",
-      "es": "Al final del día, anota lo que hiciste, por pequeño que sea. Ver tu propio progreso es de lo que más motiva.",
-      "fr": "Ce soir, notez ce que vous avez fait, même petit. Voir ses propres progrès est l'un des plus puissants moteurs de motivation.",
-      "pt": "No fim do dia, anote o que você fez, por menor que seja. Ver o próprio progresso é uma das coisas que mais motivam."
+      "en": "At the end of today, write down what you did, however small. Seeing progress is one of the strongest motivators.",
+      "de": "Schreib heute Abend auf, was du getan hast, egal wie klein. Fortschritt zu sehen motiviert mit am stärksten.",
+      "es": "Al final del día, anota lo que hiciste, por pequeño que sea. Ver tu progreso es de lo que más motiva.",
+      "fr": "Ce soir, notez ce que vous avez fait, même petit. Voir ses progrès est l'une des plus fortes motivations.",
+      "pt": "No fim do dia, anote o que você fez, por menor que seja. Ver seu progresso é uma das coisas que mais motivam."
     },
     "action": null,
     "source": "Amabile & Kramer, progress principle (diary research; small wins; setbacks weigh about 2-3x more). https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity Also Bandura (mastery).",
@@ -1926,7 +1926,7 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Some days feel hopeful and some do not. Studies show job seekers' mood goes up and down with how much progress they feel.",
+      "en": "Some days feel hopeful and some don't. Studies show job seekers' mood moves with how much progress they feel.",
       "de": "Manche Tage fühlen sich hoffnungsvoll an, andere nicht. Studien zeigen: Die Stimmung folgt dem gefühlten Fortschritt.",
       "es": "Algunos días traen esperanza y otros no. Los estudios muestran que el ánimo sube y baja según el progreso que sientes.",
       "fr": "Certains jours donnent de l'espoir, d'autres non. Les études montrent que l'humeur suit le sentiment de progresser.",
@@ -1967,11 +1967,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Add the recruiter or alum you talked to as a contact on the job's Tracker card. Your next note is easier when the name is right there.",
-      "de": "Trag die Person, mit der du gesprochen hast, als Kontakt in die Jobkarte der Übersicht ein. Die nächste Nachricht fällt leichter, wenn der Name gleich da ist.",
-      "es": "Añade al reclutador o exalumno con quien hablaste como contacto en la tarjeta del empleo en Seguimiento. Así tu próximo mensaje será más fácil.",
-      "fr": "Ajoutez le recruteur ou l'ancien élève à qui vous avez parlé comme contact sur la carte de l'offre dans le Suivi. Votre prochain message sera plus simple.",
-      "pt": "Adicione o recrutador ou ex-aluno com quem você falou como contato no cartão da vaga no Acompanhamento. Assim a próxima mensagem fica mais fácil."
+      "en": "Save the recruiter or alum you spoke to as a contact on the job's Tracker card, for easier notes.",
+      "de": "Speichere den Recruiter oder Alumni, mit dem du gesprochen hast, als Kontakt auf der Karte der Stelle. So fallen Nachrichten leichter.",
+      "es": "Guarda al reclutador o exalumno con quien hablaste como contacto en la tarjeta del empleo en Seguimiento, para escribirle más fácil.",
+      "fr": "Enregistrez le recruteur ou l'ancien élève à qui vous avez parlé comme contact sur la fiche du poste dans Suivi, pour écrire plus facilement.",
+      "pt": "Salve o recrutador ou ex-aluno com quem você falou como contato no cartão da vaga em Acompanhamento, para escrever com mais facilidade."
     },
     "action": {
       "go": "tracker",
@@ -1992,7 +1992,7 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Read every line of a tailored resume before you send it. AI can get things wrong, and you're the one who knows what's true.",
+      "en": "Read every line of a tailored resume before you send it. AI can make mistakes, and you know what's true.",
       "de": "Lies jede Zeile eines angepassten Lebenslaufs, bevor du ihn abschickst. KI kann sich irren, und nur du weißt, was stimmt.",
       "es": "Lee cada línea de un CV adaptado antes de enviarlo. La IA puede equivocarse, y tú eres quien sabe qué es cierto.",
       "fr": "Relisez chaque ligne d'un CV adapté avant de l'envoyer. L'IA peut se tromper, et c'est vous qui savez ce qui est vrai.",
@@ -2017,7 +2017,7 @@
     "kind": "morale",
     "when": "any",
     "text": {
-      "en": "Studies show money worries make hard days harder. On a heavy day, do one small thing and let that be enough.",
+      "en": "Money worries make hard days harder. On a heavy day, do one small thing and let that be enough.",
       "de": "Studien zeigen: Geldsorgen machen schwere Tage schwerer. Tu an einem schweren Tag eine kleine Sache und lass das genug sein.",
       "es": "Los estudios muestran que las preocupaciones de dinero hacen más duros los días difíciles. En un día pesado, haz una cosa pequeña y que eso baste.",
       "fr": "Les études montrent que les soucis d'argent rendent les jours difficiles plus durs. Un jour lourd, faites une petite chose et que cela suffise.",
@@ -2033,11 +2033,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Your practice report lists the areas to polish in your delivery or presentation. Focus on those before your next round, not everything at once.",
-      "de": "Dein Übungsbericht zeigt, was du an Auftreten und Vortrag noch verbessern kannst. Konzentriere dich vor der nächsten Runde darauf, nicht auf alles gleichzeitig.",
-      "es": "Tu informe de práctica muestra lo que debes pulir en tu forma de hablar o de presentarte. Céntrate en eso antes de la próxima ronda, no en todo a la vez.",
-      "fr": "Votre rapport d'entraînement liste les points à travailler dans votre élocution ou votre présentation. Concentrez-vous sur eux avant la prochaine séance, pas sur tout à la fois.",
-      "pt": "Seu relatório de treino mostra o que melhorar na sua fala ou apresentação. Foque nisso antes da próxima rodada, não em tudo de uma vez."
+      "en": "Your practice report lists what to polish in your delivery. Focus on those before your next round, not everything.",
+      "de": "Dein Übungsbericht nennt, was du an deinem Auftritt feilen kannst. Konzentrier dich vor der nächsten Runde darauf, nicht auf alles.",
+      "es": "Tu informe de práctica indica qué pulir en tu forma de hablar. Céntrate en eso antes de la próxima ronda, no en todo.",
+      "fr": "Votre rapport d'entraînement indique quoi améliorer dans votre façon de parler. Concentrez-vous là-dessus avant le prochain tour, pas sur tout.",
+      "pt": "Seu relatório de treino mostra o que melhorar na sua forma de falar. Foque nisso antes da próxima rodada, não em tudo."
     },
     "action": {
       "go": "prep",

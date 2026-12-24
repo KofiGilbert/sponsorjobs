@@ -150,7 +150,7 @@ def test_a_heading_that_breaks_the_page_or_is_not_there_is_refused(A, fake_llm, 
 
     monkeypatch.setattr(WebIntake, "_assemble", two_pages)
     st = c.post("/api/session/heading", json={"key": "education", "text": "Schooling"}).get_json()
-    assert st["edit_ok"] is False and "second page" in st["edit_error"]
+    assert st["edit_ok"] is False and "two pages" in st["edit_error"]
     assert s.heading_overrides == {} and "\\large Education}" in s.assembled.tex_source
 
 

@@ -144,8 +144,8 @@ console.log(JSON.stringify({ head: doneSomeLine(14, 4), items: needsItems(g),
         {"name": "Why do you want to work at Acme?", "why": "This one is about this job, so it's yours to write."},
         {"name": "Resume", "why": "Pick the file here; this site won't take my upload."}]
     assert out["none"] == [{"name": "Phone", "why": ""}]              # no class: no reason line
-    assert out["all"] == "I filled everything I could. Check it, then submit on the site."
-    assert out["go"] == "I filled everything I could. Check it, then carry on with the site's own button."
+    assert out["all"] == "I filled it all. Check it, then submit on the site."
+    assert out["go"] == "I filled it all. Check it, then continue on the site."
     assert out["nothing"] == "I found nothing new to fill here."
 
 
@@ -285,7 +285,7 @@ def test_every_line_in_every_language(lang):
 
 def test_english_is_mauds_own_voice_and_says_resume():
     en = _locale("en")
-    assert en["fill.doneAll"] == "I filled everything I could. Check it, then submit on the site."
+    assert en["fill.doneAll"] == "I filled it all. Check it, then submit on the site."
     assert en["fill.doneSome"] == "I filled {f} of {t}. These {n} are yours:"
     assert en["fill.learn.intro"] == ("I fill this form for you. Anything I don't know yet, I ask you once and "
                                       "remember it, so every form gets quicker.")

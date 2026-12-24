@@ -49,7 +49,7 @@ def test_the_bubble_is_drawn_into_the_orbs_message_box_and_says_the_question():
     block = _block()
     fn = block[block.index("function asksBubble()"):block.index("const ACK =")]
     assert '$("#orbMsg")' in fn and "box.dataset.ask" in fn
-    assert "Have you used {skills}? Tap to add it to your {co} resume." in fn
+    assert "Have you used {skills}? Click one to add it to your {co} resume." in fn
     assert 'T("asks.all", "All questions")' in fn and 'OT("orb.notNow", "Not now")' in fn
     # every other writer of the box forgets the question, so a nudge or a build line is never overwritten
     assert APP.count("delete box.dataset.ask") >= 4

@@ -37,14 +37,13 @@ STATE_KEY = "support"        # the Orb's preference holding the case state
 PERSON_TEXT = "A person on our team can help with this."
 ASK_TEXT = "Write your request below and press Send."
 SENT_ONLINE_TEXT = "Thanks. Your request is with our team (case {ref}). An agent will be with you shortly, right here."
-SENT_AWAY_TEXT = ("Thanks. Your request is with our team (case {ref}). Everyone is away right now, so an agent will "
-                  "answer you here, usually within a day.")
+SENT_AWAY_TEXT = "Thanks. Your request is with our team (case {ref}). We'll answer here, usually within a day."
 ADDED_TEXT = "Added to your case {ref}. Someone from our team will answer here."
 OPEN_TEXT = "Your case {ref} is open. Write here and the team will see it."
 BACK_TEXT = "Back to Maud. Your case {ref} stays open, and team replies still show here."
 SHORT_TEXT = "Write a few words about what you need, then press Send."
 # (2026-12-21) never names a count or a limit
-LIMIT_TEXT = "Our team already has your earlier requests and will reply here soon. For anything else, email support@sponsorjobs.ai."
+LIMIT_TEXT = "Our team has your request and will reply here soon. You can also email support@sponsorjobs.ai."
 FAILED_TEXT = "I couldn't send that just now. Try again in a moment."
 CLOSED_TEXT = "Our team closed case {ref}."
 RATED_TEXT = "Thanks for telling us."

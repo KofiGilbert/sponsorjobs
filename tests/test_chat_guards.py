@@ -22,7 +22,7 @@ def test_hidden_text_in_the_posting_never_reaches_the_session_and_is_said_once()
     s = _session("Data Analyst. Python and SQL." + hidden + "​")
     assert s.jd == "Data Analyst. Python and SQL."
     first = s._state()
-    assert first.get("posting_findings", "").startswith("Hidden text was removed")
+    assert first.get("posting_findings", "")== "This posting had hidden text. It was removed before tailoring."
     assert "posting_findings" not in s._state()
 
 
@@ -36,6 +36,6 @@ def test_an_ats_finding_on_the_page_is_said_once_per_finding():
     s.assembled = type("A", (), {"ats_issues": ["ATS text layer: 1 date range(s) joined by a "
                                                  "Unicode dash instead of a plain hyphen"]})()
     note = s._ats_note()
-    assert note.startswith("An applicant tracking system may not read all of this page")
+    assert note == "Some text on this page may not read well in job sites' screening tools. Try another template."
     assert "ATS text layer" not in note
     assert s._ats_note() == ""

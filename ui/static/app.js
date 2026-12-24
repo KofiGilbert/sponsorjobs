@@ -237,7 +237,7 @@
     const bal = Number.isInteger(d && d.balance_cents) ? d.balance_cents : Number(c.balance_cents) || 0;
     const price = Number(c.resume_cents) || 150;
     return { bal, price, low: bal < price,
-             line: T("upg.creditTokensUsed", "The AI for this resume is used up. Starting a new tailored resume uses {price}.")
+             line: T("upg.creditTokensUsed", "You can't make more changes to this resume. A new tailored resume uses {price}.")
                .replace("{price}", fmtCredits(price)) };
   }
   function creditTokensUsed(d) {
@@ -1441,7 +1441,7 @@
       } catch (err) {
         b.disabled = false;
         const note = box.querySelector("[data-scr-note]");
-        if (note) note.textContent = err.message || I18N.t("profile.answers.failed", "Couldn't save.");
+        if (note) note.textContent = err.message || I18N.t("common.saveFail", "Couldn't save that. Try again.");
       }
     }
   });
@@ -1647,7 +1647,7 @@
     if (!r || r.ok === false) {
       const why = r && r.reason;
       if (why === "linkedin" || why === "fill-by-hand") {
-        return "This site doesn't allow automated filling. It's open in the Browser tab, apply there yourself.";
+        return "Autofill can't fill this site. It's open in the Browser tab for you to finish.";
       }
       if (why === "blocked") {
         if (r.signin_line) return r.signin_line;     // (2026-12-02) the saved sign-in's own line, the one end line
@@ -1688,7 +1688,7 @@
     let msg = fields ? "I filled " + fields + (attached ? " and attached your resume." : ".")
       : attached ? "I attached your resume." : "I found nothing new to fill on this page.";
     if (r.reason === "captcha") msg += " This form has a captcha. Solve it before you submit.";
-    else if (r.reason === "login") msg += " " + I18N.t("fill.againLogin", "The site wants a sign-in. Sign in, then press Autofill this page again.");
+    else if (r.reason === "login") msg += " " + I18N.t("fill.againLogin", "This site wants you to sign in first. Sign in, then press Autofill this page again.");
     else if (r.reason === "submit-covered") {
       msg += " A banner" + (r.covered_by ? " (" + r.covered_by + ")" : "") + " covers the submit button. Close it first.";
     }
@@ -1968,7 +1968,7 @@
     const yours = (tr.yours || []).filter(Boolean).map((x) => askShort(x) || x);
     if (yours.length) {
       const list = yours.slice(0, 3).join(", ") + (yours.length > 3 ? ", \u2026" : "");
-      return (f ? T("trail.filledYours", "{s}: {n} filled; yours: {q}").replace("{n}", f) : T("trail.yours", "{s}: yours: {q}"))
+      return (f ? T("trail.filledYours", "{s}: {n} filled. Yours to answer: {q}").replace("{n}", f) : T("trail.yours", "{s}. Yours to answer: {q}"))
         .replace("{s}", name).replace("{q}", list);
     }
     if (f && k) return T("trail.filledLeft", "{s}: {n} filled, {k} for you").replace("{s}", name).replace("{n}", f).replace("{k}", k);
@@ -2037,7 +2037,7 @@
     for (const x of FILL_CHAT.steps) { if (!x.done && x.key.startsWith("check:")) x.text = T("trail.checkDone", "Checked your answers"); x.done = true; }
     trailChatDraw(m);
     const head = m.querySelector(".bm-head");
-    if (head) head.innerHTML = `<span class="bm-ok" aria-hidden="true">\u2713</span><span class="bm-head-t">${esc(T("trail.headDone", "I filled the page"))}</span>`;
+    if (head) head.innerHTML = `<span class="bm-head-t">${esc(T("trail.headDone", "I filled the page."))}</span>`;
   }
   // The person's pointer on the bubble (the Orb's, or the bar itself): the trail waits.
   $("#bbFill")?.addEventListener("mouseenter", () => { if (FILL_TRAIL) FILL_TRAIL.hover(true); });
@@ -2086,8 +2086,8 @@
     // (2026-12-02) "submit" only when the page's button is its Submit (or nothing is known of the
     // page); a page whose button was not found is never called the last one
     // (2026-12-17, the owner) Maud speaks for herself: "I filled everything I could"
-    if (!needs && filled && g && g.where !== "submit") return T("fill.doneAllGo", "I filled everything I could. Check it, then carry on with the site's own button.");
-    if (!needs) return filled ? T("fill.doneAll", "I filled everything I could. Check it, then submit on the site.")
+    if (!needs && filled && g && g.where !== "submit") return T("fill.doneAllGo", "I filled it all. Check it, then continue on the site.");
+    if (!needs) return filled ? T("fill.doneAll", "I filled it all. Check it, then submit on the site.")
                               : T("fill.doneNone", "I found nothing new to fill here.");
     return doneSomeLine(filled, needs);
   }
@@ -2185,7 +2185,7 @@
   function allFilledLine(button) {
     // (2026-12-03) never "Press Submit" unless the page's own button IS Submit (then it is named)
     return button ? T("fill.allFilled", "I filled it all. Check it, then press {b}").replace("{b}", button)
-                  : T("fill.allDoneGo", "I filled it all. Check it, then carry on with the site's own button");
+                  : T("fill.allDoneGo", "I filled it all. Check it, then continue on the site.");
   }
   // (2026-12-02) a field handed over after two tries: why, and the likely answer, after its name
   // (2026-12-02, the owner) said honestly: what the app could not work, and the answer it meant
@@ -2896,13 +2896,13 @@
           return;
         }
         if (d.form === false && window.tailorShell.openExternal) {
-          const line = (who ? T("bb.ssoJobLine", "{p} needs you signed in to apply, and it doesn't allow that inside apps. Open this job in your browser to apply there.").replace("{p}", who)
-                            : T("bb.ssoJobLineAny", "This site needs you signed in to apply, and that sign-in doesn't work inside apps. Open this job in your browser to apply there."));
+          const line = (who ? T("bb.ssoJobLine", "{p} sign-in doesn't work inside apps. Open this job in your browser to apply.").replace("{p}", who)
+                            : T("bb.ssoJobLineAny", "This site's sign-in doesn't work inside apps. Open this job in your browser to apply."));
           say({ line, actions: [{ label: T("bb.ssoOpen", "Open in your browser"), primary: true, fn: () => { say(null); window.tailorShell.openExternal(); } }], whole: true });
           return;
         }
-        const line = who ? T("bb.ssoLine", "{p} doesn't allow its sign-in inside apps. Use your email on this form instead, or open this job in your browser to finish there.").replace("{p}", who)
-                         : T("bb.ssoLineAny", "That sign-in doesn't work inside apps. Use your email on this form instead, or open this job in your browser to finish there.");
+        const line = who ? T("bb.ssoLine", "{p} sign-in doesn't work inside apps. Use your email here, or open this job in your browser.").replace("{p}", who)
+                         : T("bb.ssoLineAny", "That sign-in doesn't work inside apps. Use your email here, or open this job in your browser.");
         const acts = [{ label: T("bb.ssoEmail", "Use email here"), primary: true, fn: () => { say(null); window.tailorShell.focusPane?.(); } }];
         if (window.tailorShell.openExternal) acts.push({ label: T("bb.ssoOpen", "Open in your browser"), fn: () => { say(null); window.tailorShell.openExternal(); } });
         say({ line, actions: acts, whole: true });
@@ -2951,10 +2951,10 @@
           await api(`/api/record/${a.recordId}/status`, { status: "applied", evidence: "said-yes" });
           sentMark(a.recordId);
           chatSentCheck();
-          toast(T("fill.markedSent", "Marked as applied"));
+          toast(T("fill.markedSent", "Marked as applied."));
           if ($("#view-tracker")?.classList.contains("is-active")) loadTracker();
           if ($("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
-        } catch (err) { toast(err.message || T("aa.fail", "Couldn't do that, try again.")); }
+        } catch (err) { toast(err.message || T("common.saveFail", "Couldn't save that. Try again.")); }
       };
       const no = () => { say(null); api("/api/autoapply/not-yet", { record_id: a.recordId }).catch(() => {}); };
       const bar = $("#bbFill");
@@ -3074,7 +3074,7 @@
       renderClReview(r.review, r.skills_used, r.posting_findings);
       pkgFlash($("#pkgClMsg"), r.pdf ? I18N.t("pkg.savedPdf", "Saved · PDF updated.")
                                      : I18N.t("pkg.saved", "Saved."));
-    } catch { pkgFlash($("#pkgClMsg"), "Couldn't save."); }
+    } catch { pkgFlash($("#pkgClMsg"), I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
   });
 
   // Honest craft check on the cover letter (hook, names the company, length, no unbacked claim),
@@ -3648,7 +3648,7 @@
       const st = await saveSponsorAnswer(b.dataset.sponsorAnswer);
       toast(st.scope === "all" ? I18N.t("jobs.askSavedAll", "Saved. Showing all jobs.")
         : I18N.t("jobs.askSavedSponsors", "Saved. Showing sponsors only; pick All jobs under Sponsorship any time."));
-    } catch (e) { toast(e.message || "Couldn't save."); }
+    } catch (e) { toast(e.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
     finally { box.querySelectorAll("button").forEach(x => { x.disabled = false; }); }
   }));
   $("#sponsorAskLater")?.addEventListener("click", async () => {
@@ -3659,7 +3659,7 @@
     try {
       await saveSponsorAnswer(b.dataset.sponsorAnswer);
       memLoad();
-    } catch (e) { toast(e.message || "Couldn't save."); }
+    } catch (e) { toast(e.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
   }));
 
 
@@ -4086,7 +4086,7 @@
       paint(!now);
       if (j) j.saved = !now;
       markCard(!now);
-      showMsg("Couldn't save that just now, try again.");
+      showMsg(I18N.t("common.saveFail", "Couldn't save that. Try again."));
     }
   }
 
@@ -4661,7 +4661,7 @@
     if (ORB.on && curViewName() !== "resume") bgStart(sid);
     else showBuild({ fresh: true, chat: true });
     $("#jdGate").hidden = true;
-    const wk = working(OT("orb.bg.loading", "Reading the job..."));
+    const wk = working(OT("orb.bg.loading", "Reading the job…"));
     // (2026-12-20, the owner: "why has Maud's animation stopped tailoring when the resume is not
     // ready") Maud writes from the press, as she does for a job pasted on Home (withWorking): the
     // read is part of the tailoring. The writing hands straight on to sendTurn's own (bgAfterStart),
@@ -4695,7 +4695,7 @@
       // a role from its title alone).
       if (gen === START_GEN && e.data && e.data.need_text) { bgEnd(); askForJdText(e.message, e.data); return; }
       // A closed posting is never tailored: the engine checked it first (free, no AI).
-      const msg = e.data && e.data.closed ? I18N.t("job.closedNothingSpent", "This job is closed. Nothing was spent.") : e.message;
+      const msg = e.data && e.data.closed ? I18N.t("job.closedNothingSpent", "This job has closed.") : (e.message || I18N.t("job.startFail", "Couldn't start your resume. Try again."));
       // the job stays where the person found it, marked Closed (never vanishes from the list)
       if (e.data && e.data.closed) markJobClosed(sid);
       if (gen === START_GEN && BG_BUILD) { bgEnd(); if (!e.reason || !OUTAGE[e.reason]) toast(msg, null, 8000); return; }
@@ -4973,7 +4973,7 @@
     document.querySelectorAll("#cvBody .cv-sw, #cvBody .cv-swap, #choiceLine button").forEach(b => { b.disabled = true; });
     if (btn) btn.classList.add("is-busy");
     try { applyChoiceState(await api(url, body)); }
-    catch (err) { toast(err.message); renderPreview(lastPreview.p, lastPreview.sections); renderChoiceLine(CHOICES); }
+    catch (err) { toast(err.message || I18N.t("choice.saveFail", "Couldn't save that choice. Try again.")); renderPreview(lastPreview.p, lastPreview.sections); renderChoiceLine(CHOICES); }
   }
   $("#cvBody").addEventListener("click", (e) => {
     const sw = e.target.closest(".cv-sw");
@@ -5027,7 +5027,7 @@
           const st = await api("/api/session/proposal", { token: p.token, save, option: save ? Number(b.dataset.propSave) : 0 });
           m.querySelector(".chip-prop-acts").remove();
           applyState(st);
-        } catch (err) { m.querySelectorAll("button").forEach(x => { x.disabled = false; }); toast(err.message); }
+        } catch (err) { m.querySelectorAll("button").forEach(x => { x.disabled = false; }); toast(err.message || I18N.t("choice.saveFail", "Couldn't save that choice. Try again.")); }
       });
     });
   }
@@ -5172,7 +5172,7 @@
   function chatUsedBubble() {
     const tst = testerOn();
     const m = bubble("agent", esc(tst ? T("trial.chatUsedTester", "Chat is used up for this test, and your resumes still work.")
-                                      : T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")));
+                                      : T("trial.chatUsed", "Choose a plan to keep chatting with Maud.")));
     const box = m && m.querySelector(".msg-bubble");
     if (!box || box.querySelector(".chat-plans")) return;
     const b = el("button", "btn btn-ghost btn-sm chat-plans");
@@ -5471,7 +5471,7 @@
               if (st && st.action_ok === false) {
                 wrap.querySelectorAll(`.agent-act[data-token="${CSS.escape(b.token)}"]`).forEach((x) => { x.disabled = false; });
                 btn.disabled = false; btn.textContent = label;
-                bubble("agent", chatText(st.action_error || "That did not work just now."));
+                bubble("agent", chatText(st.action_error || I18N.t("common.failed", "That didn't work. Try again.")));
                 return;
               }
               if (no) { btn.textContent = label; btn.setAttribute("aria-pressed", "true"); }
@@ -5481,7 +5481,7 @@
           } catch (err) {
             wrap.querySelectorAll(`.agent-act[data-token="${CSS.escape(b.token)}"]`).forEach((x) => { x.disabled = false; });
             btn.disabled = false; btn.textContent = label;
-            bubble("agent", chatText(err.message || "That did not work just now."));
+            bubble("agent", chatText(err.message || I18N.t("common.failed", "That didn't work. Try again.")));
           } finally { composerBusy = false; }
         });
         wrap.appendChild(btn);
@@ -5612,7 +5612,7 @@
       if (writes) orbWriting(+1);
       let st = null;
       try { st = await api("/api/cv/live/keyword/add_many", { terms, declined }); }
-      catch (err) { toast(err.message || T("asks.fail", "That did not work just now.")); st = null; }
+      catch (err) { toast(err.message || T("asks.wordsFail", "Couldn't add those words. Try again.")); st = null; }
       finally { if (writes) orbWriting(-1); }
       if (!st) {                       // nothing changed: the list as it was, to try again
         wrap.classList.remove("is-busy");
@@ -6964,15 +6964,15 @@
                     account: ["upl.pii.account", "a bank account number"], routing: ["upl.pii.routing", "a routing number"],
                     card: ["upl.pii.card", "a card number"] };
   const UPL_REFUSE = {
-    too_big: ["upl.r.big", "{name} is over {mb} MB, the most I can read. Try a smaller copy."],
-    too_many_pages: ["upl.r.pages", "{name} has more than {pages} pages, the most I can read. Try a shorter copy."],
+    too_big: ["upl.r.big", "{name} is too large for me to read. Try a smaller copy."],
+    too_many_pages: ["upl.r.pages", "{name} is too long for me to read. Try a shorter copy."],
     unsupported: ["upl.r.type", "I can't read {name}. I read PDF, Word (.docx), text files and images."],
     old_office: ["upl.r.old", "I can't read {name}. Save it as a Word (.docx) file or a PDF and attach that."],
-    macro: ["upl.r.macro", "{name} has macros, so I didn't open it. Save it as a plain Word (.docx) file or a PDF."],
+    macro: ["upl.r.macro", "I can't open {name} safely. Save it as a PDF or a plain Word file."],
     zip_bomb: ["upl.r.bomb", "{name} looks damaged or unsafe, so I didn't open it."],
     locked: ["upl.r.locked", "{name} is password protected, so I can't read it."],
     image_too_big: ["upl.r.image", "That image is too large for me to read. Try a smaller screenshot."],
-    no_images: ["upl.r.noimg", "I can't read images yet. Attach a PDF or Word file instead."],
+    no_images: ["upl.r.noimg", "I can't read that image. Attach a PDF or Word file instead."],
     timeout: ["upl.r.slow", "{name} took too long to read, so I stopped. Try a smaller copy."],
     unreadable: ["upl.r.fail", "I couldn't read {name}."],
   };
@@ -7033,8 +7033,6 @@
     const lines = [];
     if (s.empty) lines.push(OT("upl.empty", "I found nothing I can use in it: it has no text I can read."));
     else lines.push(s.line || uplT(UPL_KIND[s.kind] || UPL_KIND.other));
-    if (s.hidden) lines.push(OT("upl.hidden", "This file has hidden text I ignored."));
-    if (s.instructions) lines.push(OT("upl.instr", "It also has lines written as orders to an AI, which I ignored."));
     if (s.masked && s.masked.length) lines.push(uplT(["upl.masked", "I hid {what} in it before reading it, and I won't use it."],
       { what: uplJoin(s.masked.map((k) => uplT(UPL_PII[k] || ["", k]))) }));
     if (s.truncated) lines.push(OT("upl.long", "It is long, so I read the first part only."));
@@ -7096,9 +7094,9 @@
   }
   // why a model call for a file did not run: the day's document budget (the broker), else a plain retry line
   function uplFailLine(r) {
-    if (r && r.reason === "document_daily_limit") return OT("upl.daily", "You've reached today's limit for reading files. Try again tomorrow. Nothing was changed.");
-    if (r && r.reason === "document_too_long") return OT("upl.tooLong", "That file has too much text for me to read at once. Try a shorter copy. Nothing was changed.");
-    return OT("upl.failed", "I couldn't do that just now. Nothing was changed. Try again in a moment.");
+    if (r && r.reason === "document_daily_limit") return OT("upl.daily", "I can't read more files today. Try again tomorrow.");
+    if (r && r.reason === "document_too_long") return OT("upl.tooLong", "That file has too much text for me. Try a shorter copy.");
+    return OT("upl.failed", "I couldn't do that just now. Try again in a moment.");
   }
   function uplAnswer(text) {
     chat.querySelectorAll(".upl-done").forEach((b) => b.remove());
@@ -7134,8 +7132,8 @@
       bubble("agent", esc(t));
       return;
     }
-    const head = job ? OT("upl.revJob", "Here is exactly what I'd add to this job's resume. Turn off anything you don't want, then Save. Nothing changes until you do.")
-      : OT("upl.revProfile", "Here is exactly what I'd add to your profile. Turn off anything you don't want, then Save. Nothing changes until you do.");
+    const head = job ? OT("upl.revJob", "Here is what I'd add to this job's resume. Turn off anything you don't want, then Save.")
+      : OT("upl.revProfile", "Here is what I'd add to your profile. Turn off anything you don't want, then Save.");
     const m = bubble("agent", `<p>${esc(head)}</p>`);
     m.classList.add("upl-review");
     const box = m.querySelector(".msg-bubble");
@@ -7186,7 +7184,7 @@
           job ? OT("upl.updating", "Updating your resume...") : OT("upl.saving", "Saving..."));
       } finally { DOCS.busy = false; }
       if (!r) return;
-      if (!r.ok) { bubble("agent", esc(r.gone ? OT("upl.gone", "That file is deleted, so I can't use it.") : OT("upl.failed", "I couldn't do that just now. Nothing was changed. Try again in a moment."))); return; }
+      if (!r.ok) { bubble("agent", esc(r.gone ? OT("upl.gone", "That file is deleted, so I can't use it.") : OT("upl.failed", "I couldn't do that just now. Try again in a moment."))); return; }
       if (!(r.saved || []).length) { bubble("agent", esc(OT("upl.nothing", "I found nothing I can use in it."))); return; }
       // what was used, one line each (never a run-on sentence)
       const said = OT(job ? "upl.savedJobH" : "upl.savedProfileH", job ? "Added to this job's resume:" : "Saved to your profile:")
@@ -7295,7 +7293,7 @@
       delete btn.dataset.saving; btn.disabled = false; btn.textContent = label;
     }
     if (!r || r.ok === false) {   // blocked: a flagged placeholder project, or not a clean page
-      const why = (r && r.reason) || "Resolve the flagged placeholder before saving.";
+      const why = (r && r.reason) || I18N.t("builder.sampleProj", "Replace or remove the sample project before saving.");
       toast(why, null, 9000);
       if ($("#view-builder")?.classList.contains("is-active")) bubble("agent", esc(why));
       return;
@@ -7303,7 +7301,7 @@
     if (window.Panel && Panel.isOpen("cv")) Panel.close();
     await refreshLiveNav();
     await showSavedResume(r.record_id);
-    toast(agentT("agent.savedToResumes", "Saved to Resumes"), { label: agentT("agent.open", "Open"), run: () => openPackage(r.record_id) });
+    toast(agentT("agent.savedToResumes", "Saved to Resumes."), { label: agentT("orb.bg.open", "Open"), run: () => openPackage(r.record_id) });
     orbCelebrate();                                // a resume ready: the Orb hops once
   });
   /* Apply, step two after tailoring (Kofi, 2026-11-16: "that is only step one, what about the
@@ -8050,7 +8048,7 @@
     SU.origin = o.origin || "";
     let d;
     try { d = await api("/api/apply-setup"); }
-    catch (e) { toast(e.message || suT("setup.loadFail", "Couldn't open the setup.")); return; }
+    catch (e) { toast(e.message || suT("setup.loadFail", "Couldn't open Apply setup. Try again.")); return; }
     SU.d = d;
     const steps = SU_STEPS.map(s => s[0]);
     SU.step = steps.includes(o.step) ? o.step : (d.state.done ? "contact" : d.state.step) || "contact";
@@ -8387,7 +8385,7 @@
       const fields = suChanges();
       SU.busy = true; $("#suNext").disabled = true;
       try { SU.d = await api("/api/apply-setup/save", { step: SU.step, fields, next: step }); }
-      catch (e) { suMsg(e.message || suT("tracker.saveFail", "Couldn't save that, try again."), true); return; }
+      catch (e) { suMsg(e.message || I18N.t("common.saveFail", "Couldn't save that. Try again."), true); return; }
       finally { SU.busy = false; $("#suNext").disabled = false; }
     } else {
       api("/api/apply-setup/state", { seen: true, step }).catch(() => {});
@@ -8401,7 +8399,7 @@
   $("#suNext")?.addEventListener("click", async () => {
     if (SU.step === "finish") {
       try { await api("/api/apply-setup/state", { seen: true, done: true, step: "finish" }); } catch { /* */ }
-      toast(suT("setup.saved", "Saved. The agent uses these on every form."));
+      toast(suT("setup.saved", "Saved. Autofill uses these on every form."));
       suLeave();
       return;
     }
@@ -9270,7 +9268,7 @@
       const fd = new FormData(); fd.append("file", file);
       const res = await fetch("/api/profile/photo", { method: "POST", body: fd });
       const r = await res.json().catch(() => ({}));
-      if (!res.ok || r.error) throw new Error(r.error || ("HTTP " + res.status));
+      if (!res.ok || r.error) throw new Error(r.error || "");
       loadPhoto();
     } catch (err) { const m = $("#obCheckErr"); m.textContent = err.message || obT("ob.saveFail", "Couldn't save that. Try again."); m.hidden = false; }
     finally { e.target.value = ""; }
@@ -9346,8 +9344,8 @@
       if (d && d.about) { MEM.data = d; paintNameFrom(d); memPaint(); } else await memLoad();
       return d;
     } catch (err) {
-      if (note) note.textContent = err.message || MT("profile.answers.failed", "Couldn't save.");
-      else toast(err.message || MT("profile.answers.failed", "Couldn't save."));
+      if (note) note.textContent = err.message || I18N.t("common.saveFail", "Couldn't save that. Try again.");
+      else toast(err.message || I18N.t("common.saveFail", "Couldn't save that. Try again."));
       row?.querySelectorAll("button").forEach(b => { b.disabled = false; });
       throw err;
     }
@@ -9373,7 +9371,7 @@
   }
   $("#memEeoShow")?.addEventListener("click", async () => {
     if (MEM.show) { MEM.show = false; MEM.eeo = null; memPaintEeo(); return; }
-    try { await memReveal(); MEM.show = true; } catch (err) { toast(err.message); }
+    try { await memReveal(); MEM.show = true; } catch (err) { toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); }
     memPaintEeo();
   });
   $("#memEmailRows")?.addEventListener("click", async e => {
@@ -9383,21 +9381,21 @@
     b.disabled = true;
     const choice = b.hasAttribute("data-email-forget") ? "" : b.getAttribute("data-email-choice");
     try { await memPost("/api/autofill/email-step", { host: row.getAttribute("data-host"), choice, memory: true }); }
-    catch (err) { toast(err.message); }
+    catch (err) { toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); }
     b.disabled = false;
   });
   $("#memBgAsk")?.addEventListener("change", async e => {
     const box = e.target, want = box.checked;
     box.disabled = true;
     try { await memPost("/api/memory/background-ask", { on: want }); }
-    catch (err) { box.checked = !want; toast(err.message); }
+    catch (err) { box.checked = !want; toast(err.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
     box.disabled = false;
   });
   $("#memEeoDecline")?.addEventListener("change", async e => {
     const box = e.target, want = box.checked;
     box.disabled = true;
     try { await api("/api/answers/basics", { fields: {}, eeo_decline: want }); await memLoad(); await basLoad(); }
-    catch (err) { box.checked = !want; toast(err.message); }
+    catch (err) { box.checked = !want; toast(err.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
     box.disabled = false;
   });
 
@@ -9450,7 +9448,7 @@
           await memPost("/api/memory/answer", { key, value: v }, row);
           ansLoad();
         }
-        toast(MT("aa.saved", "Saved"));
+        toast(MT("aa.saved", "Saved."));
       } else if (act === "add-save") {
         const fld = row.querySelector("[data-mem-field]").value, v = row.querySelector("[data-mem-in]").value.trim();
         await memPost("/api/memory/answer", { key: "contact:" + fld, value: v }, row);
@@ -9495,7 +9493,7 @@
     chip.querySelectorAll("button").forEach(x => { x.disabled = true; });
     try {
       await memPost("/api/memory/noted", { fact: Number(chip.dataset.fact), save: b.dataset.noted === "save" });
-      if (b.dataset.noted === "save") { toast(MT("aa.saved", "Saved")); ansLoad(); }
+      if (b.dataset.noted === "save") { toast(MT("aa.saved", "Saved.")); ansLoad(); }
     } catch { chip.querySelectorAll("button").forEach(x => { x.disabled = false; }); }
   });
   $("#memNeedsList")?.addEventListener("click", async e => {
@@ -9521,7 +9519,7 @@
         await memPost("/api/memory/learned", { id, save: what === "save" });
       }
       await memLoad(); ansLoad();
-      toast(MT("aa.saved", "Saved"));
+      toast(MT("aa.saved", "Saved."));
     } catch { /* toast said why */ }
   });
   $("#memExport")?.addEventListener("click", () => {
@@ -9535,10 +9533,10 @@
     try {
       await api("/api/memory/erase", { resumes: $("#memEraseResumes").checked });
       $("#memEraseBox").hidden = true; $("#memErase").hidden = false; $("#memEraseResumes").checked = false;
-      toast(MT("mem.erased", "Erased. SponsorJobs no longer knows anything about you."));
+      toast(MT("mem.erased", "Erased. Your memory is now empty."));
       await Promise.all([memLoad(), ansLoad(), loadLinkedinReview(), memLoadMay()]);
       loadPhoto();
-    } catch (err) { toast(err.message || MT("mem.eraseFail", "Couldn't erase.")); }
+    } catch (err) { toast(err.message || MT("mem.eraseFail", "Couldn't erase your memory. Try again.")); }
     btn.disabled = false;
   });
 
@@ -9658,9 +9656,9 @@
       const fd = new FormData(); fd.append("file", file);
       const res = await fetch("/api/profile/photo", { method: "POST", body: fd });
       const r = await res.json().catch(() => ({}));
-      if (!res.ok || r.error) throw new Error(r.error || ("HTTP " + res.status));
+      if (!res.ok || r.error) throw new Error(r.error || "");
       loadPhoto(); toast(MT("acct.photoUpdated", "Photo updated."));
-    } catch (err) { toast(err.message || "Couldn't save that photo."); }
+    } catch (err) { toast(err.message || "Couldn't save that photo. Try again."); }
     finally { e.target.value = ""; }
   });
 
@@ -10288,7 +10286,7 @@
       TRK_METRICS = await api("/api/tracker/metrics").catch(() => TRK_METRICS);
       renderTrackerMetrics();
       if (TRK_OPEN === sid) openTrackerPanel(sid);
-    } catch (err) { if (btn) btn.disabled = false; toast(err.message || trkT("tracker.saveFail", "Couldn't save that, try again.")); }
+    } catch (err) { if (btn) btn.disabled = false; toast(err.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
   }
   async function trkSubmittedNotYet(sid) {
     const c = TRK_CARDS.find(x => x.source_id === sid);
@@ -10371,7 +10369,7 @@
     } catch {
       card.stage = prev; card.close_reason = prevReason;
       renderTracker();
-      toast(trkT("tracker.moveFail", "Couldn't move that job, try again."));
+      toast(trkT("tracker.moveFail", "Couldn't move that job. Try again."));
     }
   }
   // Close a card with a reason (the panel's picker, "Close" on Still interested?, "Close as No
@@ -10393,7 +10391,7 @@
       toast(to ? trkT("tracker.undoneTo", "Back in {stage}").replace("{stage}", trkColName(trkColOf(to)))
                : trkT("tracker.undoneOff", "Taken off the board"));
     } catch (err) {
-      toast(err.message || trkT("tracker.undoFail", "Couldn't undo that, try again."));
+      toast(err.message || trkT("tracker.undoFail", "Couldn't undo that. Try again."));
     }
   }
 
@@ -10512,7 +10510,7 @@
         renderTracker();
         toast(trkT("tracker.linkSaved", "Link saved."));
         if (TRK_OPEN === sid) openTrackerPanel(sid);
-      } catch (ex) { btn.disabled = false; bad(ex.message || trkT("tracker.saveFail", "Couldn't save that, try again.")); }
+      } catch (ex) { btn.disabled = false; bad(ex.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
     });
   }
   // "Remove from tracker": no confirm, an Undo in the toast for 6 seconds instead.
@@ -10531,7 +10529,7 @@
     } catch {
       if (card) TRK_CARDS.push(card);
       renderTracker();
-      toast(trkT("tracker.saveFail", "Couldn't save that, try again."));
+      toast(I18N.t("common.saveFail", "Couldn't save that. Try again."));
     }
   }
   async function trkKeep(sid, btn) {
@@ -10543,7 +10541,7 @@
       renderTracker();
       toast(trkT("tracker.kept", "Kept. We'll ask again in 30 days."));
       if (TRK_OPEN === sid) openTrackerPanel(sid);
-    } catch { if (btn) btn.disabled = false; toast(trkT("tracker.saveFail", "Couldn't save that, try again.")); }
+    } catch { if (btn) btn.disabled = false; toast(I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
   }
   async function trkAccept(sid, accepted, btn) {
     if (btn) btn.disabled = true;
@@ -10553,7 +10551,7 @@
       if (card && out.job) Object.assign(card, out.job);
       renderTracker();
       if (TRK_OPEN === sid) openTrackerPanel(sid);
-    } catch { if (btn) btn.disabled = false; toast(trkT("tracker.saveFail", "Couldn't save that, try again.")); }
+    } catch { if (btn) btn.disabled = false; toast(I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
   }
   // Tailor resume: the Jobs page's own tailoring flow for this job. Continue tailoring: its chat.
   async function trkTailor(sid) {
@@ -10665,7 +10663,7 @@
         const out = await api("/api/tracker/followup", { source_id: sid, date: e.target.value });
         trkSetDot(out.due_count);
         trkReloadCards();
-      } catch { toast(trkT("tracker.saveFail", "Couldn't save that, try again.")); }
+      } catch { toast(I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
     });
     const notes = $("#trkPanelNotes"), state = $("#trkPanelNotesState");
     let lastNotes = notes.value;
@@ -10678,18 +10676,18 @@
         if (card) card.has_notes = !!notes.value.trim();
         state.textContent = trkT("tracker.saved", "Saved");
         setTimeout(() => { state.textContent = ""; }, 1500);
-      } catch { state.textContent = trkT("tracker.saveFail", "Couldn't save that, try again."); }
+      } catch { state.textContent = I18N.t("common.saveFail", "Couldn't save that. Try again."); }
     });
     $("#trkContactForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const body = { source_id: sid, name: fd.get("name"), role: fd.get("role"), email: fd.get("email"), linkedin: fd.get("linkedin") };
       try { await api("/api/tracker/contact", body); openTrackerPanel(sid); }
-      catch { toast(trkT("tracker.saveFail", "Couldn't save that, try again.")); }
+      catch { toast(I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
     });
     panel.querySelectorAll("[data-rm-contact]").forEach(b => b.addEventListener("click", async () => {
       try { await api("/api/tracker/contact/remove", { source_id: sid, id: Number(b.dataset.rmContact) }); openTrackerPanel(sid); }
-      catch { toast(trkT("tracker.saveFail", "Couldn't save that, try again.")); }
+      catch { toast(I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
     }));
   }
 
@@ -10762,7 +10760,7 @@
           setTimeout(() => { b.textContent = trkT("tracker.emailCopy", "Copy"); }, 1500);
         });
       } catch (err) {
-        toast(err.message || trkT("tracker.emailFail", "Couldn't draft that, try again."));
+        toast(err.message || trkT("tracker.emailFail", "Couldn't write that email. Try again."));
       } finally {
         go.disabled = false; go.textContent = label;
       }
@@ -11132,7 +11130,7 @@
   }
   async function setAiCredit(p, on) {
     try { await api(`/api/projects/${p.id}/settings`, { ai_credit: !!on }); p.ai_credit = !!on; }
-    catch (err) { toast(err.message || "Couldn't save."); }
+    catch (err) { toast(err.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
   }
 
   // ---- Learn it and Defend it share one page shape (owner decision 2026-10-13, after HackerRank,
@@ -11464,7 +11462,7 @@
       renderLearn();
       if (line && !d.correct) { const f = $("#learnLine"); if (f) { f.value = answer; f.focus(); } }
       else (d.correct ? $("#learnNext") || $("#learnDefend") || $("#learnNextOpen") : $("#projLearnCard .opt-in:checked"))?.focus();
-    } catch (err) { toast(err.message || "Couldn't check that."); if (btn) btn.disabled = false; }
+    } catch (err) { toast(err.message || I18N.t("projects.checkFail", "Couldn't check your answer. Try again.")); if (btn) btn.disabled = false; }
   }
 
   // ---- Defend it: a 20-question quiz on THIS project. The questions come in the attempt's own
@@ -11660,7 +11658,7 @@
       Q.result = r; Q.view = "result"; Q.sel = null; Q.showAll = false;
       const pj = PROJECTS.find(x => x.id === Q.id); if (pj && r.project) Object.assign(pj, r.project);
       renderQuiz();
-    } catch (err) { toast(err.message || PT("projects.quizFailed", "Couldn't open the quiz right now.")); if (btn) btn.disabled = false; }
+    } catch (err) { toast(err.message || PT("projects.quizSendFail", "Couldn't send your answers. Try again.")); if (btn) btn.disabled = false; }
   }
   // The result rows: misses only by default, all 20 on request (a right one is your own answer).
   function resultRows() {
@@ -12469,14 +12467,14 @@
         ${r.pass ? `<button class="btn btn-primary btn-sm" id="projResultCv" type="button">Add to Resume</button>` : `<button class="btn btn-primary btn-sm" id="projRetry" type="button">Try again</button>`}
         <button class="btn btn-ghost btn-sm" id="projResultBack" type="button">Back to projects</button>
       </div>`;
-    $("#projResultCv")?.addEventListener("click", async () => { await fetch(`/api/projects/${DEFEND_ID}/tocv`, { method: "POST" }); toast(PT("projects.addedToCv", "Added to your resume material.")); $("#projTest").hidden = true; $("#projList").hidden = false; loadProjects(); });
+    $("#projResultCv")?.addEventListener("click", async () => { const r = await fetch(`/api/projects/${DEFEND_ID}/tocv`, { method: "POST" }).catch(() => null); toast(r && r.ok ? PT("projects.addedToCv", "Added to your resume material.") : PT("projects.cantAdd", "Couldn't add it to your resume.")); $("#projTest").hidden = true; $("#projList").hidden = false; loadProjects(); });
     $("#projRetry")?.addEventListener("click", () => startDefend(PROJECTS.find(x => x.id === DEFEND_ID)));
     $("#projResultBack")?.addEventListener("click", () => { $("#projTest").hidden = true; $("#projList").hidden = false; loadProjects(); });
   }
   async function addToCv(p) {
     try { const r = await fetch(`/api/projects/${p.id}/tocv`, { method: "POST" }); toast(r.ok ? PT("projects.addedToCv", "Added to your resume material.")
-                                            : PT("projects.passFirst", "Pass the understanding test first.")); }
-    catch { toast("Couldn't add to resume."); }
+                                            : PT("projects.passFirst", "Pass Defend it first.")); }
+    catch { toast(PT("projects.cantAdd", "Couldn't add it to your resume.")); }
   }
   async function publishToGithub(p, btn) {
     const label = btn ? btn.textContent : "";
@@ -13177,7 +13175,7 @@
   // Screen 3: device check. Camera and mic turn on here; the person confirms they can see and
   // hear themselves, and can pick another camera or microphone.
   async function goDevices() {
-    if (!navigator.mediaDevices?.getUserMedia) { toast(T("r1.noCamera", "This browser can't reach your camera. Try Chrome or Edge.")); renderR1Intro(); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { toast(T("r1.noCamera", "Your camera isn't available. Check it's connected, then try again.")); renderR1Intro(); return; }
     if (!SCR_STREAM) {
       try { SCR_STREAM = await r1OpenStream(); }
       catch { toast(T("r1.allowCamera", "Camera and mic access is needed. Please allow them and try again.")); renderR1Intro(); return; }
@@ -13321,7 +13319,7 @@
     SCR_CHUNKS = [];
     const mt = scrMime();
     try { SCR_REC = mt ? new MediaRecorder(SCR_STREAM, { mimeType: mt }) : new MediaRecorder(SCR_STREAM); }
-    catch { toast(T("r1.cantRecord", "This browser can't record here.")); SCR_PHASE = "prep"; r1GearSync(); const b = $("#r1Start"); if (b) b.disabled = false; return; }
+    catch { toast(T("r1.cantRecord", "Recording didn't start. Restart SponsorJobs and try again.")); SCR_PHASE = "prep"; r1GearSync(); const b = $("#r1Start"); if (b) b.disabled = false; return; }
     SCR_REC.ondataavailable = (e) => { if (e.data && e.data.size) SCR_CHUNKS.push(e.data); };
     SCR_REC.onstop = onR1Stopped;
     SCR_REC.start();
@@ -15276,7 +15274,7 @@
     try {
       const r = await api("/api/billing/credits/checkout", { pack: pick.id });
       if (r && r.url) { closeTopup(); openCheckoutUrl(r.url, "credit"); watchCheckout(); }
-      else toast(T("upg.cantStart", "Couldn't start checkout. Please try again."));
+      else toast(T("upg.cantStart", "Checkout didn't open. Try again."));
     } catch (e) {
       if (e.reason === "sign_in_required") { closeUpgrade(); closeTopup(); openSignin({ kind: "credit", id: pick.id }); }
       else buyError(btn, e);
@@ -15350,7 +15348,7 @@
         if (window.tailorShell) window.tailorShell.openBrowser(d.url); else window.open(d.url, "_blank", "noopener");
         window.addEventListener("focus", () => { loadOffers(); loadAccount(); }, { once: true });
       }
-    } catch (err) { toast(err.message || T("upg.cantChange", "Couldn't change your plan. Try again in a moment.")); }
+    } catch (err) { toast(err.message || T("upg.cantChange", "Couldn't open your plan details. Try again in a moment.")); }
     if (b) b.disabled = false;
   }
   // "Buy 3 interviews, $24": an extra-interview pack's button in the plans panel.
@@ -15379,7 +15377,7 @@
       else window.location.href = d.url;
     } catch (e) {
       if (e.reason === "sign_in_required") { closeUpgrade(); openSignin({ kind: "pack", id: pack }); }
-      else if (!e.reason) toast(e.message || T("r2.cantBuy", "Couldn't start checkout."));
+      else if (!e.reason) toast(e.message || T("r2.cantBuy", "Checkout didn't open. Try again."));
     }
     if (btn) btn.disabled = false;
   }
@@ -15515,7 +15513,7 @@
     // (2026-12-08) the free trial's last resume was just used: no "this month" about it
     if (kind === "trial_resumes_used" && testerOn()) return;   // the test-complete prompt says it
     if (kind === "trial_resumes_used") {
-      toast(T("upg.trialResumesUsed", "That was your last free trial resume. Plans include 40 or 60 a month."),
+      toast(T("upg.trialResumesUsed", "That was your last free trial resume."),
             { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
       return;
     }
@@ -15568,9 +15566,9 @@
     const d = err && err.data;
     if (!d || d.error_code !== "build_limit") return "";
     if (d.upgrade && testerOn()) return T("upg.buildsUsedTester", "You've used your project build for this test.");
-    if (d.upgrade) return T("upg.buildsUsedTrial", "You've used your trial project build. Plans include 3 or 6 a month.");
-    return T("upg.buildsUsedPlan", "You've used this month's {n} project builds. They reset on {date}.")
-      .replace("{n}", String(d.total || "")).replace("{date}", resetDay(d.resets));
+    if (d.upgrade) return T("upg.buildsUsedTrial", "You've used your trial project build.");
+    return T("upg.buildsUsedPlan", "You've used this month's project builds. More on {date}.")
+      .replace("{date}", resetDay(d.resets));
   };
   // Shows that line as the toast; the trial's carries "See plans", like its other run-out lines.
   // False when the error is not a build limit.
@@ -15675,10 +15673,10 @@
     try {
       const r = await api("/api/billing/checkout", { pass: passId });
       if (r && r.url) { openCheckoutUrl(r.url); watchCheckout(); return true; }
-      toast(T("upg.cantStart", "Couldn't start checkout. Please try again."));
+      toast(T("upg.cantStart", "Checkout didn't open. Try again."));
     } catch (e) {
       if (e.reason === "sign_in_required") { closeUpgrade(); openSignin({ kind: "pass", id: passId }); return; }
-      if (!e.reason) toast(e.message || T("upg.cantStart", "Couldn't start checkout. Please try again."));
+      if (!e.reason) toast(e.message || T("upg.cantStart", "Checkout didn't open. Try again."));
     }
   }
   // Subscribe: only the interval and the ticked box go to our server; it picks the price.
@@ -15688,7 +15686,7 @@
     const box = btn && btn.closest("[data-buy], .topup-card");
     const msg = e && (e.reason === "not_configured" || e.reason === "not_on_sale")
       ? T("upg.unavailable", "Checkout isn't available right now. Try again in a little while.")
-      : (e && e.message) || T("upg.cantStart", "Couldn't start checkout. Please try again.");
+      : (e && e.message) || T("upg.cantStart", "Checkout didn't open. Try again.");
     if (!box) { toast(msg); return; }
     box.querySelector(".upg-buy-err")?.remove();
     btn.insertAdjacentHTML("afterend", `<p class="upg-err upg-buy-err" role="alert">${esc(msg)}</p>`);
@@ -15713,7 +15711,7 @@
       // page then shows the full renewal terms and its own consent next to the pay button.
       const r = await api("/api/billing/subscribe", body);
       if (r && r.url) { openCheckoutUrl(r.url); watchCheckout(); }
-      else toast(T("upg.cantStart", "Couldn't start checkout. Please try again."));
+      else toast(T("upg.cantStart", "Checkout didn't open. Try again."));
     } catch (e) {
       if (e.reason === "sign_in_required") { closeUpgrade(); openSignin({ kind: "plan", id: UPG_INTERVAL }); }
       else buyError(btn, e);
@@ -16208,7 +16206,7 @@
       try { await loadPlanBadge(); } catch (e) { /* best effort */ }
       showWelcomePass();
     } else if (status === "cancel") {
-      toast(T("upg.canceled", "Checkout canceled. Nothing was charged."));
+      toast(T("upg.canceled", "Checkout canceled."));
     }
     setTimeout(() => { checkoutHandled = false; }, 1500);
   }
@@ -16421,7 +16419,7 @@
       let r = null;
       try { r = await window.tailorShell.signOutAllSites(); } catch { r = null; }
       signoutIdle();
-      toast(r && r.ok ? T("set.signoutDone", "Signed out of all job sites") : T("aa.fail", "Couldn't do that, try again."));
+      toast(r && r.ok ? T("set.signoutDone", "Signed out of all job sites") : T("common.failed", "That didn't work. Try again."));
     });
   }
   $("#memAddBtn")?.addEventListener("click", async () => {
@@ -16431,9 +16429,9 @@
     try {
       await api("/api/memory/ingest", { text });
       if (ta) ta.value = "";
-      toast("Remembered. I'll draw on it when it helps.");
+      toast("Saved to your memory.");
       memLoad();
-    } catch (err) { toast(err.message || "Couldn't save that."); }
+    } catch (err) { toast(err.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
     finally { btn.disabled = false; btn.textContent = MT("mem.rememberBtn", "Remember this"); }
   });
   $("#memAssessBtn")?.addEventListener("click", async () => {
@@ -16455,7 +16453,7 @@
         try { await api("/api/memory/ingest", { text, source: "highlight" });
           if ($("#memAddText")) $("#memAddText").value = "";
           out.hidden = true; toast(MT("mem.savedHighlight", "Saved as a highlight.")); memLoad();
-        } catch (err) { toast(err.message || "Couldn't save."); }
+        } catch (err) { toast(err.message || I18N.t("common.saveFail", "Couldn't save that. Try again.")); }
       });
     } else {
       out.innerHTML = `<div class="mem-assess-no">${esc(a.reason || MT("mem.notWorthy", "Not quite resume-worthy yet, add a concrete action and a result."))}</div>`;
@@ -16469,10 +16467,10 @@
       const fd = new FormData(); fd.append("file", file, file.name);
       const r = await fetch("/api/memory/ingest", { method: "POST", body: fd });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || "Couldn't read that document.");
-      toast(`Remembered "${file.name}". I'll draw on it when it helps.`);
+      if (!r.ok) throw new Error(d.error || "Couldn't read that file. Try a PDF or Word file.");
+      toast(`Saved "${file.name}" to your memory.`);
       memLoad();
-    } catch (err) { toast(err.message || "Couldn't read that document."); }
+    } catch (err) { toast(err.message || "Couldn't read that file. Try a PDF or Word file."); }
     finally { if (lab) { lab.textContent = MT("mem.addDoc", "Add a document"); lab.style.pointerEvents = ""; } e.target.value = ""; }
   });
 
@@ -16952,7 +16950,7 @@
     if (v.startsWith(AI_PROVIDERS[AI_PROVIDER_SEL].prefix) && !$("#aiSave").disabled) $("#aiSave").click();
   }, 0));
   window.__openAiKeyBox = () => {
-    if (MANAGED_AI) { toast("SponsorJobs' AI is busy for a moment. Please try again."); return; }
+    if (MANAGED_AI) { toast("Something went wrong on our side. Restart SponsorJobs and try again."); return; }
     hideOutage(); openAiModal(true);
   };
 
@@ -17363,7 +17361,7 @@
       const v = Math.max(1, Math.min(10, parseInt(e.target.value, 10) || n));
       e.target.value = String(v);
       try { await api("/api/submit/settings", { autopilot_per_day: v }); if (AA.board && AA.board.autopilot) AA.board.autopilot.per_day = v; }
-      catch { toast(T("tracker.saveFail", "Couldn't save that, try again.")); }
+      catch { toast(T("common.saveFail", "Couldn't save that. Try again.")); }
     });
     if (AA_PKG_LEFT == null) {
       api("/api/account/status").then(s => {
@@ -17406,7 +17404,7 @@
         const v = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
         e.target.value = v ? String(v) : "";
         try { await api("/api/submit/settings", { auto_min_match: v }); if (AA.board) AA.board.today.auto_min_match = v; loadAutoApply(); }
-        catch { toast(T("tracker.saveFail", "Couldn't save that, try again.")); }
+        catch { toast(T("common.saveFail", "Couldn't save that. Try again.")); }
       });
     }
     aaAutoChecklist(mode);
@@ -17460,7 +17458,7 @@
     } catch {
       AA.board.today.mode = was; AA.board.today.autonomous = was === "auto";
       aaRenderMode(AA.board.today);
-      toast(T("tracker.saveFail", "Couldn't save that, try again."));
+      toast(T("common.saveFail", "Couldn't save that. Try again."));
     }
   });
 
@@ -17817,12 +17815,12 @@
         CS.data = await api("/api/autoapply/consent", { [key]: want });
         memPaintMay();
         // (#164's words for the terms switch)
-        toast(key !== "terms" ? T("aa.saved", "Saved") : want
-          ? T("ans.termsOn", "Saved. I accept the terms a site requires and name each one before you send.")
-          : T("ans.termsOff", "Saved. I ask you first."));
+        toast(key !== "terms" ? T("aa.saved", "Saved.") : want
+          ? T("ans.termsOn", "Saved. Autofill ticks the terms a site requires.")
+          : T("ans.termsOff", "Saved. You tick a site's terms yourself."));
       } catch (err) {
         box.checked = !want;
-        toast(err.message || T("profile.answers.failed", "Couldn't save."));
+        toast(err.message || T("common.saveFail", "Couldn't save that. Try again."));
       }
       box.disabled = false;
     });
@@ -18091,15 +18089,15 @@
     "Reading the job": ["bm.now.read", "Reading the job…"],
     "Drafting": ["bm.now.draft", "Drafting your resume…"],
     "Matching your experience": ["bm.now.match", "Matching your experience to the job…"],
-    "Reading the job's terms": ["bm.now.terms", "Reading the job's terms…"],
-    "Writing the job's terms into your bullets": ["bm.now.termsIn", "Writing the job's terms into your bullets…"],
+    "Reading the job's terms": ["bm.now.terms", "Reading the job's key words…"],
+    "Writing the job's terms into your bullets": ["bm.now.termsIn", "Writing the job's words into your bullets…"],
     "Crafting bullets": ["bm.now.bullets", "Crafting bullets in the job's own words…"],
     "Planning the page": ["bm.now.plan", "Planning the page…"],
     "Filling the page": ["bm.now.fill", "Filling the page…"],
     "Fitting the page": ["bm.now.fit", "Fitting the page…"],
     "Shortening": ["bm.now.shorten", "Shortening the longest bullets…"],
     "Trying again": ["bm.now.again", "Trying again with more of your roles…"],
-    "Compiling": ["bm.now.compile", "Compiling the PDF…"],
+    "Compiling": ["bm.now.compile", "Making your PDF…"],
     "Checking every line": ["bm.now.check", "Checking every line…"],
   };
   const bmNowLine = (ev) => {
@@ -18408,7 +18406,7 @@
     if (/^(ask|parked|guide|basics)$/.test(st)) return { line: full, details: "", one: false };
     if (st === "submitted") return { line: T("fill.submitted", "Submitted. Marked as applied"), details: "", one: true };
     if (st === "ready") {
-      const line = info.finish || info.record_id == null ? T("fill.yourTurn", "I'm done. Check it, then submit.")
+      const line = info.finish || info.record_id == null ? T("fill.yourTurn", "I filled it all. Check it, then submit on the site.")
                                                          : T("fill.readySend", "Ready to send. Check it, then press Send");
       return { line, details: full && full !== line ? full : "", one: true };
     }
@@ -18444,7 +18442,7 @@
       // (2026-11-26, the owner) the line names the item in plain words, the way the guided
       // Autofill's does ("1 needs you: remote or office?"); the page's own question is the tooltip
       if (g.done) {
-        text.textContent = info.message || T("fill.allDoneGo", "I filled it all. Check it, then carry on with the site's own button");
+        text.textContent = info.message || T("fill.allDoneGo", "I filled it all. Check it, then continue on the site.");
       } else {
         const what = askShort(g.question);
         text.textContent = what ? needsLineFor(g.n - g.i + 1, what, 0, g)
@@ -18845,9 +18843,9 @@
     if (btn) btn.disabled = true;
     try {
       await api(`/api/record/${id}/status`, { status: "applied", evidence: "said-yes" });
-      toast(T("aa.markedApplied", "Marked as applied. It is on your Tracker."));
+      toast(T("aa.markedApplied", "Marked as applied. It's on your Tracker."));
       await loadAutoApply();
-    } catch (err) { if (btn) btn.disabled = false; toast(err.message || T("aa.fail", "Couldn't do that, try again.")); }
+    } catch (err) { if (btn) btn.disabled = false; toast(err.message || T("common.saveFail", "Couldn't save that. Try again.")); }
   }
   async function aaNotYet(id) {
     const it = aaFind(id);
@@ -18863,7 +18861,7 @@
     if (!ids.length) return;
     const btn = e.currentTarget;
     btn.disabled = true;
-    try { toast(await aaApprove(ids)); } catch (err) { toast(err.message || T("aa.fail", "Couldn't do that, try again.")); }
+    try { toast(await aaApprove(ids)); } catch (err) { toast(err.message || T("common.failed", "That didn't work. Try again.")); }
     btn.disabled = false;
     loadAutoApply();
   });
@@ -19094,17 +19092,17 @@
     if (act === "again") return aaFill(id, { btn: b, here: true });
     if (act === "edit" || act === "open") { aaClose(); openPackage(id); return; }
     if (act === "answers") { aaClose(); openAnswers("autoapply"); return; }
-    if (act === "skip") { b.disabled = true; try { await aaSkip(id); } catch (err) { b.disabled = false; toast(err.message); } return; }
+    if (act === "skip") { b.disabled = true; try { await aaSkip(id); } catch (err) { b.disabled = false; toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); } return; }
     if (act === "approve") {
       b.disabled = true;
       try { const msg = await aaApprove([id]); aaNote(id, msg); await loadAutoApply(); }
-      catch (err) { b.disabled = false; aaNote(id, err.message || T("aa.fail", "Couldn't do that, try again.")); }
+      catch (err) { b.disabled = false; aaNote(id, err.message || T("common.failed", "That didn't work. Try again.")); }
       return;
     }
     if (act === "applied") {
       b.disabled = true;
       try { await api(`/api/record/${id}/status`, { status: "applied" }); await loadAutoApply(); }
-      catch (err) { b.disabled = false; toast(err.message); }
+      catch (err) { b.disabled = false; toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); }
     }
   });
 
@@ -19249,7 +19247,7 @@
     } catch (err) {
       b.disabled = false;
       const note = row.querySelector("[data-chc-note]");
-      if (note) note.textContent = err.message; else toast(err.message);
+      if (note) note.textContent = err.message; else toast(err.message || I18N.t("common.failed", "That didn't work. Try again."));
     }
   });
   // Add a choice (docs/applicant-brain.md, 8.4): pick one or two of your own roles or projects,
@@ -19304,7 +19302,7 @@
     try {
       const d = await api("/api/brain/rules", { offer: { fact: o.fact, item: o.item, save: b.dataset.offerAct === "save", words: o.text } });
       CHC.data = d; CHC.editing = null; paintChoices();
-    } catch (err) { b.disabled = false; toast(err.message); }
+    } catch (err) { b.disabled = false; toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); }
   });
   function paintWa() {
     const d = ANS.data, cc = ANS.country, e = waEntry(cc);
@@ -19364,7 +19362,7 @@
       note.textContent = T("ans.waSaved", "Saved. Every form gets this answer.");
       await memLoad();
       setTimeout(() => { $("#ansWaCard").hidden = true; memWaLabel(); }, 900);
-    } catch (err) { note.textContent = err.message || T("profile.answers.failed", "Couldn't save."); }
+    } catch (err) { note.textContent = err.message || T("common.saveFail", "Couldn't save that. Try again."); }
     btn.disabled = false;
     setTimeout(() => { note.textContent = ""; }, 4000);
   });
@@ -19427,7 +19425,7 @@
           if (ANS.data) await ansRefresh({ keepEditor: true });     // the rows below changed too
         } catch (err) {
           acts.querySelectorAll("button").forEach((x) => { x.disabled = false; });
-          basNote(err.message || T("profile.answers.failed", "Couldn't save."));
+          basNote(err.message || T("common.saveFail", "Couldn't save that. Try again."));
         }
       });
       acts.appendChild(b);
@@ -19516,10 +19514,10 @@
       if (ANS.data) ANS.data.eeo_decline = !!r.eeo_decline;
       box.checked = !!r.eeo_decline;
       basPaint();
-      note.textContent = T("aa.saved", "Saved");
+      note.textContent = T("aa.saved", "Saved.");
     } catch (err) {
       box.checked = !want;
-      note.textContent = err.message || T("profile.answers.failed", "Couldn't save.");
+      note.textContent = err.message || T("common.saveFail", "Couldn't save that. Try again.");
     }
     box.disabled = false;
     BAS.noteT = setTimeout(() => { note.textContent = ""; }, 4000);
@@ -19547,8 +19545,8 @@
     clearTimeout(BAS.noteT);
     try {
       await basSave();
-      note.textContent = T("aa.saved", "Saved");
-    } catch (err) { note.textContent = err.message || T("profile.answers.failed", "Couldn't save."); }
+      note.textContent = T("aa.saved", "Saved.");
+    } catch (err) { note.textContent = err.message || T("common.saveFail", "Couldn't save that. Try again."); }
     btn.disabled = false;
     BAS.noteT = setTimeout(() => { note.textContent = ""; }, 4000);
   });
@@ -19616,7 +19614,7 @@
     if (act === "cancel") { ANS.editing = null; ANS.adding = false; paintAnsList(ANS.data.answers || [], ANS.data.total || 0); return; }
     if (act === "delete") {
       b.disabled = true;
-      try { await api("/api/answers/delete", { key }); toast(T("mem.forgotten", "Forgotten.")); } catch (err) { b.disabled = false; toast(err.message); return; }
+      try { await api("/api/answers/delete", { key }); toast(T("mem.forgotten", "Forgotten.")); } catch (err) { b.disabled = false; toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); return; }
       await ansRefresh();
       await basRefresh();                        // the card above shows the same answers
       memLoad();
@@ -19690,7 +19688,7 @@
         ${companyAvatar(j)}
         <div class="aa-row-main"><div class="aa-t">${esc(j.title)}</div>
           <div class="aa-s"><span class="co">${esc(coName(j))}${j.location ? " · " + esc(usLocation(j.location)) : ""}</span>${aaChip(j)}</div></div>
-        <span class="aa-tag">${j.saved ? star + " " + esc(T("aa.saved", "Saved")) : j.priority ? esc(T("aa.priority", "Priority")) : ""}</span>
+        <span class="aa-tag">${j.saved ? star + " " + esc(T("aa.savedTag", "Saved")) : j.priority ? esc(T("aa.priority", "Priority")) : ""}</span>
         <span class="aa-match">${j.fit != null ? `${j.fit}%<small>${esc(T("aa.match", "match"))}</small>` : ""}</span>
         <div class="aa-act"><button class="aa-x" type="button" data-skip="${esc(j.source_id)}" title="${esc(T("aa.skipNext", "Skip this role in the next run"))}" aria-label="${esc(T("aa.skipNext", "Skip this role in the next run"))}"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>
       </div>`).join("")
@@ -19707,7 +19705,7 @@
       x.closest(".aa-row")?.remove();
       aaLoadNext();
       if (j) skipWhy({ source_id: j.source_id, title: j.title, company: j.company, location: j.location, salary: j.salary });
-    } catch (err) { x.disabled = false; toast(err.message); }
+    } catch (err) { x.disabled = false; toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); }
   });
   let AA_NEXT_T = null;
   const aaNextSoon = () => { aaSaveFocus(); clearTimeout(AA_NEXT_T); AA_NEXT_T = setTimeout(aaLoadNext, 400); };
@@ -19792,7 +19790,7 @@
     try {
       r = await api("/api/autoapply/reason", { source_id: j.source_id || "", record_id: j.record_id ?? "",
         title: j.title || "", company: j.company || "", location: j.location || "", salary: j.salary || "", reason, note: note || "" });
-    } catch (e) { swSay(esc(e.message || T("aa.fail", "Couldn't do that, try again."))); return; }
+    } catch (e) { swSay(esc(e.message || T("common.saveFail", "Couldn't save that. Try again."))); return; }
     aaPaintPrefs(r);
     AA.next = null; if (AA.board) aaLoadNext();
     if (r.ask_company) {
@@ -19832,7 +19830,7 @@
         // Agent off there are no runs to leave the company out of: Jobs marks its roles instead.
         swSay(esc((APPLY_AGENT ? T("aa.why.allDone", "You won't see {c} in Applications again.")
                                : T("aa.why.allDoneA", "Done. Roles at {c} show as Never apply on Jobs.")).replace("{c}", SW.company)), 3200);
-      } catch (err) { swSay(esc(err.message || T("aa.fail", "Couldn't do that, try again."))); }
+      } catch (err) { swSay(esc(err.message || T("common.saveFail", "Couldn't save that. Try again."))); }
     }
   });
   $("#skipWhy")?.addEventListener("keydown", e => {
@@ -19864,7 +19862,7 @@
       else if (fg) aaPaintPrefs(await api("/api/autoapply/forget", { id: fg.dataset.pfForget }));
       else return;
       AA.next = null; aaLoadNext();
-    } catch (err) { toast(err.message || T("aa.fail", "Couldn't do that, try again.")); }
+    } catch (err) { toast(err.message || T("common.saveFail", "Couldn't save that. Try again.")); }
   });
   [["#aaPfExcludeAdd", "exclude"], ["#aaPfPrioAdd", "prioritize"]].forEach(([id, list]) =>
     $(id)?.addEventListener("keydown", async e => {
@@ -19876,7 +19874,7 @@
         aaPaintPrefs(await api("/api/autoapply/company", { list, name }));
         e.target.value = "";
         AA.next = null; aaLoadNext();
-      } catch (err) { toast(err.message || T("aa.fail", "Couldn't do that, try again.")); }
+      } catch (err) { toast(err.message || T("common.saveFail", "Couldn't save that. Try again.")); }
     }));
   // "Change" goes straight to where the sponsorship answer lives (Your answers), not to the
   // profile page's card that only links there.
@@ -20078,9 +20076,9 @@
     btn.disabled = true;
     try {
       await basSave();
-      wizMsg(msg, T("aa.saved", "Saved"), "ok");
+      wizMsg(msg, T("aa.saved", "Saved."), "ok");
       setTimeout(closeResumeBox, 700);
-    } catch (err) { wizMsg(msg, err.message || T("profile.answers.failed", "Couldn't save."), "err"); }
+    } catch (err) { wizMsg(msg, err.message || T("common.saveFail", "Couldn't save that. Try again."), "err"); }
     finally { btn.disabled = false; }
   });
   document.querySelectorAll("[data-wiz=close]").forEach(b => b.addEventListener("click", () => {
@@ -20111,8 +20109,6 @@
   const impT = (k, f, vars) => uplT([k, f], vars);
   function impNotes(s) {
     const out = [];
-    if (s.hidden) out.push(OT("upl.hidden", "This file has hidden text I ignored."));
-    if (s.instructions) out.push(OT("upl.instr", "It also has lines written as orders to an AI, which I ignored."));
     if (s.masked && s.masked.length) out.push(uplT(["upl.masked", "I hid {what} in it before reading it, and I won't use it."],
       { what: uplJoin(s.masked.map((k) => uplT(UPL_PII[k] || ["", k]))) }));
     if (s.truncated) out.push(OT("upl.long", "It is long, so I read the first part only."));
@@ -20130,7 +20126,7 @@
   }
   function impFailLine(r) {
     if (r && (r.reason === "document_daily_limit" || r.reason === "document_too_long")) return uplFailLine(r);
-    return OT("upl.failed", "I couldn't do that just now. Nothing was changed. Try again in a moment.");
+    return OT("upl.failed", "I couldn't do that just now. Try again in a moment.");
   }
   function impClear(ui) {
     if (ui.box) { ui.box.innerHTML = ""; ui.box.hidden = true; }
@@ -20231,7 +20227,7 @@
       return;
     }
     if (first && ui.first) { impClear(ui); ui.first(up, rev, notes); return; }
-    ui.say([OT("upl.revProfile", "Here is exactly what I'd add to your profile. Turn off anything you don't want, then Save. Nothing changes until you do.")].concat(notes), "note");
+    ui.say([OT("upl.revProfile", "Here is what I'd add to your profile. Turn off anything you don't want, then Save.")].concat(notes), "note");
     ui.reviewing && ui.reviewing(true);
     const box = ui.box;
     box.innerHTML = ""; box.hidden = false;
@@ -20434,7 +20430,7 @@
   async function stratDeleteById(id) {
     if (!window.confirm(ST("strat.deleteConfirm", "Delete this saved search?"))) return;
     try { await apiMethod(`/api/strategies/${id}`, "DELETE"); }
-    catch (err) { toast(err.message); return; }
+    catch (err) { toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); return; }
     if (STRAT_ACTIVE === id) stratDeactivate();
     await stratLoad();
   }
@@ -20548,7 +20544,7 @@
       stratCloseForm();
       await stratLoad();
       if (STRAT_FORM_MODE !== "rename") paintStratNew({ count: 0, jobs: [] });
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); }
   });
   $("#stratUpdate")?.addEventListener("click", async (e) => {
     if (!STRAT_ACTIVE) return;
@@ -20557,13 +20553,13 @@
       await stratLoad();
       const b = e.currentTarget; const was = b.textContent;
       b.textContent = ST("strat.updated", "Updated"); setTimeout(() => { b.textContent = was; }, 1500);
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); }
   });
   $("#stratRename")?.addEventListener("click", () => stratOpenForm("rename"));
   $("#stratDefault")?.addEventListener("click", async () => {
     if (!STRAT_ACTIVE) return;
     try { await apiMethod(`/api/strategies/${STRAT_ACTIVE}/default`, "POST", {}); await stratLoad(); }
-    catch (err) { toast(err.message); }
+    catch (err) { toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); }
   });
   $("#stratClear")?.addEventListener("click", () => {
     const dd = $("#jfSavesDD"); if (dd) dd.open = false;
@@ -20585,7 +20581,7 @@
     if (!STRAT_ACTIVE) return;
     let urls = [];
     try { urls = (await api(`/api/strategies/${STRAT_ACTIVE}/open-urls`)).urls || []; }
-    catch (err) { toast(err.message); return; }
+    catch (err) { toast(err.message || I18N.t("common.failed", "That didn't work. Try again.")); return; }
     const box = $("#stratLinks");
     if (box) {
       box.hidden = !urls.length;
@@ -20661,9 +20657,9 @@
     return r.json();
   }
   function orbLabels() {
-    return { assistant: OT("orb.name", "Maud"), waiting: OT("orb.waitingN", "{n} things wait on you"),
-             mute: OT("orb.mute", "Mute sounds"), unmute: OT("orb.unmute", "Turn sounds on"),
-             off: OT("orb.off", "Hide Maud"), reset: OT("orb.reset", "Put back in the corner") };
+    return { assistant: OT("orb.name", "Maud"), waiting: OT("orb.waitingN", "{n} waiting for you"), waitingOne: OT("orb.waitingOne", "1 thing waiting for you"),
+             mute: OT("orb.mute", "Mute Maud"), unmute: OT("orb.unmute", "Unmute Maud"),
+             off: OT("orb.off", "Hide Maud"), reset: OT("orb.reset", "Move to the corner") };
   }
   function orbAutofillBar() {
     const bar = $("#bbFill");
@@ -22889,7 +22885,7 @@ async function tourPrep(d) {
       if (typeof orbWriting === "function") orbWriting(+1);
       let st = null;
       try { st = await api("/api/cv/live/keyword/add_many", { terms, declined }); }
-      catch (err) { toast(err.message || T("asks.fail", "That did not work just now.")); st = null; }
+      catch (err) { toast(err.message || T("asks.wordsFail", "Couldn't add those words. Try again.")); st = null; }
       finally { if (typeof orbWriting === "function") orbWriting(-1); }
       terms.forEach((t) => KW_BUSY.delete(askLow(t)));
       if (!st) { asksRepaint(); return; }
@@ -22917,9 +22913,9 @@ async function tourPrep(d) {
     const writes = choice !== "decline" && typeof orbWriting === "function";
     if (writes) orbWriting(+1);
     try { st = await api("/api/session/action", { token: p.token, choice: choice === "decline" ? "decline" : p.choice }); }
-    catch (err) { toast(err.message || T("asks.fail", "That did not work just now.")); return false; }
+    catch (err) { toast(err.message || T("common.failed", "That didn't work. Try again.")); return false; }
     finally { if (writes) orbWriting(-1); }
-    if (st && st.action_ok === false) toast(chatText(st.action_error || T("asks.fail", "That did not work just now.")));
+    if (st && st.action_ok === false) toast(chatText(st.action_error || T("common.failed", "That didn't work. Try again.")));
     if (st) applyState(st);
     return !!(st && st.action_ok);
   }
@@ -22955,8 +22951,8 @@ async function tourPrep(d) {
     const t = el("span", "bb-fill-text is-whole");
     if (b.kind === "skills") {
       const names = C.orList(b.terms.map(unDash), T("asks.or", "or"));
-      t.textContent = (co ? T("asks.bubbleAt", "Have you used {skills}? Tap to add it to your {co} resume.").replace("{co}", co)
-        : T("asks.bubble", "Have you used {skills}? Tap to add it to your resume.")).replace("{skills}", names);
+      t.textContent = (co ? T("asks.bubbleAt", "Have you used {skills}? Click one to add it to your {co} resume.").replace("{co}", co)
+        : T("asks.bubble", "Have you used {skills}? Click one to add it to your resume.")).replace("{skills}", names);
     } else if (b.choice === "build_two") {
       t.textContent = co ? T("asks.bubbleProjAt", "Build two small projects for your {co} resume?").replace("{co}", co)
         : T("asks.bubbleProj", "Build two small projects for your resume?");
@@ -23171,14 +23167,14 @@ async function tourPrep(d) {
       btn = { label: OT("orb.bg.open", "Open"), run: () => bgJobAct() };
     } else if (info.busy) {
       text = (info.line && /\w/.test(info.line)) ? info.line
-        : BG_BUILD.answered ? OT("orb.bg.reading", "Reading your answer...") : OT("orb.bg.loading", "Reading the job..."); spin = true;
+        : BG_BUILD.answered ? OT("orb.bg.reading", "Reading your answer…") : OT("orb.bg.loading", "Reading the job…"); spin = true;
     } else if (info.ask) {
       // a real question: the updates stop and the bubble asks it, with a box to answer in
       const q = bgQuestion() || info.ask;
       text = bgSentences(q, 240);
       ask = true;
     } else {
-      text = OT("orb.bg.loading", "Reading the job...");
+      text = OT("orb.bg.loading", "Reading the job…");
       spin = true;
     }
     const decline = ask && document.querySelector("#declineRequiredAction button");
@@ -23337,7 +23333,7 @@ async function tourPrep(d) {
   async function orbApplyRecord(id) {
     let item = null;
     try { item = await api(`/api/autoapply/item/${id}`); }
-    catch (err) { toast(err.message || T("aa.fail", "Couldn't do that, try again.")); return; }
+    catch (err) { toast(err.message || T("common.failed", "That didn't work. Try again.")); return; }
     await aaSilentApprove(id, item);
     await aaFill(id, { item });
   }
@@ -23433,36 +23429,8 @@ async function tourPrep(d) {
   // it is one of the Orb's nudges instead, under the same daily cap.
   function orbOwnsNudges() { return !!(ORB.on && ORB.cfg && ORB.cfg.nudges); }
 
-  // ---- the chat: the existing assistant, with what is waiting first and suggested questions
-  function orbSuggest(listed, skip) {
-    chat.querySelectorAll(".orb-suggest").forEach((x) => x.remove());     // one row of them, the newest
-    // (2026-12-17, Kofi: "'which jobs should I apply to' is not a smart question") the follow-ups
-    // are the questions a student comes with: jobs that sponsor, STEM OPT jobs, practice; three at most
-    const qs = [...(listed ? [] : [["waiting", OT("orb.q.waiting", "What's waiting on me?")]]),
-                ["sponsors", OT("orbChat.chip.sponsors", "How do I find jobs that sponsor visas?")],
-                ["stemopt", OT("orbChat.chip.stemOpt", "How do I find STEM OPT jobs?")],
-                ["practice", OT("orb.q.practice", "Practice for my next interview")],
-                ["how", OT("orb.q.how", "How do you work?")]].filter(([id]) => id !== skip).slice(0, 3);
-    if (orbAutofillBar()) qs.unshift(["why", OT("orb.q.why", "Why did you fill this?")]);
-    const wrap = el("div", "agent-acts orb-suggest");
-    qs.forEach(([id, label]) => {
-      const b = el("button", "btn btn-sm btn-ghost");
-      b.type = "button"; b.textContent = label;
-      b.addEventListener("click", () => { wrap.remove(); orbAsk(id, label); });
-      wrap.appendChild(b);
-    });
-    chat.appendChild(wrap); chat.scrollTop = chat.scrollHeight;
-  }
-  // The Orb's own questions are answered by the engine from the data here, with no AI call
-  // (orb/rules.py orb_question): the same answer typed or pressed.
-  async function orbAsk(id, label) {
-    if (id !== "why") { agentAsk(label); return; }
-    bubble("user", esc(label));
-    const bar = $("#bbFill");
-    const said = (bar && bar.querySelector(".bb-details-box")) ? bar.querySelector(".bb-details-box").textContent : "";
-    bubble("agent", esc(OT("orb.why", "I filled each field from your saved profile and your resume for this job. Where I was not sure, I left it for you and the pointer shows it. Press Submit on the site to send it."))
-      + (said ? "<br><br>" + esc(said).replace(/\n/g, "<br>") : ""));
-  }
+  // ---- the chat: the existing assistant, with what is waiting first (no suggestion chips under
+  // her answers: the chat shows only the conversation, 2026-12-24)
   async function orbOpenChat(o) {
     // (2026-12-01, the owner) an application open in the Browser: the Orb takes you straight back
     // to it (its resume chat, the Browser showing the application), no list in between (o.chat
@@ -23491,7 +23459,6 @@ async function tourPrep(d) {
       bubble("agent", esc(list.length === 1 ? OT("orb.oneWaits", "One thing waits on you:") : OT("orb.fewWait", "Here is what waits on you:")));
       orbItems(list, Math.max(0, (ORB.count || 0) - list.length));
     }
-    orbSuggest(list.length > 0);
   }
   // "mute" / "unmute" typed in the chat: handled here, no AI call
   function orbMuteCmd(text) {
@@ -23721,7 +23688,7 @@ async function tourPrep(d) {
     const last = chat.lastElementChild;
     if (last && last.classList.contains("msg-help")) return;
     const m = el("div", "msg agent msg-greet msg-help");
-    m.innerHTML = `<div class="msg-bubble msg-flow">${esc(OT("help.greet", "What can I help with? Ask anything about the app, or talk to a person on our team."))}</div>`;
+    m.innerHTML = `<div class="msg-bubble msg-flow">${esc(OT("help.greet", "Hi, I'm Maud. What can I help with? I can also connect you to our team."))}</div>`;
     chat.appendChild(m);
     HELPQ.history = [];
     supportConnectBtn(m, "human_requested");
@@ -23840,7 +23807,7 @@ async function tourPrep(d) {
     if (supportTalking() || chat.querySelector(".msg.user, .msg-greet")) return;
     const C = window.OrbChatCore;
     const m = el("div", "msg agent msg-greet");
-    m.innerHTML = `<div class="msg-bubble msg-flow">${esc(C ? OT(C.GREET[0], C.GREET[1]) : OT("orbChat.greet", "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"))}</div>`;
+    m.innerHTML = `<div class="msg-bubble msg-flow">${esc(C ? OT(C.GREET[0], C.GREET[1]) : OT("orbChat.greet", "Hi, I'm Maud. What can I help with?"))}</div>`;
     chat.prepend(m);
   }
   function miniChip(id, label) {
@@ -24781,7 +24748,7 @@ async function tourPrep(d) {
     t.classList.add("show");
     clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.remove("show"), 4000);
   }
-  shell.onCrashNotice?.(() => note(T("crash.reloaded", "Something went wrong, SponsorJobs reloaded.")));
+  shell.onCrashNotice?.(() => note(T("crash.reloaded", "Something went wrong, so SponsorJobs reloaded.")));
   const box = $("#crashAsk");
   if (!box) return;
   let busy = false;

@@ -181,7 +181,7 @@ class StrategyStore:
                now: datetime | None = None) -> dict:
         name = (name or "").strip()
         if not name:
-            raise ValueError("a strategy needs a name")
+            raise ValueError("Give your search a name.")
         ts = _now_iso(now)
         f = normalize_filters(filters)
         c = self._conn

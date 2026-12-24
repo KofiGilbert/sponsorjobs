@@ -105,6 +105,6 @@ def test_the_pop_up_is_the_apps_pop_up_card_with_plain_words():
     assert "Send report" in box and "Not now" in box
     js = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     page = js[js.index("(function crashAsk()"):]
-    assert "Something went wrong, SponsorJobs reloaded." in page
+    assert "Something went wrong, so SponsorJobs reloaded." in page
     for text in (box, page):
         assert not re.search("[–—]", text) and " CV" not in text and "résumé" not in text

@@ -201,7 +201,7 @@ def test_put_back_of_an_unknown_cut_is_refused_plainly(tmp_path):
     s = WebIntake(JD, "x", FakeLLM(), ConversationMemory(":memory:"), CVRecords(":memory:"),
                   tmp_path, jobname="cv", palace_dir=tmp_path / "p")
     out = s.put_back("nope")
-    assert out["put_back_ok"] is False and "no longer on this page" in out["put_back_error"]
+    assert out["put_back_ok"] is False and "no longer here" in out["put_back_error"]
 
 
 CUT = "Cutbullet Plumcrestwater built the nightly loader for the treasury desk."

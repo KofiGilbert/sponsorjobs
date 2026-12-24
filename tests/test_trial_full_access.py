@@ -297,7 +297,7 @@ def test_trial_chat_used_is_its_own_reason_end_to_end(client, monkeypatch):
     msg, reason, _ = bc.BrokerLLM._error(err(402, {"error": "x", "reason": "trial_chat_used",
                                                     "tier": "free", "access": "trial"}))
     assert reason == "trial_chat_used" and msg == bc.TRIAL_CHAT_USED_TEXT
-    assert not re.search("[–—]", msg) and "resume" in msg.lower()
+    assert not re.search("[–—]", msg) and "Maud" in msg
     # Maud's request parse passes it up (no silent fallback to the rules) ...
     from llm.broker_client import BrokerUnavailable
     import agent.home as H
@@ -321,11 +321,11 @@ def test_maud_says_chat_is_used_up_in_one_line_with_see_plans():
     ww = APP_JS.split("async function withWorking(fn, label) {", 1)[1][:900]
     assert 'if (e.reason === "trial_chat_used") chatUsedBubble();' in ww
     fn = APP_JS.split("function chatUsedBubble() {", 1)[1][:900]
-    assert 'T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")' in fn
+    assert 'T("trial.chatUsed", "Choose a plan to keep chatting with Maud.")' in fn
     assert 'T("outage.upgrade.btn", "See plans")' in fn and 'window.__trialGo("plans")' in fn
     # never the full-screen outage: there is no OUTAGE entry for it, and showOutage stops there
     assert "trial_chat_used:" not in APP_JS.split("const OUTAGE = {", 1)[1].split("};", 1)[0]
-    assert EN["trial.chatUsed"].count(".") == 2
+    assert EN["trial.chatUsed"].count(".") == 1
 
 
 def test_new_trial_words_have_no_dashes_and_say_resume():

@@ -146,7 +146,7 @@
     "question": "maud keeps making a sound, how do i turn that off",
     "expect": "answer",
     "must_contain_any": [
-      "Mute sounds",
+      "Mute Maud",
       "Maud's sounds"
     ],
     "must_not_contain_any": [],

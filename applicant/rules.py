@@ -215,11 +215,12 @@ def add_rule(st: Store, action: str, its, scope_kind: str = S.ALL, scope_value: 
     action = str(action or "")
     its = [str(i) for i in (its or []) if str(i or "").strip()]
     if action not in ACTIONS:
-        raise ValueError(f"unknown action {action!r}")
+        raise ValueError("Couldn't save that choice. Try again.")
     if (action in PAIR) != (len(its) == 2) or not its or len(its) > 2 or len(set(its)) != len(its):
-        raise ValueError("show, hide and lead name one item; prefer and apart name two")
+        raise ValueError("Pick two roles or projects for this choice." if action in PAIR
+                         else "Pick one role or project for this choice.")
     if scope_kind not in S.SCOPE_KINDS:
-        raise ValueError(f"unknown scope {scope_kind!r}")
+        raise ValueError("Couldn't save that choice. Try again.")
     scope_value = "" if scope_kind == S.ALL else str(scope_value or "")
     if source not in SOURCES:
         source = "builder"
@@ -258,16 +259,16 @@ def update_rule(st: Store, rid, *, action: str | None = None, scope_kind: str | 
     sets: dict = {}
     if action is not None:
         if action not in ACTIONS or (action in PAIR) != (len(r["items"]) == 2):
-            raise ValueError("that action does not fit this choice")
+            raise ValueError("Couldn't save that choice. Try again.")
         sets["action"] = action
     if scope_kind is not None:
         if scope_kind not in S.SCOPE_KINDS:
-            raise ValueError(f"unknown scope {scope_kind!r}")
+            raise ValueError("Couldn't save that choice. Try again.")
         sets["scope_kind"] = scope_kind
         sets["scope_value"] = "" if scope_kind == S.ALL else str(scope_value or "")
     if status is not None:
         if status not in (ACTIVE, PAUSED):
-            raise ValueError("a choice is active or paused")
+            raise ValueError("Couldn't save that choice. Try again.")
         sets["status"] = status
         _set_auto_paused(st, [i for i in _auto_paused(st) if i != int(rid)])
     if not sets:

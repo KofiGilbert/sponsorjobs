@@ -267,7 +267,7 @@ function e(tag, cls, kids, extra) {
     eq(C.chipsShown(null, {}), []);
   });
   await test("(Annalisa) Maud's opening line tops a help conversation until the person says something, once", () => {
-    const G = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
+    const G = "Hi, I'm Maud. What can I help with?";
     eq(C.GREET, ["orbChat.greet", G]);
     eq(C.greet([], { convo: "none" }), [{ k: "greet", role: "agent", text: G, btns: [], greet: true }]);
     eq(C.greet([], { convo: "assistant", text: "Hallo!" })[0].text, "Hallo!", "in the app's language");
@@ -628,7 +628,7 @@ function e(tag, cls, kids, extra) {
     eq((await events()).filter((x) => x.kind !== "hover"), [], "and nothing in the Orb reacts");
   });
   // ---- (2026-12-17, Kofi: "Is this how we designed Annalisa?") the opening line and the starter chips
-  const GREET = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
+  const GREET = "Hi, I'm Maud. What can I help with?";
   const STARTERS = [{ id: "sponsors", label: "How do I find jobs that sponsor visas?", starter: true },
                     { id: "stemOpt", label: "How do I find STEM OPT jobs?", starter: true },
                     { id: "tailorHow", label: "How do I tailor my resume?", starter: true },

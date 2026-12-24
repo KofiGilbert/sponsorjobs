@@ -1150,8 +1150,7 @@ def _make_llm():
         if not _broker_reachable():
             raise Unavailable(
                 "service_down",
-                "SponsorJobs' AI is briefly unavailable. Check your connection and try again in a "
-                "minute.")
+                "SponsorJobs can't connect right now. Try again in a minute.")
         tok = _account_token()
         if not tok:
             # The hosted broker accepts accounts only, never the dev header. Without a token
@@ -1159,8 +1158,7 @@ def _make_llm():
             # (seen 2026-10-07 when the sign-up limit was hit). Say what happened instead.
             raise Unavailable(
                 "no_account",
-                "SponsorJobs could not set up your account just now (too many new sign-ups from "
-                "this network today, or the service is busy). Try again in a while.")
+                "Couldn't set up your account. Try again in a while.")
         return BrokerLLM(model=os.environ.get("RESUME_AGENT_MODEL"), auth_token=tok)
     provider = _ai_provider()
     if provider == "openai":
@@ -1188,8 +1186,7 @@ def _make_byo_llm(provider: str):
     the key through `_cred`, so a key held by App Lock (encrypted at rest) is found when unlocked.
     The official edition never runs on a saved key (2026-12-08)."""
     if _official():
-        raise Unavailable("service_down", "SponsorJobs' AI is briefly unavailable. Try again in a "
-                                          "minute.")
+        raise Unavailable("service_down", "SponsorJobs can't connect right now. Try again in a minute.")
     key = _cred(_PROVIDER_KEY[provider])
     if not key:
         raise Unavailable(
@@ -1214,10 +1211,10 @@ PLAN_RECORDED_USED_LINE = "You've used this month's {n} practice interviews. The
 # None left (or no plan or trial) and not enough credit for one (2026-12-23): the top-up pop-up
 # opens with what it uses; this is the line on the screen behind it.
 RECORDED_CREDIT_LINE = "Add credit to start this practice interview."
-PLAN_BUILDS_USED_LINE = "You've used this month's {n} project builds. They reset on {date}."
+PLAN_BUILDS_USED_LINE = "You've used this month's project builds. More on {date}."
 # The free trial's 1 project build of its own (2026-12-10), apart from its 3 resumes. Out of it: the
 # trial's line and "See plans", like the trial's recorded practice interview.
-TRIAL_BUILD_USED_LINE = "You've used your trial project build. Plans include 3 or 6 a month."
+TRIAL_BUILD_USED_LINE = "You've used your trial project build."
 # What each paid tier includes a month, for a broker reply that does not say (never shown alone).
 _PLAN_RECORDED = {"student": 20, "standard": 20, "pro": 40}
 _PLAN_BUILDS = {"student": 3, "standard": 3, "pro": 6}
@@ -2181,7 +2178,7 @@ def _session_gate():
         if _extension_call_shape():
             return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
                                      "Connections.", "reason": "not_paired"}), 403
-        return jsonify({"error": "SponsorJobs only takes requests from its own window."}), 403
+        return jsonify({"error": "Close and reopen SponsorJobs, then try again."}), 403
     token = _session_token()
     if not token:
         return None
@@ -2197,7 +2194,7 @@ def _session_gate():
         # or a key from another install. The popup and the fill panel say "Pair with the app".
         return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
                                  "Connections.", "reason": "not_paired"}), 403
-    return jsonify({"error": "SponsorJobs only takes requests from its own window.",
+    return jsonify({"error": "Close and reopen SponsorJobs, then try again.",
                     "reason": "no_session"}), 403
 
 
@@ -2218,7 +2215,7 @@ def _guard_local_and_lock():
        window and the shell itself can use the engine."""
     host = (request.host or "").rsplit(":", 1)[0].lower().strip("[]")
     if host and host not in ("127.0.0.1", "localhost", "::1"):
-        return jsonify({"error": "SponsorJobs only serves the local app on this machine."}), 403
+        return jsonify({"error": "Close and reopen SponsorJobs, then try again."}), 403
     refused = _session_gate()
     if refused is not None:
         return refused
@@ -2786,7 +2783,7 @@ def record_meta(rid: int):
     recs = _records()
     try:
         if recs.get(rid) is None:
-            return jsonify({"error": f"No application {rid}."}), 404
+            return jsonify({"error": "That application is no longer here."}), 404
         if "name" in b:
             name = str(b.get("name") or "").strip()
             if not name:
@@ -2879,13 +2876,13 @@ def record_detail(rid):
 def record_status(rid):
     status = (request.json or {}).get("status", "ready")
     if status not in ("ready", "applied"):
-        return jsonify({"error": "status must be 'ready' or 'applied'"}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     from submit.tracker import stage_patch
     recs = _records()
     try:
         rec = recs.get(rid)
         if rec is None:                # clean 404, not a leaky 400 from merge_data's KeyError
-            return jsonify({"error": f"No application {rid}."}), 404
+            return jsonify({"error": "That application is no longer here."}), 404
         # Route through the tracker so marking "applied" also arms the follow-up nudge (and
         # "ready" clears it) -- one code path shared with the funnel's /stage endpoint.
         cur = _record_data(rec)
@@ -2920,7 +2917,7 @@ def record_stage(rid):
     try:
         rec = recs.get(rid)
         if rec is None:
-            return jsonify({"error": f"No application {rid}."}), 404
+            return jsonify({"error": "That application is no longer here."}), 404
         data = recs.merge_data(rid, stage_patch(_record_data(rec), stage, _now_iso()))
     finally:
         recs.close()
@@ -4225,7 +4222,7 @@ def record_variant(rid: int):
     b = request.json or {}
     rec = _get_record(rid)
     if rec is None:
-        return jsonify({"error": f"No application {rid}."}), 404
+        return jsonify({"error": "That application is no longer here."}), 404
     try:
         jd = str(json.loads(rec.get("data") or "{}").get("jd_text") or "").strip()
     except (TypeError, ValueError):
@@ -6365,7 +6362,7 @@ def jobs_scope_set():
     until they change it; "" goes back to following their sponsorship answer."""
     v = str((request.json or {}).get("scope") or "").strip().lower()
     if v not in ("", "sponsors", "all"):
-        return jsonify({"error": "scope must be sponsors, all, or blank"}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     _set_prefs({"jobs_scope": v})
     return jsonify(_jobs_scope_state())
 
@@ -6896,7 +6893,7 @@ def profile_photo_set():
         return jsonify({"error": "Choose a PNG, JPEG, WebP or GIF image."}), 400
     data = f.read(6 * 1024 * 1024 + 1)
     if len(data) > 6 * 1024 * 1024:
-        return jsonify({"error": "That image is over 6 MB. Pick a smaller one."}), 400
+        return jsonify({"error": "That photo is too large. Pick a smaller one."}), 400
     for ext in _PHOTO_TYPES.values():
         _PHOTO.with_suffix(ext).unlink(missing_ok=True)
     _DATA.mkdir(parents=True, exist_ok=True)
@@ -7465,8 +7462,7 @@ def profile_sections_save():
     its per-turn autosave would silently overwrite these edits (the same overwrite
     class as the extractor-echo bug)."""
     if _SESSION.get("s") is not None:
-        return jsonify({"error": "Finish or close the resume you're building first, "
-                                 "its autosave would overwrite these edits."}), 409
+        return jsonify({"error": "Close the resume you're building first, then try again."}), 409
     _save_sections(request.json or {})
     return profile_view()
 
@@ -7684,8 +7680,7 @@ def profile_details_save():
     missing, so the step re-asks only that. Refused while a resume session is open, like
     /api/profile/sections: its autosave would overwrite the edit."""
     if _SESSION.get("s") is not None:
-        return jsonify({"error": "Finish or close the resume you're building first, "
-                                 "its autosave would overwrite these edits."}), 409
+        return jsonify({"error": "Close the resume you're building first, then try again."}), 409
     import copy
     b = request.json or {}
     mem = _memory()
@@ -8910,7 +8905,7 @@ def autofill_email_step():
     b = (request.get_json(silent=True) or {}) if request.method == "POST" else {}
     host = _email_step_host(b.get("host") or request.args.get("host"))
     if not host:
-        return jsonify({"ok": False, "error": "Which site?"}), 400
+        return jsonify({"ok": False, "error": "Couldn't save that. Try again."}), 400
     sites = dict(_prefs().get("email_step_sites") or {})
     if request.method == "POST":
         choice = str(b.get("choice") or "")
@@ -10109,8 +10104,7 @@ def onboarding_background():
     autosave would overwrite this)."""
     import copy
     if _SESSION.get("s") is not None:
-        return jsonify({"error": "Finish or close the resume you're building first, "
-                                 "its autosave would overwrite these edits."}), 409
+        return jsonify({"error": "Close the resume you're building first, then try again."}), 409
     got = _ob_background(request.json or {})
     if not (got["experience"] or got["education"] or got["skills"]):
         return jsonify({"error": "Add a job, a school or a skill first."}), 400
@@ -10169,7 +10163,7 @@ def brain_conflicts_settle():
     library, the prefs the extension fills from, a value said in chat). Returns the card."""
     b = request.json or {}
     if str(b.get("key") or "") != "@salary":
-        return jsonify({"error": "Which answer?"}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     if not _settle_salary(b.get("value")):
         return jsonify({"error": "Enter your yearly salary as a number, like 120000."}), 400
     return jsonify(_basics_payload())
@@ -10185,7 +10179,7 @@ def record_screening_save(rid: int):
     try:
         idx = int(b.get("index"))
     except (TypeError, ValueError):
-        return jsonify({"error": "Which answer?"}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     ans = str(b.get("answer") or "").strip()[:4000]
     recs = _records()
     try:
@@ -10195,7 +10189,7 @@ def record_screening_save(rid: int):
         data = _record_data(rec)
         scr = [dict(x) for x in (data.get("screening") or []) if isinstance(x, dict)]
         if not 0 <= idx < len(scr):
-            return jsonify({"error": "Which answer?"}), 400
+            return jsonify({"error": "Couldn't save that. Try again."}), 400
         scr[idx]["answer"] = ans
         scr[idx]["edited"] = True
         recs.merge_data(rid, {"screening": scr})
@@ -10468,7 +10462,7 @@ def github_disconnect():
               "manage_url": github_app.manage_url(BROKER_URL)}
     if not out.get("ok"):
         answer["reason"] = out.get("reason") or "error"
-        answer["message"] = "Disconnected here; remove access on GitHub too."
+        answer["message"] = "Disconnected. To end access, remove the app on GitHub."
     return jsonify(answer)
 
 
@@ -11108,7 +11102,7 @@ def memory_forget():
     b = request.json or {}
     token = str(b.get("id") or "")
     if not token:
-        return jsonify({"error": "Which one?"}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     if token.startswith("contact:") and _SESSION.get("s") is not None:
         pass   # the live session is cleared too (_clear_identity)
     n = _forget(token, chat=bool(b.get("chat")))
@@ -11131,7 +11125,7 @@ def memory_noted():
     try:
         fid = int(b.get("fact"))
     except (TypeError, ValueError):
-        return jsonify({"error": "Which one?"}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     rows = st.q("SELECT * FROM fact WHERE id=? AND person='default'", (fid,))
     if not rows:
         return jsonify({"error": "That one is settled already."}), 404
@@ -11202,7 +11196,7 @@ def memory_confirm():
     try:
         fid = int((request.json or {}).get("fact"))
     except (TypeError, ValueError):
-        return jsonify({"error": "Which one?"}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     if st is None or _P.confirm_fact(st, fid) is None:
         return jsonify({"error": "That one is settled already."}), 404
     return _nostore(jsonify(_memory_page_payload()))
@@ -11272,13 +11266,13 @@ def memory_answer():
         _merge_prefs({"accept_required_terms": "ask" if value == "ask" else "always"})
     elif key == "relocate":
         if value not in ("Yes", "No"):
-            return jsonify({"error": "Yes or No?"}), 400
+            return jsonify({"error": "Couldn't save that. Try again."}), 400
         wa = _work_auth()
         wa["relocate"] = value
         _merge_prefs({"work_auth": wa})
     elif key in {k for k, *_ in _P.ANSWERS} or key == "@over_18":
         if key == "@over_18" and value not in ("Yes", "No"):
-            return jsonify({"error": "Yes or No?"}), 400
+            return jsonify({"error": "Couldn't save that. Try again."}), 400
         lib = _answer_lib()
         try:
             _save_answer(lib, _K.get(key).ask, value, via="memory_page")
@@ -11294,14 +11288,14 @@ def memory_answer():
         try:
             row = next((r for r in lib.list() if r.get("key") == key[3:]), None)
             if not row or not str(row.get("question") or "").startswith(legalai.BG_PREFIX):
-                return jsonify({"error": "Which answer?"}), 400
+                return jsonify({"error": "Couldn't save that. Try again."}), 400
             lib.save(str(row["question"]), value, "you")
         finally:
             lib.close()
     elif key.startswith("contact:"):
         fld = key.split(":", 1)[1]
         if fld not in IDENTITY_KEYS:
-            return jsonify({"error": "Which detail?"}), 400
+            return jsonify({"error": "Couldn't save that. Try again."}), 400
         _save_identity_fields({fld: value})
     else:
         return jsonify({"error": "That answer is edited under Other answers."}), 400
@@ -11320,8 +11314,7 @@ def memory_career_forget():
     resume is being built (its autosave would bring it back)."""
     from applicant.migrate import _profile_items
     if _SESSION.get("s") is not None:
-        return jsonify({"error": "Finish or close the resume you're building first, "
-                                 "its autosave would bring this back."}), 409
+        return jsonify({"error": "Close the resume you're building first, then try again."}), 409
     b = request.json or {}
     sec = str(b.get("sec") or "")
     view = profile_view().get_json()
@@ -11350,7 +11343,7 @@ def memory_career_forget():
     elif sec == "skills_input":
         state[sec] = []
     else:
-        return jsonify({"error": "Which part?"}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     before, after = _save_sections(state)
     pst = _profile_brain()
     if pst is not None:
@@ -12277,7 +12270,7 @@ def projects_start():
             p["repo_private"] = True
             gh.update(ok=True, url=p["repo_url"], issues=int(res.get("issues") or 0))
         else:
-            gh["error"] = res.get("error") or "GitHub wouldn't create the repo."
+            gh["error"] = "GitHub didn't accept that. Try again."
     projects = _load_projects()
     projects.append(p)
     _save_projects(projects)
@@ -12451,20 +12444,20 @@ def _publish_ai_prepare(token: str, p: dict):
     if not p.get("repo_full_name"):
         made = G.create_private_repo(token, p)
         if not made.get("ok"):
-            return jsonify({"error": made.get("error") or "GitHub wouldn't create the repo."}), 400
+            return jsonify({"error": "GitHub didn't accept that. Try again."}), 400
         fields = {"repo_url": made.get("url", ""), "repo_full_name": made["full_name"], "repo_private": True}
         p.update(fields)
         _update_project(p["id"], lambda x: x.update(fields))   # kept even if the push below fails
     if "readme_credit_pushed" not in p:   # the files never reached GitHub: one commit now
         pushed = G.push_files(token, p["repo_full_name"], files, "Initial version, built with an AI pair-programmer")
         if not pushed.get("ok"):
-            return jsonify({"error": pushed.get("error") or "GitHub wouldn't take the files."}), 400
+            return jsonify({"error": "GitHub didn't accept that. Try again."}), 400
         p["readme_credit_pushed"] = want
     elif bool(p.get("readme_credit_pushed")) != want:
         readme = next((f["content"] for f in files if f["path"] == "README.md"), "")
         if not G.update_file(token, p["repo_full_name"], "README.md", readme,
                              "Update README" if want else "README: drop the AI pair-programmer line"):
-            return jsonify({"error": "GitHub wouldn't update the README. Try again."}), 400
+            return jsonify({"error": "GitHub didn't accept that. Try again."}), 400
         p["readme_credit_pushed"] = want
     return None
 
@@ -12686,7 +12679,7 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
         if not full:
             made = G.create_private_repo(token, cur)
             if not made.get("ok"):
-                progress(state="failed", stage="push", error=made.get("error") or "GitHub wouldn't create the repo.",
+                progress(state="failed", stage="push", error="GitHub didn't accept that. Try again.",
                          tokens=meter.as_dict(), finished=time.time())
                 return
             full = made["full_name"]
@@ -12694,7 +12687,7 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
                                                     repo_private=True))
         pushed = G.push_files(token, full, files, "Initial version, built with an AI pair-programmer")
         if not pushed.get("ok"):
-            progress(state="failed", stage="push", error=pushed.get("error") or "GitHub wouldn't take the files.",
+            progress(state="failed", stage="push", error="GitHub didn't accept that. Try again.",
                      tokens=meter.as_dict(), finished=time.time())
             return
         credit = any(f["path"] == "README.md" and PB.AI_LINE in f["content"] for f in files)
@@ -13286,7 +13279,7 @@ def preps_cheatsheet_docx(pid):
     from tailoring.docx_export import build_cheatsheet_docx
     p = next((x for x in _load_preps() if x.get("id") == pid), None)
     if not p:
-        return jsonify({"error": "Prep not found."}), 404
+        return jsonify({"error": "This interview prep is no longer here. Start a new one."}), 404
     out = build_cheatsheet_docx(p, WORKDIR / f"cheatsheet-{pid}.docx")
     resp = send_file(out, download_name="interview-cheat-sheet.docx", max_age=0,
                      mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
@@ -13308,7 +13301,7 @@ def preps_coach(pid):
     tightened version built from their material. Stateless, and strictly pre-interview practice."""
     p = next((x for x in _load_preps() if x.get("id") == pid), None)
     if not p:
-        return jsonify({"error": "Prep not found."}), 404
+        return jsonify({"error": "This interview prep is no longer here. Start a new one."}), 404
     b = request.json or {}
     answer = str(b.get("answer") or "").strip()
     if not answer:
@@ -13336,7 +13329,7 @@ def preps_readiness(pid):
     """End of a mock session: an honest overall readiness read across all their answers."""
     p = next((x for x in _load_preps() if x.get("id") == pid), None)
     if not p:
-        return jsonify({"error": "Prep not found."}), 404
+        return jsonify({"error": "This interview prep is no longer here. Start a new one."}), 404
     answers = [{"q": str(a.get("q") or ""), "a": str(a.get("a") or "")}
                for a in ((request.json or {}).get("answers") or []) if str(a.get("a") or "").strip()]
     if not answers:
@@ -13390,7 +13383,7 @@ def preps_schedule(pid):
     Skips questions already scheduled for this prep, so re-running a mock doesn't pile up duplicates."""
     p = next((x for x in _load_preps() if x.get("id") == pid), None)
     if not p:
-        return jsonify({"error": "Prep not found."}), 404
+        return jsonify({"error": "This interview prep is no longer here. Start a new one."}), 404
     wanted = [str(q).strip() for q in ((request.json or {}).get("questions") or []) if str(q).strip()]
     if not wanted:
         return jsonify({"error": "No questions to schedule."}), 400
@@ -13512,7 +13505,7 @@ def preps_goals(pid):
     (`?refresh=1` rebuilds it). Shown on the start screen of both rounds."""
     prep = next((p for p in _load_preps() if p.get("id") == pid), None)
     if not prep:
-        return jsonify({"error": "Prep not found."}), 404
+        return jsonify({"error": "This interview prep is no longer here. Start a new one."}), 404
     return jsonify({"goals": _goals_for(prep, refresh=request.args.get("refresh") == "1")})
 
 
@@ -13592,7 +13585,7 @@ def interview_history():
     preps = _load_preps()
     prep = next((p for p in preps if p.get("id") == pid), None)
     if not prep:
-        return jsonify({"error": "Prep not found."}), 404
+        return jsonify({"error": "This interview prep is no longer here. Start a new one."}), 404
     return jsonify(_history_for(prep, _load_screens(), _load_interviews(), preps))
 
 
@@ -13918,7 +13911,7 @@ def screens_create():
     prep_id = str(b.get("prep_id") or "").strip()
     prep = next((p for p in _load_preps() if p.get("id") == prep_id), None)
     if not prep:
-        return jsonify({"error": "Prep not found. Start a prep first."}), 404
+        return jsonify({"error": "This interview prep is no longer here. Start a new one."}), 404
     # Re-drill (from a report card): the SAME recorded flow, with just the questions handed over
     # (1 to 5), no generation. The screen is flagged so the history shows it as a drill.
     drill = _drill_questions(b.get("drill"))
@@ -13992,7 +13985,7 @@ def screens_config():
 def screens_get(sid):
     s = next((x for x in _load_screens() if x.get("id") == sid), None)
     if not s:
-        return jsonify({"error": "Screen not found."}), 404
+        return jsonify({"error": "That report is gone."}), 404
     pub = _screen_public(s)
     return jsonify({**pub, "screen": pub})
 
@@ -14004,7 +13997,7 @@ def screens_practice(sid):
     the pool deterministically; without it the prompt is random."""
     s = next((x for x in _load_screens() if x.get("id") == sid), None)
     if not s:
-        return jsonify({"error": "Screen not found."}), 404
+        return jsonify({"error": "This interview is no longer here. Start a new one."}), 404
     seen = request.args.get("seen")
     try:
         seen_i = int(seen) if seen not in (None, "") else None
@@ -14022,11 +14015,11 @@ def screens_upload_answer(sid, idx):
     screens = _load_screens()
     s = next((x for x in screens if x.get("id") == sid), None)
     if not s:
-        return jsonify({"error": "Screen not found."}), 404
+        return jsonify({"error": "This interview is no longer here. Start a new one."}), 404
     if not (0 <= idx < len(s.get("answers") or [])):
-        return jsonify({"error": "No such question."}), 404
+        return jsonify({"error": "That question is no longer here."}), 404
     if request.content_length and request.content_length > _RECORDING_MAX:
-        return jsonify({"error": "That recording is too large."}), 413
+        return jsonify({"error": "That recording didn't arrive. Try again."}), 413
     with _SCREENS_LOCK:
         return _save_answer_upload(sid, idx)
 
@@ -14035,18 +14028,18 @@ def _save_answer_upload(sid, idx):
     screens = _load_screens()
     s = next((x for x in screens if x.get("id") == sid), None)
     if not s or not (0 <= idx < len(s.get("answers") or [])):
-        return jsonify({"error": "Screen not found."}), 404
+        return jsonify({"error": "This interview is no longer here. Start a new one."}), 404
     f = request.files.get("file")
     if f is None or not f.filename:
-        return jsonify({"error": "No recording uploaded."}), 400
+        return jsonify({"error": "That recording didn't arrive. Try again."}), 400
     ctype = (f.mimetype or "").split(";")[0].strip().lower()
     if not (ctype.startswith("video/") or ctype.startswith("audio/")):
-        return jsonify({"error": "That isn't an audio or video recording."}), 400
+        return jsonify({"error": "That recording didn't arrive. Try again."}), 400
     ans = s["answers"][idx]
     retakes = _screen_config(s)["retakes"]
     max_uploads = retakes + 1
     if int(ans.get("takes") or 0) >= max_uploads:
-        return jsonify({"error": f"No retakes left on this question ({retakes} allowed).",
+        return jsonify({"error": "You've used the retakes for this question.",
                         "no_takes_left": True, "retakes": retakes}), 409
     ext = ".mp4" if "mp4" in ctype else ".ogg" if "ogg" in ctype else \
           ".mp3" if ctype == "audio/mpeg" else ".webm"
@@ -14283,7 +14276,7 @@ def _score_screen(sid: str):
     (None, (error response, status))."""
     s = next((x for x in _load_screens() if x.get("id") == sid), None)
     if not s:
-        return None, (jsonify({"error": "Screen not found."}), 404)
+        return None, (jsonify({"error": "This interview is no longer here. Start a new one."}), 404)
     answers = s.get("answers") or []
     if not any(str(a.get("transcript") or "").strip() or a.get("video_path") for a in answers):
         return None, (jsonify({"error": "Record at least one answer first."}), 400)
@@ -14308,7 +14301,7 @@ def _score_screen(sid: str):
         screens = _load_screens()
         cur = next((x for x in screens if x.get("id") == sid), None)
         if not cur:
-            return None, (jsonify({"error": "Screen not found."}), 404)
+            return None, (jsonify({"error": "This interview is no longer here. Start a new one."}), 404)
         for i, a in enumerate(cur.get("answers") or []):
             if i < len(answers):
                 for k in ("per_answer_feedback", "delivery_metrics"):
@@ -14348,7 +14341,7 @@ def screens_finish(sid):
     from interview.transcribe import available, model_status
     s = next((x for x in _load_screens() if x.get("id") == sid), None)
     if not s:
-        return jsonify({"error": "Screen not found."}), 404
+        return jsonify({"error": "This interview is no longer here. Start a new one."}), 404
     retry = bool((request.get_json(silent=True) or {}).get("retry"))
     redo = ("ok",) if retry else ("ok", "silent")
     todo = [i for i, a in enumerate(s.get("answers") or [])
@@ -14380,7 +14373,7 @@ def screens_report_docx(sid):
     from tailoring.docx_export import build_screen_report_docx
     s = next((x for x in _load_screens() if x.get("id") == sid), None)
     if not s:
-        return jsonify({"error": "Screen not found."}), 404
+        return jsonify({"error": "That report is gone."}), 404
     if not s.get("result"):
         return jsonify({"error": "Score the screen first, then you can download the report."}), 400
     out = build_screen_report_docx(s, WORKDIR / f"interview-report-{sid}.docx")
@@ -14406,7 +14399,7 @@ def screens_delete(sid):
     import shutil
     screens = _load_screens()
     if not any(x.get("id") == sid for x in screens):
-        return jsonify({"error": "Screen not found."}), 404
+        return jsonify({"error": "That report is gone."}), 404
     _save_screens([x for x in screens if x.get("id") != sid])
     try:
         rec_dir = _RECORDINGS_DIR / sid
@@ -14638,16 +14631,15 @@ def interview_round2_buy():
         return jsonify({"error": "Pick a pack first."}), 400
     st, data = _broker_post(f"/billing/packs/{pack}/checkout", {})
     if st == 0:
-        return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+        return jsonify({"error": "Payments can't open right now. Try again in a moment."}), 503
     if st == 503:
-        return jsonify({"error": "Billing isn't switched on yet."}), 503
+        return jsonify({"error": "Checkout isn't available right now. Try again later."}), 503
     if st == 400:
-        return jsonify({"error": "That pack isn't on sale."}), 400
+        return jsonify({"error": "Checkout isn't available right now. Try again later."}), 400
     if st == 401 and (data or {}).get("reason") == "sign_in_required":
         return jsonify({"error": "Sign in to buy extra interviews.", "reason": "sign_in_required"}), 401
     if st == 402:
-        return jsonify({"error": "Extra interviews are sold while a plan is active. Get a plan "
-                                 "first.", "offer": "passes"}), 402
+        return jsonify({"error": "Extra interviews come with a plan.", "offer": "passes"}), 402
     if st != 200 or not data or not data.get("url"):
         return jsonify({"error": (data or {}).get("error") or "Couldn't start checkout."}), 502
     _PACKS_CACHE.update(at=0.0, packs=None)
@@ -15407,7 +15399,7 @@ def billing_credits_checkout():
     st, data = _broker_post(f"/billing/credits/{pack}/checkout", {})
     reason = (data or {}).get("reason") if isinstance(data, dict) else None
     if st == 0:
-        return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+        return jsonify({"error": "Payments can't open right now. Try again in a moment."}), 503
     if st == 503 or st == 404:
         return jsonify({"error": _CHECKOUT_UNAVAILABLE, "reason": "not_configured"}), 503
     if st == 401:          # no account on the broker, or no email on it yet
@@ -15447,7 +15439,7 @@ def billing_subscribe():
     st, data = _broker_post("/billing/subscribe", out)
     reason = (data or {}).get("reason")
     if st == 0:
-        return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+        return jsonify({"error": "Payments can't open right now. Try again in a moment."}), 503
     # No price set up on the broker (billing off, or this plan has no price): one short line the
     # plans panel shows under the button after the click, never up front (2026-12-09).
     if st == 503:
@@ -15468,11 +15460,11 @@ def billing_subscribe():
 def _subscription_change(path: str):
     st, data = _broker_post(path, {})
     if st == 0:
-        return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+        return jsonify({"error": "Payments can't open right now. Try again in a moment."}), 503
     if st == 404:
         return jsonify({"error": "There is no plan to change.", "reason": "no_subscription"}), 404
     if st == 503:
-        return jsonify({"error": "Billing isn't switched on yet."}), 503
+        return jsonify({"error": "Checkout isn't available right now. Try again later."}), 503
     if st != 200 or not isinstance(data, dict):
         return jsonify({"error": "Couldn't change your plan. Try again in a moment."}), 502
     return jsonify(data)
@@ -15512,7 +15504,7 @@ def billing_switch():
     st, data = _broker_post("/billing/subscription/switch", out)
     reason = data.get("reason") if isinstance(data, dict) else None
     if st == 0:
-        return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+        return jsonify({"error": "Payments can't open right now. Try again in a moment."}), 503
     if st == 402 and reason == "payment_failed":
         return jsonify({"error": "Your card was declined. Update it under Manage plan, then try again.",
                         "reason": "payment_failed"}), 402
@@ -15606,9 +15598,9 @@ def billing_checkout():
         return jsonify({"error": "Pick a pass first."}), 400
     st, data = _broker_post(f"/billing/passes/{pass_id}/checkout", {})
     if st == 0:
-        return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+        return jsonify({"error": "Payments can't open right now. Try again in a moment."}), 503
     if st == 503:
-        return jsonify({"error": "Billing isn't switched on yet."}), 503
+        return jsonify({"error": "Checkout isn't available right now. Try again later."}), 503
     if st == 400:
         return jsonify({"error": "That pass isn't on sale."}), 400
     if st == 401 and (data or {}).get("reason") == "sign_in_required":
@@ -15744,7 +15736,7 @@ def interviews_cvi_start():
     b = request.json or {}
     prep = next((p for p in _load_preps() if p.get("id") == str(b.get("prep_id") or "").strip()), None)
     if not prep:
-        return jsonify({"error": "Prep not found. Start a prep first."}), 404
+        return jsonify({"error": "This interview prep is no longer here. Start a new one."}), 404
     screen_id = str(b.get("screen_id") or "").strip()
     if screen_id:
         screen = next((s for s in _load_screens() if s.get("id") == screen_id), None)
@@ -15772,7 +15764,7 @@ def interviews_cvi_start():
         "prompt": f"{system}\n\n{briefing}", "greeting": _PAL_GREETING}})
     if st == 0:
         return jsonify({"error": "service_unavailable",
-                        "message": "The interview service isn't reachable right now."}), 503
+                        "message": "The live interview can't start right now. Try again in a few minutes."}), 503
     if st == 402 and (data or {}).get("tester") and (data or {}).get("reason") in ("tester_limit", "trial_ended"):
         # An invited tester (2026-12-17, worker/src/testers.ts): never credit or plans. Used up in a
         # running test, or the test is over; the page offers "Send feedback".
@@ -16069,7 +16061,7 @@ def tracker_draft_email(sid):
     body = request.json or {}
     kind = str(body.get("type") or "").strip()
     if kind not in DRAFT_TYPES:
-        return jsonify({"error": f"type must be one of {', '.join(DRAFT_TYPES)}"}), 400
+        return jsonify({"error": "Couldn't write that email. Try again."}), 400
     w = _watchlist()
     try:
         job = w.board_job(sid)
@@ -16080,7 +16072,7 @@ def tracker_draft_email(sid):
             try:
                 cid = int(body.get("contact_id"))
             except (TypeError, ValueError):
-                return jsonify({"error": "contact_id must be a number"}), 400
+                return jsonify({"error": "Couldn't write that email. Try again."}), 400
             contact = next((c for c in w.contacts(sid) if c["id"] == cid), None)
             if contact is None:
                 return jsonify({"error": "No such contact on that job."}), 404
@@ -16497,7 +16489,7 @@ def strategies_create():
     body = request.json or {}
     name = (body.get("name") or "").strip()
     if not name:
-        return jsonify({"error": "a strategy needs a name"}), 400
+        return jsonify({"error": "Give your search a name."}), 400
     store = _strategies()
     try:
         st = store.create(name, body.get("filters") or {}, bool(body.get("is_default")))
@@ -16513,7 +16505,7 @@ def strategies_get(sid: int):
     try:
         st = store.get(sid)
         if st is None:
-            return jsonify({"error": "no such strategy"}), 404
+            return jsonify({"error": "That saved search is no longer here."}), 404
         return jsonify({"strategy": st})
     finally:
         store.close()
@@ -16530,7 +16522,7 @@ def strategies_update(sid: int):
                           filters=body.get("filters") if "filters" in body else None,
                           is_default=(bool(body["is_default"]) if "is_default" in body else None))
         if st is None:
-            return jsonify({"error": "no such strategy"}), 404
+            return jsonify({"error": "That saved search is no longer here."}), 404
         return jsonify({"ok": True, "strategy": st})
     finally:
         store.close()
@@ -16542,7 +16534,7 @@ def strategies_delete(sid: int):
     store = _strategies()
     try:
         if not store.delete(sid):
-            return jsonify({"error": "no such strategy"}), 404
+            return jsonify({"error": "That saved search is no longer here."}), 404
         return jsonify({"ok": True})
     finally:
         store.close()
@@ -16555,7 +16547,7 @@ def strategies_default(sid: int):
     try:
         st = store.set_default(sid)
         if st is None:
-            return jsonify({"error": "no such strategy"}), 404
+            return jsonify({"error": "That saved search is no longer here."}), 404
         return jsonify({"ok": True, "strategy": st})
     finally:
         store.close()
@@ -16572,7 +16564,7 @@ def strategies_new(sid: int):
     try:
         st = store.get(sid)
         if st is None:
-            return jsonify({"error": "no such strategy"}), 404
+            return jsonify({"error": "That saved search is no longer here."}), 404
         d = digest(_scoped_board_rows(), st, limit=30)
         saved = _saved_ids()
         d["jobs"] = [dict(j, saved=(j.get("source_id") in saved)) for j in d["jobs"]]
@@ -16589,7 +16581,7 @@ def strategies_seen(sid: int):
     try:
         st = store.mark_seen(sid)
         if st is None:
-            return jsonify({"error": "no such strategy"}), 404
+            return jsonify({"error": "That saved search is no longer here."}), 404
         return jsonify({"ok": True, "strategy": st})
     finally:
         store.close()
@@ -16605,7 +16597,7 @@ def strategies_open_urls(sid: int):
     try:
         st = store.get(sid)
         if st is None:
-            return jsonify({"error": "no such strategy"}), 404
+            return jsonify({"error": "That saved search is no longer here."}), 404
         return jsonify({"strategy_id": sid, "urls": strategy_open_urls(st)})
     finally:
         store.close()
@@ -16694,7 +16686,7 @@ def start_from_job():
     if not job:
         job = _job_from_feed(sid)
     if not job:
-        return jsonify({"error": "job not found, try refreshing"}), 404
+        return jsonify({"error": "That job is gone from the list. Pick another job."}), 404
     # (2026-11-02) A closed posting is never tailored: the free check runs before any model call
     # or package count, and the job leaves the board.
     if _job_closed_check({**job, "source_id": sid}):
@@ -19780,7 +19772,7 @@ def autoapply_consent_save():
     the Terms of Use turn on. Only true or false counts; an item left out keeps what it had."""
     b = request.json or {}
     if not any(isinstance(b.get(k), bool) for k in ("terms", "accounts")):
-        return jsonify({"error": "Send terms or accounts as true or false."}), 400
+        return jsonify({"error": "Couldn't save that. Try again."}), 400
     if isinstance(b.get("terms"), bool):
         _merge_prefs({"accept_required_terms": "always" if b["terms"] else "ask"}, source="card")
     if isinstance(b.get("accounts"), bool):
@@ -20051,7 +20043,7 @@ def autoapply_agent_step():
 # A free check (plain HTTP, no AI, no login) before anything spends the person's AI credits on a
 # job: before tailoring a resume for it, before the apply agent's first brain call, and in the
 # background over the jobs waiting in Auto-apply. Only "closed" acts; "unknown" never does.
-JOB_CLOSED_MSG = "This job is closed. Nothing was spent."
+JOB_CLOSED_MSG = "This job has closed."
 LIVENESS_RECHECK_S = 12 * 3600          # a queued job is checked again after this long
 _LIVENESS_RUN = {"running": False, "closed": 0, "checked": 0, "at": 0.0, "gen": 0}
 _LIVENESS_LOCK = threading.Lock()
@@ -23766,7 +23758,7 @@ def autoapply_skip():
     b = request.json or {}
     sid = str(b.get("source_id") or "").strip()
     if not sid:
-        return jsonify({"error": "Which role? source_id is required."}), 400
+        return jsonify({"error": "Pick a job first."}), 400
     cur = [x for x in (_prefs().get("aa_skip") or []) if x != sid]
     if not b.get("undo"):
         cur.append(sid)
@@ -23857,7 +23849,7 @@ def autoapply_company():
     st = _learn_state()
     if not set_company(st, str(b.get("list") or ""), b.get("name") or "",
                        on=not b.get("remove"), why="skip" if b.get("from_skip") else "you"):
-        return jsonify({"error": "Name a company and a list (exclude or prioritize)."}), 400
+        return jsonify({"error": "Type a company name."}), 400
     _save_learn(st)
     return jsonify(_learn_view(st))
 
@@ -23869,7 +23861,7 @@ def autoapply_forget():
     from autoapply.learning import forget
     st = _learn_state()
     if not forget(st, str((request.json or {}).get("id") or "")):
-        return jsonify({"error": "That rule is already gone."}), 404
+        return jsonify({"error": "That's already removed."}), 404
     _save_learn(st)
     return jsonify(_learn_view(st))
 

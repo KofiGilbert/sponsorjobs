@@ -52,8 +52,8 @@ def test_every_fixed_line_follows_the_copy_rules():
     assert S.ASK_TEXT == "Write your request below and press Send."
     assert S.SENT_ONLINE_TEXT.format(ref="SJ-1234") == \
         "Thanks. Your request is with our team (case SJ-1234). An agent will be with you shortly, right here."
-    assert S.SENT_AWAY_TEXT.format(ref="SJ-1234") == ("Thanks. Your request is with our team (case SJ-1234). Everyone is "
-                                                      "away right now, so an agent will answer you here, usually within a day.")
+    assert S.SENT_AWAY_TEXT.format(ref="SJ-1234") == ("Thanks. Your request is with our team (case SJ-1234). We'll answer "
+                                                      "here, usually within a day.")
     assert S.OPEN_TEXT.format(ref="SJ-1234") == "Your case SJ-1234 is open. Write here and the team will see it."
     # the broker never e-mails the person (worker/src/support.ts): no line promises an e-mail
     assert not [t for t in S.LINES.values() if "e-mail you" in t.lower() or "email you" in t.lower()]

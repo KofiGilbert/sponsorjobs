@@ -95,7 +95,7 @@ for (const s of steps) {
 }
 assert(m.querySelector(".bm-now") !== first, "the line was replaced by a fresh node");
 eq(seen, ["Matching your experience to the job…", "Crafting bullets in the job's own words…", "Fitting the page…",
-  "Compiling the PDF…", "Fitting the page…", "Planning the page…"], "the line follows the build");
+  "Making your PDF…", "Fitting the page…", "Planning the page…"], "the line follows the build");
 assert(!/✓|kept:/.test(m.textContent), "no ✓ list and no broken summary in the live line: " + m.textContent);
 eq(m.querySelectorAll(".bm-step").length + m.querySelectorAll(".bm-steps").length, 0, "no step list while it builds");
 
@@ -115,7 +115,9 @@ eq(W.bmNowLine({ verb: "Tidying the dates" }), "Tidying the dates…", "unknown 
 eq(W.bmNowLine(null), "Working on your resume…", "no event");
 for (const [verb, [, words]] of Object.entries(W.BM_NOW)) {
   assert(words.endsWith("…") && !words.includes(":") && words.length <= 48, `short plain line for ${verb}: ${words}`);
-  assert(words.startsWith(verb.split(" ")[0]), `the line for ${verb} starts with its verb: ${words}`);
+  // (2026-12-24) "Compiling" is the engine's word; the person reads "Making your PDF…"
+  const lead = verb === "Compiling" ? "Making" : verb.split(" ")[0];
+  assert(words.startsWith(lead), `the line for ${verb} starts with its verb: ${words}`);
 }
 
 // ---- the past-tense step list (bmStepsHTML, the fill's and the apply run's) reads as sentences

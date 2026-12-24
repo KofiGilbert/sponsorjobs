@@ -51,9 +51,9 @@ def draft_email(llm, kind: str, job: dict, profile: dict, contact: dict | None =
     """{"subject", "body", "to"} for one draft type. ``contact`` (name, role, email) is required
     for a referral and used as the recipient for every type when it has an email."""
     if kind not in DRAFT_TYPES:
-        raise ValueError(f"type must be one of {', '.join(DRAFT_TYPES)}")
+        raise ValueError("Couldn't write that email. Try again.")
     if kind == "referral" and not (contact and contact.get("name")):
-        raise ValueError("a referral request needs a named contact from the card")
+        raise ValueError("Pick a contact for a referral.")
     stage = stage or job.get("stage") or ""
     out = llm.draft_stage_email(kind, job, profile or {}, contact or {}, stage) or {}
     from tailoring.conform import strip_ai_dashes

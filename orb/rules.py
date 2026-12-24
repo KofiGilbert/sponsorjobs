@@ -231,10 +231,7 @@ def orb_question(text: str) -> str:
     return ""
 
 
-HOW_TEXT = ("I am your job search helper. I work from what is in SponsorJobs on this computer: your "
-            "resumes, your Tracker and your profile. When you press Autofill, I fill the form and point "
-            "at anything I am not sure of. I never press Submit, you do. I nudge you at most 3 times a "
-            "day, and only about real things. Right click me to mute me or turn me off.")
+HOW_TEXT = "I use your resumes, Tracker and profile. I fill forms and point at what I'm unsure of. You press Submit."
 
 
 # (2026-12-17) The two "how do I find" answers: the steps in the app's own words (the filter and

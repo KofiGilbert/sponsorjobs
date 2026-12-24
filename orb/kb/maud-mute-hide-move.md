@@ -11,9 +11,9 @@ Move Maud: drag Maud to any spot. With Maud selected, Shift and an arrow key nud
 
 Open Maud's menu: right-click Maud. The menu has:
 
-- Mute sounds, or Turn sounds on: the soft chime when something needs you.
+- Mute Maud, or Unmute Maud: the soft chime when something needs you.
 - Hide Maud.
-- Put back in the corner: returns Maud to the default spot at the bottom right.
+- Move to the corner: returns Maud to the default spot at the bottom right.
 
 Bring Maud back after hiding:
 
