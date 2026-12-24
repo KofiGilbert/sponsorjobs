@@ -324,7 +324,7 @@ def prune_with_stash(jobs_db, log=print) -> tuple[int, int]:
         c.execute(f"DROP TABLE IF EXISTS main.{PRUNE_STASH}")
         c.execute(f"CREATE TABLE main.{PRUNE_STASH} AS SELECT * FROM main.sourced_job WHERE 0")
         c.execute(f"CREATE TEMP TRIGGER prune_stash_copy BEFORE DELETE ON main.sourced_job BEGIN "
-                  f"INSERT INTO main.{PRUNE_STASH} ({cl}) VALUES ({', '.join('OLD.' + chr(34) + x + chr(34) for x in cols)}); END")
+                  f"INSERT INTO {PRUNE_STASH} ({cl}) VALUES ({', '.join('OLD.' + chr(34) + x + chr(34) for x in cols)}); END")
         try:
             return prune_rows(w, log, "merge")
         finally:
