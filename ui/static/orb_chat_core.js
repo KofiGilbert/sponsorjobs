@@ -206,14 +206,8 @@
   // replies (supercash-site ChatWidget.jsx): a few common questions under the opening line, only
   // while the person has said nothing yet, gone once they send anything (a chip too) and hidden
   // while they are in the box. The sponsorship, STEM OPT and practice questions have their own
-  // answers (orb/rules.py); the tailoring one is asked like any typed question. The action chips (Pause, Why, Continue, Tailor,
-  // Similar) follow what is happening, as before.
+  // answers (orb/rules.py); the tailoring one is asked like any typed question.
   const CHIP = {
-    pause: ["orbChat.chip.pause", "Pause"],
-    why: ["orbChat.chip.why", "Why did you skip that?"],
-    cont: ["orbChat.chip.continue", "Continue my application"],
-    tailor: ["orbChat.chip.tailor", "Tailor for this job"],
-    similar: ["orbChat.chip.similar", "Similar jobs"],
     waiting: ["orb.q.waiting", "What's waiting on me?"],
     sponsors: ["orbChat.chip.sponsors", "How do I find jobs that sponsor visas?"],
     stemOpt: ["orbChat.chip.stemOpt", "How do I find STEM OPT jobs?"],

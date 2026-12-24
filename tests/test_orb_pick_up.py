@@ -37,8 +37,6 @@ def test_an_open_application_is_where_the_orb_takes_you():
     the full chat opened from anywhere but the chat asking for itself (o.chat)."""
     i = APP.index("async function orbOpenChat(o)")
     assert APP[i:i + 500].index("if (!(o && o.chat) && await orbBackToApplication()) return;") > 0
-    k = APP.index("async function miniContinue()")
-    assert "if (await orbBackToApplication()) return;" in APP[k:k + 700]
     j = APP.index("async function orbBackToApplication()")
     body = APP[j:j + 900]
     assert "openSessionWorkspace(LAST_WORK.id)" in body and 'window.Panel.open("browser")' in body

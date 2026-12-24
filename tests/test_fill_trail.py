@@ -108,7 +108,7 @@ def test_got_it_and_the_hand_over_note_on_the_needs_line():
 def test_every_trail_string_is_in_every_language():
     keys = ["trail.read", "trail.readDone", "trail.check", "trail.checkDone", "trail.page", "trail.thisPage",
             "trail.filled", "trail.filledLeft", "trail.left", "trail.head", "trail.headDone", "trail.gotIt", "trail.filling",
-            "fill.why.list", "fill.why.box", "fill.why.wrong", "fill.why.wrongPick", "fill.whyPick", "fill.whyEnter", "fill.needsWhy", "fill.siteSays", "fill.siteMarked", "fill.checkThis", "fill.noAnswer", "fill.whatIDid",
+            "fill.why.list", "fill.why.box", "fill.why.wrong", "fill.why.wrongPick", "fill.whyPick", "fill.whyEnter", "fill.siteSays", "fill.siteMarked", "fill.checkThis", "fill.noAnswer", "fill.whatIDid",
             "trail.filledYours", "trail.yours"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))

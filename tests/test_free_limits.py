@@ -19,7 +19,6 @@ import importlib
 import pytest
 
 RECORDED_LINE = "You've used this month's practice interview. Plans include 20 or 40 a month."
-RESUMES_LINE = "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."
 
 
 @pytest.fixture
@@ -186,18 +185,28 @@ def _broker_llm():
     return BrokerLLM(broker_url="http://broker.invalid")
 
 
-def test_using_the_third_free_resume_hands_the_page_one_upgrade_moment(client, monkeypatch):
+def test_the_trials_last_resume_hands_the_page_one_upgrade_moment(client, monkeypatch):
     A, c = client
     left = iter([2, 1, 0])
-    monkeypatch.setattr(A, "_broker_post", lambda path, body: (200, {"packages_left": next(left), "tier": "free"}))
+    monkeypatch.setattr(A, "_broker_post", lambda path, body: (200, {"packages_left": next(left), "tier": "free",
+                                                                      "access": "trial"}))
     llm = _broker_llm()
     for _ in range(2):
         A._count_package(llm)
         assert "X-SJ-Moment" not in c.get("/api/screens/config").headers
     A._count_package(llm)                                   # the 3rd
     assert c.get("/").headers.get("X-SJ-Moment") is None    # only on an /api/ reply
-    assert c.get("/api/screens/config").headers["X-SJ-Moment"] == "free_resumes_used"
+    assert c.get("/api/screens/config").headers["X-SJ-Moment"] == "trial_resumes_used"
     assert "X-SJ-Moment" not in c.get("/api/screens/config").headers       # once
+
+
+def test_no_monthly_free_plan_moment_outside_a_trial(client, monkeypatch):
+    # (2026-12-24, the pop-up audit) the monthly free plan is gone: nothing is said outside a trial
+    A, c = client
+    monkeypatch.setitem(A._ACCESS_CACHE, "val", None)
+    monkeypatch.setattr(A, "_broker_post", lambda path, body: (200, {"packages_left": 0, "tier": "free"}))
+    A._count_package(_broker_llm())
+    assert "X-SJ-Moment" not in c.get("/api/screens/config").headers
 
 
 def test_a_paid_plan_running_out_is_not_the_free_moment(client, monkeypatch):
@@ -213,7 +222,7 @@ def test_the_fourth_free_resume_is_refused_with_the_decided_line(client, monkeyp
     monkeypatch.setattr(A, "_broker_post", lambda path, body: (402, {"reason": "package_limit", "tier": "free"}))
     with pytest.raises(BrokerUnavailable) as e:
         A._count_package(_broker_llm())
-    assert str(e.value) == RESUMES_LINE and e.value.reason == "upgrade_required"
+    assert e.value.reason == "upgrade_required" and "free" not in str(e.value).lower()
 
 
 # ---- only monthly plans are sold; the broker holds the switch -----------------------------------

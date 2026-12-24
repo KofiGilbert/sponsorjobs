@@ -36,7 +36,7 @@ def test_first_sign_in_reaches_the_onboarding():
     # after every branch, so the first launch, the plain sign-in and Google all reach it
     assert body.index(call) > body.rindex("toast(")
     # and not over a checkout: a pending purchase that is not the first launch skips it
-    assert "await doCheckout(buy.id)" in body and body.index("await doCheckout(buy.id)") < body.index(call)
+    assert "await buyPack(buy.id)" in body and body.index("await buyPack(buy.id)") < body.index(call)
 
 
 def test_every_way_of_signing_in_ends_in_signed_in():
@@ -137,7 +137,7 @@ def test_the_tour_never_moves_or_draws_maud():
 def test_the_words_in_every_language():
     # (2026-12-20) the steps' words are Maud's recorded lines now: no step sentence in the bubble
     keys = ("orb.welcome", "orb.welcomeGo", "orb.tour.homeN", "orb.tour.prepN", "orb.tour.count",
-            "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.tour.mute", "orb.tour.unmute", "orb.intro.cvsQ")
+            "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.tour.mute", "orb.tour.unmute", "orb.intro.resumeQ")
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
     # the welcome card says the words of Maud's recorded hello
     assert en["orb.welcome"] == "Hi, I'm Maud. Job hunting on a visa is hard work. Let me show you how we make it lighter."
@@ -158,11 +158,15 @@ def test_the_words_in_every_language():
 
 
 # --------------------------------------------------------------------------- C. page lines
-def test_every_page_gets_its_line_and_resumes_asks_about_resumes():
+def test_only_the_resume_page_keeps_a_line_of_its_own():
+    # (2026-12-24, the pop-up audit) the pages the tour shows never spoke a line of their own, so
+    # their lines are gone; the resume page keeps its line
     body = _fn("orbPageIntro")
     assert "ORB.introSaid ||" not in body
-    assert 'cvs: { text: ["orb.intro.cvs"' in JS
-    assert 'ask: ["orb.intro.cvsQ", "How do I tailor a resume on the Resumes page?"]' in JS
+    block = re.search(r"const ORB_INTRO = \{(.*?)\n  \};", JS, re.S).group(1)
+    assert re.findall(r"\n    (\w+): \{ text:", "\n" + block) == ["resume"]
+    for gone in ("orb.intro.cvs", "orb.intro.jobs", "orb.intro.tracker", "orb.intro.prep", "orb.intro.projects"):
+        assert f'"{gone}"' not in JS, gone
 
 
 def test_the_resumes_article_teaches_the_page_first():
@@ -232,27 +236,9 @@ def test_the_tour_points_at_each_tab_and_esc_does_not_end_it():
 
 def test_every_page_line_points_at_what_it_names():
     block = re.search(r"const ORB_INTRO = \{(.*?)\n  \};", JS, re.S).group(1)
-    for page in ("jobs", "cvs", "resume", "tracker", "prep"):
-        part = block[block.index(f"    {page}: {{"):]
-        part = part[:part.index("\n    }") if "\n    }" in part else len(part)]
-        assert "point: () =>" in re.split(r"\n    \w+: \{", part[5:])[0], page
-    assert '"#jfVisaDD"' in block and "[data-fd-tailor]" in block and '"#rwApply"' in block and '"#prepFullMock"' in block
+    assert "point: () =>" in block and '"#rwApply"' in block
     body = _fn("orbPageIntro")
-    assert "orbPoint(points);" in body and "await it.live()" in body
-
-
-def test_projects_line_follows_what_the_ideas_come_from():
-    block = re.search(r"const ORB_INTRO = \{(.*?)\n  \};", JS, re.S).group(1)
-    proj = block[block.index("    projects: {"):block.index("    jobs: {")]
-    assert 'IDEAS.source === "job" || IDEAS.source === "profile"' in proj
-    assert 'orbApi("/api/dashboard")).has_profile' in proj
-    assert '"orb.intro.projectsMine"' in proj and '"orb.ptr.target"' in proj
-    assert '"orb.intro.projectsNew"' in proj and '$("#acctBtn")' in proj and '"orb.ptr.targetPick"' in proj
-    assert '$("#projTargetChip")' in proj
-    for lang in ("en", "de", "es", "fr", "pt"):
-        d = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
-        for k in ("orb.intro.projectsMine", "orb.intro.projectsNew"):
-            assert d[k] and len(d[k]) <= 110 and "—" not in d[k], (lang, k)
+    assert "orbPoint(points);" in body
 
 
 # --------------------------------------------------------------------------- Maud waits until the person is in
@@ -328,8 +314,8 @@ def test_the_tour_counts_as_each_pages_first_visit():
 
 def test_maud_setting_says_what_off_means():
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
-    assert en["orb.setDesc"].startswith("Your helper in the corner. Answers your questions")
-    assert en["orb.setOff"].startswith("With Maud off: ")
+    assert en["orb.setDesc"] == "Your helper. Answers questions, guides Autofill and tells you what is waiting."
+    assert en["orb.setOff"] == "Maud is hidden. Help still opens Maud's chat."
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
         assert d.get("orb.setDesc") and d.get("orb.setOff"), lang
@@ -651,7 +637,7 @@ def test_tour_never_shows_a_broken_moment_2026_12_20():
     assert "fetchAutofillPayload(recordId, _tourRun && isTourForm(url))" in main
     assert '"?sample=tour"' in main
     # no outage pop-up while the tour runs
-    assert "else if (data.reason && !tourRunning()) showOutage(data.reason, data.limit);" in JS
+    assert "else if (data.reason && !tourRunning()) showOutage(data.reason, data.limit, data);" in JS
     # the Projects step: fixed sample ideas, never the AI, gone again after the tour
     load = JS[JS.index("async function loadIdeas(body) {"):][:300]
     assert 'if (tourRunning() && curViewName() === "projects") { tourIdeasShow(); return; }' in load

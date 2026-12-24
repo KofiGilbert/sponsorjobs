@@ -107,13 +107,11 @@ def test_it_is_the_same_chat_as_the_main_one():
     assert INDEX.index("orb_chat_core.js") < INDEX.index("filename='app.js'")
 
 
-def test_the_chips_call_the_existing_actions():
-    chip = _fn(APP, "miniChip")
-    assert '"#bbFill .bb-stop, #bbFill .bb-tr-stop"' in chip and "agentStop()" in chip, "Pause = the run's own Stop"
-    assert "[data-fd-tailor], #feedDetail [data-fd-open]" in chip, "Tailor for this job = the job page's own button"
-    assert "orbBackToApplication()" in _fn(APP, "miniContinue") and '$("#bbFillHere")' in _fn(APP, "miniContinue")
-    assert '$("#jfSearch")' in _fn(APP, "miniSimilar")
-    assert '.bb-details-box' in _fn(APP, "miniWhy")
+def test_a_chip_is_a_question_said_in_the_chat():
+    # (2026-12-23) no action chips: every chip is a starter question; their old handlers are gone
+    assert "miniSend(label);" in _fn(APP, "miniChip")
+    for gone in ("function miniWhy(", "function miniContinue(", "function miniSimilar("):
+        assert gone not in APP, gone
 
 
 def test_shortcut_and_clicks_beside_it_in_the_shell():
@@ -130,8 +128,7 @@ def test_hide_the_assistant_and_every_new_string_in_every_language():
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
     assert en["orb.off"] == "Hide Maud" and en["orb.reset"] == "Move to the corner"
     keys = set(re.findall(r'"(orbChat\.[A-Za-z.]+)"', (ROOT / "ui" / "static" / "orb_chat_core.js").read_text() + APP))
-    assert keys >= {"orbChat.close", "orbChat.ask", "orbChat.send", "orbChat.whyA", "orbChat.chip.pause",
-                    "orbChat.chip.why", "orbChat.chip.continue", "orbChat.chip.tailor", "orbChat.chip.similar",
+    assert keys >= {"orbChat.close", "orbChat.ask", "orbChat.send",
                     "orbChat.greet", "orbChat.chip.sponsors", "orbChat.chip.stemOpt", "orbChat.chip.tailorHow",
                     "orbChat.chip.practice"}
     for code in ("en", "de", "es", "fr", "pt"):

@@ -707,14 +707,17 @@ def _credit_access() -> bool:
     return bool(acc) and int(acc.get("credit_cents") or 0) > 0
 
 
-def _paid_only_refusal(credit_ok: bool = False):
+def _paid_only_refusal(credit_ok: bool = False, what: str = ""):
     """The answer a paid-only route gives an account in the preview (402 paid_only, which the page
     turns into the small plan prompt), or None when it may go on. ``credit_ok``: a part that also
     runs on credit (Maud's chat) lets a credit-only account through."""
     if _paid_access() or (credit_ok and _credit_access()):
         return None
     from llm.broker_client import PAID_ONLY_TEXT
-    return jsonify({"ok": False, "error": PAID_ONLY_TEXT, "reason": "paid_only"}), 402
+    body = {"ok": False, "error": PAID_ONLY_TEXT, "reason": "paid_only"}
+    if what:
+        body["what"] = what            # the locked part, so the page names it ("Autofill ...")
+    return jsonify(body), 402
 
 
 def _llm_for(purpose: str):
@@ -1102,12 +1105,7 @@ def _require_connectivity(host: str = "api.anthropic.com", port: int = 443,
     try:
         socket.create_connection((host, port), timeout=timeout).close()
     except OSError as exc:
-        raise Unavailable(
-            "offline",
-            "SponsorJobs needs an internet connection to run. It uses the real AI model to "
-            "tailor your resume and to find and apply to jobs, so it can't work offline. "
-            "Reconnect and try again."
-        ) from exc
+        raise Unavailable("offline", OFFLINE_TEXT) from exc
 
 
 _PROVIDERS = ("anthropic", "openai")
@@ -1150,7 +1148,8 @@ def _make_llm():
         if not _broker_reachable():
             raise Unavailable(
                 "service_down",
-                "SponsorJobs can't connect right now. Try again in a minute.")
+                "SponsorJobs can't connect right now. Check your internet connection, then try "
+                "again in a minute.")
         tok = _account_token()
         if not tok:
             # The hosted broker accepts accounts only, never the dev header. Without a token
@@ -1158,7 +1157,7 @@ def _make_llm():
             # (seen 2026-10-07 when the sign-up limit was hit). Say what happened instead.
             raise Unavailable(
                 "no_account",
-                "Couldn't set up your account. Try again in a while.")
+                "Couldn't set up your account. Try again in a little while.")
         return BrokerLLM(model=os.environ.get("RESUME_AGENT_MODEL"), auth_token=tok)
     provider = _ai_provider()
     if provider == "openai":
@@ -1186,7 +1185,8 @@ def _make_byo_llm(provider: str):
     the key through `_cred`, so a key held by App Lock (encrypted at rest) is found when unlocked.
     The official edition never runs on a saved key (2026-12-08)."""
     if _official():
-        raise Unavailable("service_down", "SponsorJobs can't connect right now. Try again in a minute.")
+        raise Unavailable("service_down", "SponsorJobs can't connect right now. Try again in a "
+                                          "minute.")
     key = _cred(_PROVIDER_KEY[provider])
     if not key:
         raise Unavailable(
@@ -1202,7 +1202,6 @@ def _make_byo_llm(provider: str):
 
 # The upgrade lines (owner decision 2026-11-25). Each opens the ONE plans panel; no price is
 # repeated here, so a price change is made in one place.
-FREE_RESUMES_USED_LINE = "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."
 FREE_RECORDED_USED_LINE = "You've used this month's practice interview. Plans include 20 or 40 a month."
 # A paid plan's monthly caps (owner decision 2026-12-10): Student and Standard 20 recorded practice
 # interviews and 3 project builds a month, Pro 40 and 6. Out of one: one plain line, what ran out
@@ -1429,13 +1428,13 @@ def _count_package(llm):
         if st == 200 and isinstance(data, dict) and data.get("paid_with") == "credit":
             # Paid from the credit (2026-12-09): the page refreshes the balance it shows.
             _flag_upgrade_moment("credit_spent")
-        # The free plan's last tailored resume of the month was just used: the upgrade moment.
+        # The free trial's last tailored resume was just used: the upgrade moment. (There is no
+        # monthly free plan any more, so nothing is said outside a trial.)
         if st == 200 and isinstance(data, dict) and data.get("tier") == "free" \
                 and data.get("packages_left") == 0:
-            # On the free trial packages_left is the trial's resumes left: its last one, not a month's
             acc = _ACCESS_CACHE.get("val") or {}
-            trial = data.get("access") == "trial" or acc.get("access") in ("trial", "preview")
-            _flag_upgrade_moment("trial_resumes_used" if trial else "free_resumes_used")
+            if data.get("access") == "trial" or acc.get("access") in ("trial", "preview"):
+                _flag_upgrade_moment("trial_resumes_used")
         return llm
     from llm.broker_client import TRIAL_ENDED_TEXT, TRIAL_START_TEXT
     why = str((data or {}).get("reason") or "")
@@ -1451,11 +1450,8 @@ def _count_package(llm):
                                 credit={"what": "resume", **credit_fields(data)})
     if not _official() and _cred("ANTHROPIC_API_KEY"):
         return _make_byo_llm("anthropic")
-    tier = str((data or {}).get("tier") or "free")
-    msg = (FREE_RESUMES_USED_LINE
-           if tier == "free" else
-           "This period's tailored resumes are used up. They refill when your plan renews.")
-    raise BrokerUnavailable(msg, "upgrade_required")
+    raise BrokerUnavailable("This period's tailored resumes are used up. They refill when your plan "
+                            "renews.", "upgrade_required")
 
 
 def _subscription_cancelled(text: str = "", data=None) -> bool:
@@ -1807,12 +1803,10 @@ _install_github_refresh_hook()
 
 
 class Unavailable(RuntimeError):
-    """SponsorJobs can't reach its model, and it is honest about WHY.
+    """SponsorJobs can't reach its AI, and it is honest about WHY.
 
-    SponsorJobs is an online, real-model tool: without a connection and the person's own key it
-    cannot write anything, so it must stop and say so plainly rather than half-work. `reason`
-    is a machine-readable code the UI turns into a specific screen (offline / no_key /
-    no_credit / rate_limited / busy) instead of a generic error.
+    `reason` is a machine-readable code the UI turns into a specific screen (offline / our_side /
+    busy / service_down ...) instead of a generic error.
     """
 
     def __init__(self, reason: str, message: str):
@@ -1820,41 +1814,116 @@ class Unavailable(RuntimeError):
         self.reason = reason
 
 
-def _classify_outage(exc: Exception) -> str:
-    """Map a failure to WHY SponsorJobs is unavailable, so the UI can say the true thing:
-    'you're offline' vs 'add your key' vs 'your credit ran out' are different problems
-    with different fixes, and lumping them into one error message helps nobody."""
-    if isinstance(exc, Unavailable):
-        return exc.reason
-    # The bundled broker path tags its own failures: 'upgrade_required' (out of plan allowance ->
-    # show the paywall) vs 'service_down'. Trust that tag over the generic sniffing below.
-    from llm.broker_client import BrokerUnavailable
-    if isinstance(exc, BrokerUnavailable) and exc.reason:
-        return exc.reason
-    status = getattr(exc, "status_code", None)
-    low = str(exc).lower()
-    if status == 401 or "authentication" in low or "invalid x-api-key" in low:
+# What a failure says when the person reads it (the page's outage screen says the same in their
+# language). Plain words: no vendor names, no codes, no exception text.
+OFFLINE_TEXT = "You're offline. Reconnect to the internet and try again."
+OUR_SIDE_TEXT = "Something went wrong on our side. Try again in a little while."
+BUSY_TEXT = "SponsorJobs is busy. Wait a moment, then try again."
+GENERIC_ERROR_TEXT = "Something went wrong. Try again."
+
+# OS error numbers that mean the network, not a file or a permission.
+_NET_ERRNOS = {getattr(__import__("errno"), n) for n in (
+    "ENETUNREACH", "EHOSTUNREACH", "ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "ETIMEDOUT",
+    "ENETDOWN", "EHOSTDOWN", "EPIPE") if hasattr(__import__("errno"), n)}
+_NET_WORDS = ("getaddrinfo", "name resolution", "nodename nor servname", "name or service not known",
+              "timed out", "network is unreachable", "connection refused", "connection reset",
+              "connection aborted", "failed to establish a new connection", "max retries exceeded")
+
+
+def _network_failure(exc: Exception) -> bool:
+    """Did this fail on the way to another computer (no answer, a timeout, a dropped connection)?
+    A missing file or a refused permission is an OSError too, and is not one."""
+    import socket
+    import urllib.error
+    seen = 0
+    while exc is not None and seen < 6:
+        seen += 1
+        if isinstance(exc, (ConnectionError, TimeoutError, socket.timeout, socket.gaierror,
+                            socket.herror, urllib.error.URLError)):
+            return True
+        if isinstance(exc, OSError) and getattr(exc, "errno", None) in _NET_ERRNOS:
+            return True
+        name = type(exc).__name__
+        if any(w in name for w in ("ConnectionError", "ConnectError", "Timeout", "APIConnection")):
+            return True               # requests, httpx and the AI clients' own network errors
+        if any(w in str(exc).lower() for w in _NET_WORDS):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+_ONLINE: dict = {}
+
+
+def _machine_online() -> bool:
+    """Does this computer reach the internet at all? A quick look (two well-known addresses, under
+    two seconds), remembered for 15 seconds. Only this decides "You're offline": a slow job site
+    or our own service timing out is not the person's connection."""
+    import socket
+    hit = _ONLINE.get("at")
+    if hit and time.time() - hit[0] < 15:
+        return hit[1]
+    up = False
+    for host in ("1.1.1.1", "1.0.0.1"):
+        try:
+            socket.create_connection((host, 443), timeout=1.5).close()
+            up = True
+            break
+        except OSError:
+            continue
+    _ONLINE["at"] = (time.time(), up)
+    return up
+
+
+def _ai_client_failure(exc: Exception) -> str:
+    """The community edition's own-key clients raise typed errors: a refused key is "no_key", a busy
+    or failing provider is "busy". Nothing is guessed from the wording of an error."""
+    mod = type(exc).__module__ or ""
+    if not (mod.startswith("anthropic") or mod.startswith("openai")):
+        return ""
+    name = type(exc).__name__
+    if name in ("AuthenticationError", "PermissionDeniedError"):
         return "no_key"
-    if status in (402, 403) or "credit balance" in low or "billing" in low or "quota" in low:
-        return "no_credit"
-    if status == 429 or "rate limit" in low or "rate_limit" in low:
-        return "rate_limited"
-    if status in (500, 502, 503, 529) or "overloaded" in low:
+    if name in ("RateLimitError", "InternalServerError", "OverloadedError", "ServiceUnavailableError") \
+            or getattr(exc, "status_code", None) in (429, 500, 502, 503, 529):
         return "busy"
-    if isinstance(exc, (OSError, ConnectionError)) or "getaddrinfo" in low \
-            or "connection" in low or "timed out" in low or "network" in low:
-        return "offline"
     return ""
 
 
+def _classify_outage(exc: Exception) -> str:
+    """Map a failure to WHY SponsorJobs is unavailable, so the UI can say the true thing. Our own
+    reasons are tagged where they happen (Unavailable, the broker's BrokerUnavailable); a network
+    failure is "offline" only when this computer really has no internet, else it is ours
+    ("our_side"). Nothing is guessed from the wording of an error."""
+    if isinstance(exc, Unavailable):
+        return exc.reason
+    # The bundled broker path tags its own failures: 'upgrade_required' (out of plan allowance ->
+    # show the paywall) vs 'service_down'.
+    from llm.broker_client import BrokerUnavailable
+    if isinstance(exc, BrokerUnavailable) and exc.reason:
+        return exc.reason
+    own = _ai_client_failure(exc)
+    if own:
+        return own
+    if _network_failure(exc):
+        return "offline" if not _machine_online() else "our_side"
+    return ""
+
+
+# The words for a reason found from the failure itself (the exception's own text is never shown).
+_REASON_TEXT = {
+    "offline": OFFLINE_TEXT,
+    "our_side": OUR_SIDE_TEXT,
+    "busy": BUSY_TEXT,
+    "no_key": "Connect your AI key to write.",
+}
+
 _FAILURE_TEXT = {
-    "no_credit": ("your AI provider account is out of credit. Top it up (for Anthropic: "
-                  "console.anthropic.com, Billing), then tap the button again."),
     "no_key": "SponsorJobs has no working AI key. Add one in Settings, AI key, then tap again.",
-    "rate_limited": "your AI provider is rate limiting right now. Try again in a few minutes.",
-    "busy": "your AI provider is overloaded right now. Try again in a few minutes.",
+    "busy": "SponsorJobs is busy right now. Try again in a moment.",
     "offline": "this computer looks offline. I'll be able to do it once it's back online.",
-    "upgrade_required": "you've used the AI allowance on your plan. Open SponsorJobs to see the plans.",
+    "our_side": "something went wrong on our side. Try again in a little while.",
+    "upgrade_required": "your plan is used up for now. Open SponsorJobs to see the plans.",
     "trial_not_started": "your free trial has not started yet. Open SponsorJobs and confirm your email to start it.",
     "trial_ended": "your free trial has ended. Open SponsorJobs to see the plans.",
     # a plan that was cancelled (paid_before): the dialog's words, never the trial's
@@ -1866,10 +1935,38 @@ _FAILURE_TEXT = {
     "trial_chat_used": "chat with Maud is used up for this trial. Choose a plan to keep chatting.",
     # OUR outage (the company AI key failed) and a passing one: plain words, nothing to buy,
     # nothing about the person's key or connection (llm/broker_client.py).
-    "ai_company": ("SponsorJobs' AI is temporarily unavailable. Your plan and packages are not "
-                   "affected. We have been alerted; try again in a little while."),
-    "ai_transient": "the AI is busy right now. Try again in a moment.",
+    "ai_company": "Something went wrong on our side. Try again in a little while.",
+    "ai_transient": "SponsorJobs is busy right now. Try again in a moment.",
 }
+
+
+class UserError(ValueError):
+    """A failure whose message was written for the person (shown as is)."""
+
+
+# Messages written for people: one plain sentence or two. Python's own exception text (a
+# traceback, "invalid literal for int()", "[Errno 2] ...", a status code) never matches.
+_USER_LINE = re.compile(r"^[A-Z][^\n]{1,280}[.!?]$")
+_RAW_MARKS = ("Traceback", "Errno", "Error:", "Exception", "http://", "https://", "HTTP ", "line ")
+
+
+def _user_message(exc: Exception) -> str:
+    """The exception's text when it was written for the person, else "". Our own tagged failures
+    (Unavailable, the broker's, the plan limits, UserError) always are; a plain ValueError,
+    RuntimeError or PermissionError raised with a plain sentence is too. Anything else (a library's
+    error, a KeyError, a traceback) is not shown."""
+    from llm.broker_client import BrokerUnavailable
+    text = str(exc or "").strip()
+    if not text:
+        return ""
+    if isinstance(exc, (Unavailable, BrokerUnavailable, BuildLimit, UserError)):
+        return text
+    if type(exc) not in (ValueError, RuntimeError, PermissionError):
+        return ""
+    if not _USER_LINE.match(text) or any(m in text for m in _RAW_MARKS) \
+            or any(c in text for c in "_{}[]<>=\\|"):
+        return ""
+    return text
 
 
 def _guard(fn):
@@ -1879,7 +1976,9 @@ def _guard(fn):
         except Exception as exc:  # surface a helpful message to the UI
             traceback.print_exc()
             reason = _classify_outage(exc)
-            body = {"error": str(exc)}
+            # Never a traceback, a status code or a library's own words in front of the person:
+            # a message written for them, the words for the reason, else one plain sentence.
+            body = {"error": _user_message(exc) or _REASON_TEXT.get(reason) or GENERIC_ERROR_TEXT}
             if reason:
                 body["reason"] = reason
             if getattr(exc, "limit", ""):
@@ -2395,7 +2494,7 @@ def lock_forgot_verify():
         tok = str(data["token"])
         if _account_marker(str(data.get("account_id") or "")) != _LOCK.account():
             _broker_revoke_token(tok)
-            return jsonify({"error": "That email isn't the account on this computer.",
+            return jsonify({"error": "That email doesn't match the account on this computer.",
                             "error_code": "other_account"}), 403
         _LOCK.reset()
         _lock_record(True)                   # the wrong-passcode wait starts over
@@ -2405,7 +2504,7 @@ def lock_forgot_verify():
         return jsonify({"ok": True, **_LOCK.status()})
     reason = (data or {}).get("reason") if isinstance(data, dict) else None
     if st == 0:
-        return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
+        return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again.",
                         "error_code": "unreachable"}), 503
     if st == 400 and reason == "expired":
         return jsonify({"error": "That code has expired. Send a new one.", "error_code": "expired"}), 400
@@ -10335,7 +10434,8 @@ def _li_target() -> tuple[str, list[str]]:
     role = target_role_from(profile, rows)
     terms: list[str] = []
     if rows:
-        jd = str(_record_data(rows[0]).get("jd") or "")
+        data = _record_data(rows[0])
+        jd = str(data.get("jd_text") or data.get("jd") or "")   # saved resumes keep it as jd_text
         if jd:
             terms = skill_terms(jd)[:12]
     return role, terms
@@ -12657,13 +12757,14 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
         reason = _classify_outage(exc)
         msg = (str(exc) if reason in ("trial_ended", "trial_not_started") and str(exc) else
                "Your AI allowance ran out partway through. Top it up, then build again."
-               if reason in ("upgrade_required", "no_credit", "trial_ended", "trial_not_started",
+               if reason in ("upgrade_required", "trial_ended", "trial_not_started",
                              "out_of_credit", "credit_tokens_used") else
                # Ours, not theirs: no top-up, no key, no connection talk (llm/broker_client.py).
-               _FAILURE_TEXT["ai_company"] if reason == "ai_company" else
-               "The AI is busy right now. Build again in a moment." if reason == "ai_transient" else
+               OUR_SIDE_TEXT if reason in ("ai_company", "our_side") else
+               BUSY_TEXT if reason in ("ai_transient", "busy") else
+               OFFLINE_TEXT if reason == "offline" else
                "The AI could not finish this build." if not reason else
-               "SponsorJobs could not reach the AI. Check your connection.")
+               "SponsorJobs can't connect right now. Try again in a minute.")
         progress(state="failed", error=msg, stage="write", tokens=meter.as_dict(), finished=time.time())
         _return_build(pid)        # no files: a plan's build is given back
         return
@@ -15160,7 +15261,7 @@ def account_adopt():
         r = requests.get(f"{BROKER_URL}/me/usage",
                          headers={"Authorization": f"Bearer {token}", **broker_headers()}, timeout=15)
     except requests.RequestException:
-        return jsonify({"error": "The account service isn't reachable. Try again in a moment."}), 503
+        return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again."}), 503
     if r.status_code != 200:
         return jsonify({"error": "That sign-in didn't work. Please try again."}), 400
     _adopt_account_token(token)                 # this device is now that account
@@ -15198,10 +15299,10 @@ def account_email_start():
     if st == 200:
         return jsonify({"sent": True, "email": email})
     if st == 0:
-        return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
+        return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again.",
                         "error_code": "unreachable"}), 503
     if st == 429:
-        return jsonify({"error": "Too many codes asked for. Wait a few minutes and try again.",
+        return jsonify({"error": "Too many codes sent. Wait a few minutes, then try again.",
                         "error_code": "rate_limited"}), 429
     if st == 400:
         return jsonify({"error": "Enter a valid email address.", "error_code": "bad_email"}), 400
@@ -15223,7 +15324,7 @@ def account_email_verify():
         return jsonify({"error": "Enter the 6-digit code from the email.", "error_code": "bad_code"}), 400
     st, data = _broker_post("/account/email/verify", {"email": email, "code": code})
     if st == 0:
-        return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
+        return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again.",
                         "error_code": "unreachable"}), 503
     if st == 200 and data and data.get("token"):
         _adopt_account_token(str(data["token"]))           # this device is now that account
@@ -15281,7 +15382,7 @@ def account_delete():
     erase_local = b.get("erase_local") is not False
     st, me = _broker_get("/account/me")
     if st == 0:
-        return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
+        return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again.",
                         "error_code": "unreachable"}), 503
     email = (me or {}).get("email") if st == 200 and isinstance(me, dict) else None
     if not email:
@@ -15290,7 +15391,7 @@ def account_delete():
         return jsonify({"error": "That isn't this account's email.", "error_code": "mismatch"}), 400
     st, data = _broker_post("/account/delete", {"email": typed})
     if st == 0:
-        return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
+        return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again.",
                         "error_code": "unreachable"}), 503
     if st != 200:
         if (data or {}).get("reason") == "billing_unavailable":
@@ -15328,9 +15429,6 @@ def _broker_revoke_token(tok: str | None) -> bool:
         return r.status_code == 200
     except Exception:   # noqa: BLE001 - offline or any error: sign-out still happens locally
         return False
-
-
-_PASS_IDS = ("pass30", "pass90")
 
 
 @app.get("/api/billing/offers")
@@ -15532,7 +15630,7 @@ _STUDENT_ERRORS = {
     "graduated": "The student price is checked while you are still a student.",
     "already_verified": "You are already verified.",
     "email_used": "This school email is already verified on another account.",
-    "rate_limited": "Too many codes asked for. Wait a while and try again.",
+    "rate_limited": "Too many codes sent. Wait a few minutes, then try again.",
     "bad_code": "That code isn't right. Check the email and try again.",
     "expired": "That code has expired. Send a new one.",
     "sign_in_required": "Sign in first.",
@@ -15544,7 +15642,7 @@ def _student_reply(st: int, data):
     if st == 200 and isinstance(data, dict):
         return jsonify(data)
     if st == 0:
-        return jsonify({"error": "The account service isn't reachable. Try again in a moment."}), 503
+        return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again."}), 503
     if st == 503:
         return jsonify({"error": "The student check isn't available yet."}), 503
     if reason in _STUDENT_ERRORS:
@@ -15585,30 +15683,6 @@ def account_student_verify():
     if len(code) != 6:
         return jsonify({"error": "Enter the 6-digit code from the email.", "error_code": "bad_code"}), 400
     return _student_reply(*_broker_post("/account/student/verify", {"code": code}))
-
-
-@app.post("/api/billing/checkout")
-@_guard
-def billing_checkout():
-    """LEGACY: buy a retired one-time pass: {pass: "pass30" | "pass90"} -> the broker mints a
-    one-time Stripe Checkout Session while that pass's price is still configured. The current app
-    sells plans that renew (/api/billing/subscribe); this stays for anything still calling it."""
-    pass_id = str((request.json or {}).get("pass", "")).strip()
-    if pass_id not in _PASS_IDS:
-        return jsonify({"error": "Pick a pass first."}), 400
-    st, data = _broker_post(f"/billing/passes/{pass_id}/checkout", {})
-    if st == 0:
-        return jsonify({"error": "Payments can't open right now. Try again in a moment."}), 503
-    if st == 503:
-        return jsonify({"error": "Checkout isn't available right now. Try again later."}), 503
-    if st == 400:
-        return jsonify({"error": "That pass isn't on sale."}), 400
-    if st == 401 and (data or {}).get("reason") == "sign_in_required":
-        return jsonify({"error": "Sign in to get your pass.", "reason": "sign_in_required"}), 401
-    if st != 200 or not data or not data.get("url"):
-        return jsonify({"error": (data or {}).get("error") or "Couldn't start checkout."}), 502
-    _PACKS_CACHE.update(at=0.0, packs=None)
-    return jsonify({"url": data["url"]})
 
 
 # The interviewer's standing instructions. The broker's company account has no PAL of ours, so they
@@ -17190,7 +17264,7 @@ def autoapply_plan():
     from autoapply import KnownContext, applicant_from_record, build_fill_plan, plan_known, resolve_plan
     from autoapply.fields import FormField
     from submit.policy import fill_permitted
-    refused = _paid_only_refusal()                    # Autofill is paid only (the free trial)
+    refused = _paid_only_refusal(what="autofill")     # Autofill is paid only (the free trial)
     if refused:
         return refused
     b = request.json or {}
@@ -21843,7 +21917,7 @@ def agent_ask():
     if mode == "ai":
         # Maud's chat: a plan, the trial, or credit (pay as you go, 2026-12-09). Anything that is
         # not a request to act goes to the help answers, which every account has.
-        refused = _paid_only_refusal(credit_ok=True)
+        refused = _paid_only_refusal(credit_ok=True, what="chat")
         if refused:
             out = _help_reply(text, page, prior, lang, screen) if parse_request_rules(text)["intent"] == "other" else None
             if out is None:

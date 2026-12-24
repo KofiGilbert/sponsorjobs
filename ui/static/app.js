@@ -95,10 +95,11 @@
     tile.classList.add("has-logo");
   }
 
-  /* SponsorJobs is an ONLINE, real-model tool. When it can't reach the model we don't want a
-     generic error toast: "you're offline", "add your key" and "your credit ran out" are
-     different problems with different fixes, so the server tags each with a `reason` and we
-     show the matching screen. Anything else stays an ordinary error for the caller. */
+  /* When SponsorJobs can't do something we don't want a generic error toast: "you're offline",
+     "SponsorJobs is busy" and "your plan is used up" are different problems with different fixes,
+     so the server tags each with a `reason` and we show the matching screen. Anything else stays an
+     ordinary error for the caller. `close` is the screen's own close button (OK, Not now); `retry`
+     false hides "Try again" where trying again cannot help. */
   const OUTAGE = {
     offline: {
       hk: "outage.offline.h", h: "You're offline",
@@ -106,41 +107,24 @@
       p: "Reconnect to the internet and try again.",
     },
     no_account: {
-      hk: "outage.noAccount.h", h: "Couldn't set up your free account",
-      pk: "outage.noAccount.p",
-      p: "Too many new sign-ups came from this network today, or the service is busy. Try again in a while.",
+      hk: "outage.noAccount.h", h: "Couldn't set up your account",
+      pk: "outage.noAccount.p", p: "Try again in a little while.",
+      retry: false, closek: "common.ok", close: "OK",
     },
-    no_key: {
-      hk: "outage.noKey.h", h: "Connect your AI key",
-      pk: "outage.noKey.p",
-      p: "SponsorJobs runs on your own Anthropic key. Add it once.",
-      btnk: "outage.noKey.btn", btn: "Add your key",
-    },
-    no_credit: {
-      hk: "outage.noCredit.h", h: "Your Anthropic credit has run out",
-      p: "SponsorJobs runs on your own key at cost, so nothing can be written until you top up. Add credit at Anthropic, then try again. Tip: turn on auto-reload so it never stops mid-run.",
-      link: "https://platform.claude.com/settings/billing",
-      linkLabelk: "outage.noCredit.linkLabel", linkLabel: "Add credits",
-    },
-    rate_limited: {
-      hk: "outage.rateLimited.h", h: "Too many requests",
-      pk: "outage.rateLimited.p",
-      p: "Anthropic is rate-limiting your key right now. Wait a moment, then try again.",
-    },
+    // SponsorJobs' own AI is busy (and a busy provider on the community edition's own key)
     busy: {
-      hk: "outage.busy.h", h: "Anthropic is busy",
-      pk: "outage.busy.p",
-      p: "The model is overloaded at the moment. This usually clears in a minute.",
+      hk: "outage.busy.h", h: "SponsorJobs is busy",
+      pk: "outage.busy.p", p: "Wait a moment, then try again.",
     },
-    // Bundled (managed AI) paywall: the plan's allowance (its tailored resumes, or its AI) is used
-    // for this period. The fix is the plans panel, so the button opens the ONE plans panel. No
-    // price here, and no own key (the free trial decision, 2026-12-08). The trial's own refusals
+    // Bundled (managed AI) paywall: the plan is used up for this period. The fix is the plans
+    // panel, so the button opens the ONE plans panel. No price here. The trial's own refusals
     // (trial_not_started, trial_ended) and the paid-only parts (paid_only) open the plan prompt
     // instead (showOutage hands them to window.__planPrompt).
     upgrade_required: {
-      hk: "outage.upgradePlan.h", h: "You've used your plan's allowance for now",
-      pk: "outage.upgradePlan.p", p: "It refills when your plan renews. See the plans for more.",
+      hk: "outage.upgradePlan.h", h: "Your plan is used up for now",
+      pk: "outage.upgradePlan.p", p: "See plans to keep going.",
       btnk: "outage.upgrade.btn", btn: "See plans",
+      retry: false, closek: "plan.notNow", close: "Not now",
     },
     // Present so every caller knows these are handled (no extra toast): showOutage opens the plan
     // prompt for them instead of this modal.
@@ -152,33 +136,39 @@
     // a credit-only account used the AI that came with its last resume: one line (creditTokensUsed)
     credit_tokens_used: { plan: true },
     service_down: {
-      hk: "outage.serviceDown.h", h: "SponsorJobs' AI is briefly unavailable",
-      pk: "outage.serviceDown.p",
-      p: "Our AI service is having a moment. Please try again in a minute.",
+      hk: "outage.serviceDown.h", h: "SponsorJobs can't connect right now",
+      pk: "outage.serviceDown.p", p: "Check your internet connection, then try again in a minute.",
     },
-    // OUR outage: the company AI key failed (no credit, disabled). The broker has already alerted
-    // the owner. No button and no link: nothing the person can buy or add fixes it, and their pass
-    // and packages are untouched. Every screen in this table carries its key (#257), so the
-    // whole modal translates; this one is kept apart only because it has no button and no link.
+    // OUR outage: the company AI key failed (no credit, disabled). Nothing the person can buy or
+    // add fixes it, so no button but OK.
     ai_company: {
-      hk: "outage.aiCompany.h", h: "SponsorJobs' AI is temporarily unavailable",
-      pk: "outage.aiCompany.p", p: "Your plan and packages are not affected. We have been alerted; try again in a little while.",
+      hk: "outage.ourSide.h", h: "Something went wrong on our side",
+      pk: "outage.ourSide.p", p: "Try again in a little while.",
+      retry: false, closek: "common.ok", close: "OK",
+    },
+    // Online, but our service or a site did not answer (a timeout, a dropped connection): ours,
+    // never "you're offline". Trying again may work.
+    our_side: {
+      hk: "outage.ourSide.h", h: "Something went wrong on our side",
+      pk: "outage.ourSide.p", p: "Try again in a little while.",
     },
     // A passing failure (rate limit, overload). The app already tried again a few times.
     ai_transient: {
-      hk: "outage.aiTransient.h", h: "The AI is busy",
-      pk: "outage.aiTransient.p", p: "The AI is busy, trying again in a moment usually works. Your plan and packages are not affected.",
+      hk: "outage.busy.h", h: "SponsorJobs is busy",
+      pk: "outage.busy.p", p: "Wait a moment, then try again.",
     },
   };
   const outageText = (key, fallback) => (key && window.I18N ? I18N.t(key, fallback) : fallback);
   let lastCall = null;   // so "Try again" can actually retry the thing that failed
   let lastOutageReason = null;   // so the fix button knows which action to take
 
-  function showOutage(reason, limit) {
+  function showOutage(reason, limit, data) {
     // The free trial (2026-12-08): not started, ended, or a paid-only part. A plan prompt, not an
-    // outage and never "free resumes this month".
+    // outage and never "free resumes this month". A paid-only refusal that names its part (chat,
+    // autofill) opens that part's own prompt, so it says what is locked.
     if (reason === "trial_not_started" || reason === "trial_ended" || reason === "paid_only") {
-      if (window.__planPrompt) window.__planPrompt(reason);
+      const what = data && data.what;
+      if (window.__planPrompt) window.__planPrompt(reason === "paid_only" && (what === "chat" || what === "autofill") ? what : reason);
       return;
     }
     if (reason === "out_of_credit") { if (window.__topup) window.__topup({ what: "resume" }); return; }
@@ -189,21 +179,49 @@
     lastOutageReason = reason;
     $("#downH").textContent = outageText(o.hk, o.h);
     $("#downP").textContent = outageText(o.pk, o.p);
-    const link = $("#downFix"), btn = $("#downFixBtn");
-    link.hidden = !o.link;
-    if (o.link) {
-      link.href = o.link;
-      link.textContent = o.linkLabel ? outageText(o.linkLabelk, o.linkLabel)
-                                     : outageText("outage.fix", "Fix it");
-    }
+    const btn = $("#downFixBtn");
     btn.hidden = !o.btn;
     if (o.btn) btn.textContent = outageText(o.btnk, o.btn);
-    // Retrying cannot fix a used-up allowance or a missing key; the button would only fail again.
+    // Retrying cannot fix a used-up plan or our own outage; the button would only fail again.
     const retry = $("#downRetry");
-    if (retry) retry.hidden = ["upgrade_required", "no_key", "no_credit", "no_account"].includes(reason);
+    if (retry) retry.hidden = o.retry === false;
+    const ok = $("#downOk");
+    if (ok) {
+      ok.hidden = !o.close;
+      if (o.close) {
+        ok.textContent = outageText(o.closek, o.close);
+        ok.className = "btn " + (o.btn ? "btn-ghost" : "btn-primary");   // alone it is the main button
+      }
+    }
     box.hidden = false;
   }
   function hideOutage() { const b = $("#downModal"); if (b) b.hidden = true; }
+
+  // Delete one saved resume or application (#delAsk): the question names it, the red button says
+  // Delete. Resolves true for Delete, false for Cancel, Esc or a click outside.
+  function askDelete(role) {
+    const box = $("#delAsk");
+    if (!box) return Promise.resolve(false);
+    const name = String(role || "").trim();
+    $("#delAskH").textContent = name ? outageText("cf.delH", "Delete \u201c{role}\u201d?").replace("{role}", name)
+                                     : outageText("cf.delThisH", "Delete this resume?");
+    $("#delAskP").textContent = outageText("cf.delP", "This deletes its resume, cover letter and answers. You can't undo this.");
+    box.hidden = false;
+    setTimeout(() => $("#delAskNo")?.focus(), 30);
+    return new Promise((res) => {
+      const done = (yes) => {
+        box.hidden = true;
+        box.removeEventListener("click", onBack); document.removeEventListener("keydown", onKey, true);
+        $("#delAskGo").onclick = null; $("#delAskNo").onclick = null;
+        res(yes);
+      };
+      const onBack = (e) => { if (e.target === box) done(false); };
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+      box.addEventListener("click", onBack); document.addEventListener("keydown", onKey, true);
+      $("#delAskGo").onclick = () => done(true);
+      $("#delAskNo").onclick = () => done(false);
+    });
+  }
 
   /* ---- The free trial (2026-12-08, the owner's pricing change). No monthly free plan: one trial
      (3 tailored resumes or 7 days), then a plan. The broker says what the account may do
@@ -246,12 +264,11 @@
     if (i.low && window.__topup) { window.__topup({ what: "resume", balance_cents: i.bal, price_cents: i.price }); return; }
     toast(i.line);
   }
-  function agentLocked() { return !!(window.SJTrial && SJ_ACCT && SJTrial.agentLocked(SJ_ACCT)); }
   // Maud's chat runs on credit too (2026-12-09): locked only with no plan, no trial and no credit.
   function chatLocked() { return paidLocked() && !creditOnly(); }
-  // true: go ahead. false: locked, and the plan prompt is up for `kind` (chat, autofill, agent).
+  // true: go ahead. false: locked, and the plan prompt is up for `kind` (chat, autofill).
   function planGate(kind) {
-    const locked = kind === "agent" ? agentLocked() : kind === "chat" ? chatLocked() : paidLocked();
+    const locked = kind === "chat" ? chatLocked() : paidLocked();
     if (!locked) return true;
     if (window.__planPrompt) window.__planPrompt(kind);
     return false;
@@ -304,12 +321,24 @@
     else if (data.reason === "credit_tokens_used") creditTokensUsed(data);
     // (2026-12-20, the owner) never a pop-up over the tour: what it shows never calls for one, and
     // a page it passes through says its own failure in place
-    else if (data.reason && !tourRunning()) showOutage(data.reason, data.limit);
-    const err = new Error(data.error || ("HTTP " + r.status));
+    else if (data.reason && !tourRunning()) showOutage(data.reason, data.limit, data);
+    // Only words written for the person reach them: never a status code, a traceback or a
+    // library's own error text (the engine logs those). Anything else is one plain sentence.
+    if (!r.ok || data.error) console.warn("[api]", r.status, r.url, data.error || "");
+    const err = new Error(userErrorText(data.error));
     err.reason = data.reason || "";
     err.data = data;
     return err;
   }
+  // The message a failed call shows: the server's own words when they were written for the person,
+  // else one plain sentence. Raw text (a status code, a traceback, "KeyError", a URL) never shows.
+  const RAW_ERROR = /Traceback|Errno|Exception|\b[A-Z][A-Za-z]*Error\b|\bHTTP\s*\d{3}\b|https?:\/\/|\bline \d+|File "|^\s*[{\[<]|\bstatus(?: code)? \d{3}\b/;
+  function userErrorText(msg) {
+    const m = typeof msg === "string" ? msg.trim() : "";
+    if (!m || m.length > 300 || RAW_ERROR.test(m)) return outageText("common.errorTryAgain", "Something went wrong. Try again.");
+    return m;
+  }
+  window.SJUserError = userErrorText;      // the other page scripts (resume_workspace.js) say it the same way
 
   /* ---------------------------------------------------------------- theme
      Preference is system | light | dark, defaulting to SYSTEM. "system" follows the
@@ -634,7 +663,7 @@
       if (b.dataset.m === "move") cvMeta(id, { folder: b.dataset.f });
       if (b.dataset.m === "delete") {
         const rec = CV_RECS.find(x => x.id === Number(id));
-        if (confirm(`Delete "${rec ? rec.role : "this resume"}"? This removes the saved resume, cover letter, and answers. It can't be undone.`)) {
+        if (await askDelete(rec ? rec.role : "")) {
           try { await api(`/api/record/${id}/delete`, {}); } catch {}
           loadCvs();
         }
@@ -3052,8 +3081,8 @@
 
   $("#pkgDelete").addEventListener("click", async () => {
     if (!PKG_ID) return;
-    const role = ($("#pkgRole").textContent || "this application").trim();
-    if (!confirm(`Delete “${role}”? This removes the saved resume, cover letter, and answers for it. This can't be undone.`)) return;
+    const role = ($("#pkgRole").textContent || "").trim();
+    if (!(await askDelete(role))) return;
     try {
       await api(`/api/record/${PKG_ID}/delete`, {});
       await loadDashboard();
@@ -4266,17 +4295,10 @@
   let FEED_POLL = null;
   let FEED_SOURCE = "local";   // "central" when the list came from the hosted kitchen, else local
   let FEED_LOADED = false;     // false until the first server response, so the skeleton shows
-  // When the newest job ARRIVED (server's newest_at). The board shows this, not the build time:
-  // builds and polls carry on regardless, so "updated 2m ago" sat over a month of no new postings
-  // in August 2026.
-  let FEED_NEWEST = null;
-  const STALE_AFTER_MS = 24 * 3600000; // nothing new for a day: the only time the note turns red
-  const QUIET_AFTER_MS = 6 * 3600000; // the feed rebuilds every 3h; two empty builds is a fault
   let FEED_REQ = 0;           // request counter, to ignore out-of-order responses
   let FEED_OK = false;         // have we ever loaded a trustworthy (non-degraded) board?
   let FEED_RECONNECTING = false;
   let FEED_CRAWLING = false;     // the engine is filling an empty local store for the first time
-  let FEED_CRAWL_ERROR = "";     // the last first-open crawl failed and nothing is stored yet
   let FEED_CRAWL_TIMER = null;
   let FEED_DL = null;          // the first download's status while the list is still downloading
   let FEED_UPDATING = null;    // a NEWER list downloading while the cached one is shown (2026-10-20)
@@ -4362,7 +4384,6 @@
       clearReconnect();
       FEED_PREVIEW = r.preview ? { access: r.access || "preview", trial: r.trial || { state: "none" } } : null;
       FEED_SOURCE = r.source || "local";
-      FEED_NEWEST = r.newest_at || null;
       FEED_TOTAL = r.count != null ? r.count : (r.jobs || []).length;
       FEED_ALLTOTAL = r.total != null ? r.total : FEED_TOTAL;
       // Server search (JOBS_SEARCH=server) only: an approximate count, the offline note, and one
@@ -4378,7 +4399,6 @@
       // First-open crawl: the store was empty, the engine is filling it in the background. Re-poll
       // every 15s so rows appear as boards come in, then drop back to the normal 2-min poll.
       FEED_CRAWLING = !!r.crawling;
-      FEED_CRAWL_ERROR = (!r.crawling && !FEED_TOTAL && r.crawl_error) ? String(r.crawl_error) : "";
       if (FEED_CRAWL_TIMER) { clearTimeout(FEED_CRAWL_TIMER); FEED_CRAWL_TIMER = null; }
       if (FEED_CRAWLING) FEED_CRAWL_TIMER = setTimeout(() => { FEED_CRAWL_TIMER = null; loadPage(JOBS_PAGE); }, 15000);
       // the role pinned from a Home card is not in this list (paintFeed puts it on top): its
@@ -4460,11 +4480,6 @@
       el.textContent = FEED_OK ? `${count} · reconnecting` : "connecting to the live feed";
       return;
     }
-    if (FEED_CRAWL_ERROR) {
-      el.textContent = I18N.t("jobs.crawlError", "couldn't fetch jobs from the boards, will retry in a few minutes");
-      el.title = FEED_CRAWL_ERROR;
-      return;
-    }
     el.title = "";
     if (FEED_UPDATING) {
       el.textContent = `${count} · ${I18N.t("jobs.updating", "updating to today's list")}`;
@@ -4477,24 +4492,10 @@
       return;
     }
     if (FEED_SEARCH_NOTE) { el.textContent = `${count} · ${FEED_SEARCH_NOTE}`; return; }
-    // The age of the NEWEST JOB, never the age of the last rebuild. If nothing new has arrived for
-    // a while, say so: a quiet board that admits it beats a fresh-looking one that isn't.
-    const newest = tsUTC(FEED_NEWEST);
-    const quiet = newest == null ? null : Math.max(0, Date.now() - newest);
-    const isQuiet = quiet != null && quiet > QUIET_AFTER_MS;
-    // Quiet is a muted fact; only a board with nothing new for a whole day (and no newer list
-    // downloading, handled above) is worth the red.
-    el.classList.toggle("feed-note-quiet", isQuiet);
-    el.classList.toggle("feed-note-stale", quiet != null && quiet > STALE_AFTER_MS);
-    if (quiet == null) el.textContent = `${count} · updates on its own`;
-    else if (isQuiet) el.textContent = `${count} · no new jobs for ${spanShort(quiet / 1000)}`;
-    else el.textContent = `${count} · newest job ${relAgo(quiet / 1000)} · updates on its own`;
-  }
-
-  // "7h" / "3d": a LENGTH of time, where relAgo gives a point in the past.
-  function spanShort(s) {
-    if (s < 172800) return Math.max(1, Math.round(s / 3600)) + "h";
-    return Math.round(s / 86400) + "d";
+    // Customers see the count only. How fresh the feed is, and whether it is growing or stuck,
+    // is an admin question (admin panel), never a line on the board (Kofi, 2026-12-24).
+    el.classList.remove("feed-note-quiet", "feed-note-stale");
+    el.textContent = count;
   }
 
   // Shimmer placeholder rows while the first feed loads, so the pane never looks broken/stuck.
@@ -6889,8 +6890,7 @@
       const r = await api("/api/agent/connected", {});
       if (!r.resumed) return;
       acStop();
-      const done = { github: acT("agent.ghDone", "GitHub connected"),
-                     email: acT("agent.mailDone", "Address ready"), extension: acT("agent.extDone", "Extension connected") };
+      const done = { github: acT("agent.ghDone", "GitHub connected"), extension: acT("agent.extDone", "Extension connected") };
       document.querySelectorAll("#chatScroll .agent-connect").forEach(w => {
         w.innerHTML = `<button class="btn btn-sm btn-ghost" type="button" disabled>${esc(done[w.dataset.integration] || acT("agent.connected", "Connected"))}</button>`;
         w.classList.remove("agent-connect");
@@ -9154,6 +9154,7 @@
     $("#obDoneJobs").textContent = OB.jobsN != null ? Number(OB.jobsN).toLocaleString() : "0";
     $("#obDoneAns").textContent = String(Number(OB.d.ready) || 0);
     $("#obDoneRes").textContent = OB.d.has_profile ? "1" : "0";
+    $("#obDoneResL").textContent = OB.d.has_profile ? T("ob.done.resume", "resume to tailor") : T("ob.done.resumes", "resumes to tailor");
     $("#onboardDone").hidden = false;
     $("#obDoneGo").focus();
     api("/api/onboarding/state", { seen: true, done: true }).catch(() => {});
@@ -9268,7 +9269,7 @@
       const fd = new FormData(); fd.append("file", file);
       const res = await fetch("/api/profile/photo", { method: "POST", body: fd });
       const r = await res.json().catch(() => ({}));
-      if (!res.ok || r.error) throw new Error(r.error || "");
+      if (!res.ok || r.error) throw new Error(userErrorText(r.error));
       loadPhoto();
     } catch (err) { const m = $("#obCheckErr"); m.textContent = err.message || obT("ob.saveFail", "Couldn't save that. Try again."); m.hidden = false; }
     finally { e.target.value = ""; }
@@ -9476,7 +9477,7 @@
     const res = await fetch("/api/profile/sections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(st) });
     const r = await res.json().catch(() => ({}));
     if (!res.ok || r.error) {
-      if (note) note.textContent = r.error || ("HTTP " + res.status);
+      if (note) note.textContent = userErrorText(r.error);
       row.querySelectorAll("button").forEach(b => { b.disabled = false; });
       throw new Error(r.error || "save");
     }
@@ -9656,7 +9657,7 @@
       const fd = new FormData(); fd.append("file", file);
       const res = await fetch("/api/profile/photo", { method: "POST", body: fd });
       const r = await res.json().catch(() => ({}));
-      if (!res.ok || r.error) throw new Error(r.error || "");
+      if (!res.ok || r.error) throw new Error(userErrorText(r.error));
       loadPhoto(); toast(MT("acct.photoUpdated", "Photo updated."));
     } catch (err) { toast(err.message || "Couldn't save that photo. Try again."); }
     finally { e.target.value = ""; }
@@ -13118,7 +13119,7 @@
     const bar = $("#r1Leave"); if (!bar) return;
     if (on) $("#r1LeaveT").textContent = SCR_PHASE === "recording"
       ? T("r1.leaveRec", "Leave now? This recording will be lost.")
-      : T("r1.leaveAsk", "Leave the interview? Your answers so far are kept.");
+      : T("r1.leaveAsk", "Leave the interview?");
     bar.hidden = !on;
     if (on) $("#r1LeaveStay")?.focus();
   }
@@ -14452,11 +14453,10 @@
 
   /* outage screen actions */
   $("#downClose")?.addEventListener("click", hideOutage);
+  $("#downOk")?.addEventListener("click", hideOutage);
   $("#downFixBtn")?.addEventListener("click", () => {
     hideOutage();
-    // Paywall -> the plans panel; every other outage with a button -> add-your-key.
-    if (lastOutageReason === "upgrade_required") openUpgrade();
-    else openAiModal(true);
+    if (lastOutageReason === "upgrade_required") openUpgrade();     // the only screen with a fix button
   });
   $("#downRetry")?.addEventListener("click", async () => {
     const btn = $("#downRetry");
@@ -14878,7 +14878,7 @@
         T("upg.featRecorded", "{n} recorded practice interviews a month").replace("{n}", planMonthly(id, "recorded", PLAN_RECORDED)),
         T("upg.featTracker", "Tracker for every application"),
         T("upg.featProjects", "{n} projects built for your resume a month").replace("{n}", planMonthly(id, "builds", PLAN_BUILDS)),
-        T("upg.betterModel", "Resumes tailored by our best AI model"),
+        T("upg.betterModel", "Resumes written by our best AI"),
       ].map(x => `<li>${esc(x)}</li>`).join("");
       card.querySelector("[data-buy]").innerHTML = buyHtml(tier, id, ctx);
     });
@@ -14895,7 +14895,6 @@
     const head = $("#upgH");
     if (head) head.textContent = sub && (sub.tier === "pro" || String(sub.plan).startsWith("pro_")) ? T("upg.titlePro", "Your plan") : T("upg.title", "Choose the plan that fits your needs");
     wireBuy();
-    paintMine();
     alignBuy();
   }
   // Like Claude's plan page: every card's price row and button area are as tall as the tallest
@@ -14911,19 +14910,6 @@
       if (upgModal.hidden) continue;
       const h = Math.max(0, ...boxes.map(b => b.getBoundingClientRect().height));
       boxes.forEach(b => { b.style.minHeight = h ? `${h}px` : ""; });
-    }
-  }
-  // A retired one-time pass shows its own line (#upgCurrent) until it ends. A plan shows nothing
-  // here: its card carries "Manage plan" and "Renews <date>".
-  function paintMine() {
-    const o = OFFERS || {}, sub = o.subscription || null, cur = o.current || {};
-    const curEl = $("#upgCurrent");
-    const onPass = !sub && !!(cur.tier && PASS_NAMES[cur.tier] && cur.pass_until);
-    if (curEl) {
-      curEl.hidden = !onPass;
-      if (onPass) curEl.textContent = T("upg.current", "{pass} until {date}: {i} live interviews and {p} tailored packages left. A plan adds to it.")
-        .replace("{pass}", PASS_NAMES[cur.tier]()).replace("{date}", fmtDate(cur.pass_until))
-        .replace("{i}", String(cur.interviews_left ?? 0)).replace("{p}", String(cur.packages_left ?? 0));
     }
   }
   function openStudentStep(after) {
@@ -15396,15 +15382,14 @@
   }
 
   // The plan prompt (the free trial, 2026-12-08): one heading, one line, one button. `kind` is the
-  // locked part (chat, autofill, agent) or the broker's refusal (trial_not_started, trial_ended,
+  // locked part (chat, autofill, alerts) or the broker's refusal (trial_not_started, trial_ended,
   // paid_only). Before any trial the AI refusal starts the email sign-in (it starts the trial);
   // everything else opens the plans panel.
   const PLAN_PROMPTS = {
     chat: ["plan.chatH", "Chat with Maud comes with a plan", "plan.chatP", "Ask Maud about your search and your applications, any time."],
     autofill: ["plan.fillH", "Autofill comes with a plan", "plan.fillP", "Maud fills job applications for you, top to bottom."],
-    agent: ["plan.agentH", "The apply agent comes with a plan", "plan.agentP", "It finishes applications for you while you watch."],
-    paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
-    trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to try the whole app for 7 days. It ends sooner once your 3 tailored resumes are used."],
+    paid_only: ["plan.paidH", "This comes with a plan", "", ""],
+    trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to try SponsorJobs free for 7 days."],
     trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "Choose a plan to keep using SponsorJobs."],
     // the one-time notice when a trial ran out (maybeTrialNotice), and the same refusal for an
     // account that never had a trial here: it is never told its trial ended
@@ -15425,7 +15410,6 @@
   const RENEW_HEADS = {
     chat: ["plan.renewChatH", "Renew to chat with Maud"],
     autofill: ["plan.renewFillH", "Renew to use Autofill"],
-    agent: ["plan.renewAgentH", "Renew to use the apply agent"],
     alerts: ["plan.renewAlertsH", "Renew to get daily job alerts"],
     paid_only: ["plan.renewPaidH", "Renew to use this"],
   };
@@ -15506,7 +15490,7 @@
     b.addEventListener("click", openUpgrade);
     return b;
   };
-  // The free plan's 3rd tailored resume of the month was just used (the engine says so once).
+  // A moment the engine says once: the free trial's last resume, or a resume paid from the credit.
   window.__upgradeMoment = (kind) => {
     // a tailored resume was paid from the credit (2026-12-09): the shown balance is read again
     if (kind === "credit_spent") { loadAccount(); loadOffers(); return; }
@@ -15517,9 +15501,6 @@
             { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
       return;
     }
-    if (kind !== "free_resumes_used") return;
-    toast(T("upg.freeResumesUsed", "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."),
-          { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
   };
   // This month's recorded practice interviews are used: the one line (plain, it is not an error)
   // in `lineEl`. The free trial also gets "See plans" as the screen's one button. On the intro it
@@ -15669,16 +15650,6 @@
         : T("upg.finishInBrowser", "Finish paying in your browser. Your plan shows up here on its own."));
     } else window.location.href = url;
   }
-  async function doCheckout(passId) {
-    try {
-      const r = await api("/api/billing/checkout", { pass: passId });
-      if (r && r.url) { openCheckoutUrl(r.url); watchCheckout(); return true; }
-      toast(T("upg.cantStart", "Checkout didn't open. Try again."));
-    } catch (e) {
-      if (e.reason === "sign_in_required") { closeUpgrade(); openSignin({ kind: "pass", id: passId }); return; }
-      if (!e.reason) toast(e.message || T("upg.cantStart", "Checkout didn't open. Try again."));
-    }
-  }
   // Subscribe: only the interval and the ticked box go to our server; it picks the price.
   // One short line under the button after a click that could not start checkout (2026-12-09). No
   // price set up (the engine's reason not_configured or not_on_sale) always reads the same.
@@ -15771,8 +15742,7 @@
     if (b.kind === "plan") return T("signin.whyPlan", "Sign in to get your plan");
     if (b.kind === "credit") return T("signin.whyCredit", "Sign in to add credit");
     if (b.kind === "trial") return T("signin.whyTrial", "Confirm your email to start your free trial");
-    const name = PASS_NAMES[b.id] ? PASS_NAMES[b.id]() : T("upg.pass30Name", "Job Hunt Pass");
-    return T("signin.whyPass", "Sign in to get your {pass}").replace("{pass}", name);
+    return "";
   }
   // First launch (2026-12-08, the owner): the official app opens on this screen, before Home, while
   // the account has no email, since confirming one starts the free trial. It then reads "Start your
@@ -15800,7 +15770,7 @@
     signinEl?.classList.toggle("is-first", signupFirstDue());
     signinBack();
     const why = $("#signinWhy");
-    if (why) { why.textContent = buyLine(buy); why.hidden = !buy; }
+    if (why) { why.textContent = buyLine(buy); why.hidden = !why.textContent; }
     siErr("signinErr", ""); siErr("signinCodeErr", ""); siInvite(false);
     siStep("signinStart");
     if (signinEl) signinEl.hidden = false;
@@ -15967,7 +15937,6 @@
       toast(T("signin.done", "Signed in as {email}").replace("{email}", ACCT_EMAIL || ""));
       openUpgrade();
     }
-    else if (buy && buy.kind === "pass") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await doCheckout(buy.id); }
     else if (buy && buy.kind === "pack") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await buyPack(buy.id); }
     else if (buy && buy.kind === "credit") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await loadOffers(); await buyCredit(null, buy.id); }
     else toast(T("signin.done", "Signed in as {email}").replace("{email}", ACCT_EMAIL || ""));
@@ -16016,7 +15985,7 @@
   // the outcome. A token is never taken from the pane; sign-in finishes in the person's browser.
   // The broker returns #error=cancelled (the person backed out at Google) or #error=signin_failed.
   function googleErrorText(why) {
-    return why === "cancelled" ? T("signin.googleCancelled", "Google sign-in was cancelled. Nothing changed.")
+    return why === "cancelled" ? T("signin.googleCancelled", "Google sign-in was cancelled.")
                                : T("signin.googleFailed", "Google sign-in didn't finish. Please try again.");
   }
   // #error=invite_required: the invite-only line instead (siInvite)
@@ -16864,7 +16833,7 @@
     paintLockItem(!!st.enabled);
     const state = $("#setLockState"), btn = $("#setLockBtn");
     if (state) state.textContent = st.enabled
-      ? "On. SponsorJobs asks for your passcode when it starts, and your API key is encrypted at rest."
+      ? "On. SponsorJobs asks for your passcode when it opens."
       : "Off. Anyone who opens SponsorJobs on this computer can use it and see your data.";
     if (btn) {
       btn.textContent = st.enabled ? helpT("lock.change", "Change passcode") : helpT("lock.set", "Set passcode");
@@ -16876,8 +16845,8 @@
     if (hint) {
       const how = st.recover === "email" || ACCT_EMAIL ? "email" : st.recover === "support" || document.documentElement.dataset.edition === "official" ? "support" : "key";
       hint.textContent = how === "email"
-        ? helpT("lock.hintEmail", "Forgot your passcode? Sign in again with your email code. Your resumes and profile aren't lost.")
-        : how === "support" ? helpT("lock.hintSupport", "Forgot your passcode? Email support@sponsorjobs.ai. Your resumes and profile aren't lost.")
+        ? helpT("lock.hintEmail", "If you forget it, sign in again with your email code.")
+        : how === "support" ? helpT("lock.hintSupport", "If you forget it, email support@sponsorjobs.ai.")
         : helpT("lock.hintKey", "Forget the passcode and you re-enter your AI key to reset it. Your resumes and profile aren't lost.");
     }
     if ($("#lockCurrent")) $("#lockCurrent").hidden = !st.enabled;
@@ -17230,7 +17199,7 @@
      to lives on the Tracker ("22 applied. See them in Tracker."). */
   function aaMatchCell(it) {
     if (it.match != null) return `${it.match}%<small>${esc(T("aa.match", "match"))}</small>`;
-    if (it.match_thin) return `<span class="aa-thin" title="${esc(T("aa.matchThinTip", "The ad names fewer than 5 skills, so a match number would be a guess."))}">${esc(T("aa.matchThin", "Ad too short to score"))}</span>`;
+    if (it.match_thin) return `<span class="aa-thin" title="${esc(T("aa.matchThinTip", "This ad is too short to score."))}">${esc(T("aa.matchThin", "Ad too short to score"))}</span>`;
     return "";
   }
   function aaReadyRow(it) {
@@ -18949,7 +18918,7 @@
     const r = it.resume || {}, l = it.letter || {}, scr = it.screening || [];
     const meta = [];
     if (r.pages) meta.push(T(r.pages === 1 ? "aa.page" : "aa.pages", r.pages === 1 ? "1 page" : "{n} pages").replace("{n}", r.pages));
-    if (r.terms_total) meta.push(T("aa.terms", "{k} of {n} job terms").replace("{k}", `<b>${r.terms.length}</b>`).replace("{n}", r.terms_total));
+    if (r.terms_total) meta.push(T("aa.terms", "{k} of {n} keywords").replace("{k}", `<b>${r.terms.length}</b>`).replace("{n}", r.terms_total));
     const cards = [];
     cards.push(`<div class="aa-item"><div class="aa-item-top"><span class="aa-fic">${AA_IC.doc}</span>
       <div class="aa-it-main"><div class="aa-it-t">${esc(T("aa.resume", "Tailored resume"))}</div>
@@ -18989,12 +18958,12 @@
             <h2 class="fd-title" id="aaDrTitle">${esc(it.role || T("aa.role", "Role"))}</h2>
             <div class="fd-co">${facts.map(esc).join(" <span>&middot;</span> ")}</div>
             <div class="fd-meta">${it.match != null ? `<span class="aa-dr-match">${it.match}% <span>${esc(T("aa.match", "match"))}</span></span>`
-              : it.match_thin ? `<span class="aa-thin" title="${esc(T("aa.matchThinTip", "The ad names fewer than 5 skills, so a match number would be a guess."))}">${esc(T("aa.matchThin", "Ad too short to score"))}</span>` : ""}
+              : it.match_thin ? `<span class="aa-thin" title="${esc(T("aa.matchThinTip", "This ad is too short to score."))}">${esc(T("aa.matchThin", "Ad too short to score"))}</span>` : ""}
               ${visaBadges(it)}<span class="aa-pill${it.tile === "needs" && !ready ? " flag" : ""}">${esc(pill)}</span></div>
           </div>
         </div>
         <div class="fd-actions">${aaDrawerActions(it)}</div>
-        <p class="aa-hint">${esc(aaHint(it))}${markable ? ` <button class="link-btn aa-mark" type="button" data-dr="applied">${esc(T("aa.markApplied", "Sent it yourself? Mark as applied"))}</button>` : ""}</p>
+        <p class="aa-hint">${esc(aaHint(it))}${markable ? ` <button class="link-btn aa-mark" type="button" data-dr="applied">${esc(T("aa.markApplied", "Mark as applied"))}</button>` : ""}</p>
         <p class="aa-dr-note" id="aaDrNote" hidden></p>
       </div>
       <div class="aa-dr-cols">
@@ -19011,7 +18980,7 @@
         </aside>
       </div>
       <div class="aa-dr-foot">${AA_IC.info}<span>${esc(APPLY_AGENT ? T("aa.foot", "Sent for you only on verified sites. Everywhere else, you click Submit.")
-        : T("aa.footA", "I fill the form. Check it and click Submit on the site."))}</span></div>
+        : T("aa.footA", "Autofill fills the form. Check it, then click Submit on the site."))}</span></div>
     </article>`;
   }
   async function aaOpen(id, opts) {
@@ -20126,8 +20095,12 @@
   }
   function impFailLine(r) {
     if (r && (r.reason === "document_daily_limit" || r.reason === "document_too_long")) return uplFailLine(r);
-    return OT("upl.failed", "I couldn't do that just now. Try again in a moment.");
+    return impCantRead();
   }
+  // No speaker on these surfaces (Maud is not drawn there): one plain line for a file that could
+  // not be read, too big or too long included (no limits named).
+  const impCantRead = () => OT("imp.failed", "Couldn't read that file. Try again, or try another file.");
+  const impRefusal = (r, name) => (r.refused === "too_big" || r.refused === "too_many_pages" ? impCantRead() : uplRefusal(r, name));
   function impClear(ui) {
     if (ui.box) { ui.box.innerHTML = ""; ui.box.hidden = true; }
     if (ui.acts) { ui.acts.innerHTML = ""; ui.acts.hidden = true; }
@@ -20160,7 +20133,7 @@
     if (!file || IMP.busy) return;
     impDiscard(ui);
     impClear(ui);
-    if (file.size > UPL_MAX) { ui.say(uplRefusal({ refused: "too_big", limit_mb: 10 }, file.name), "err"); return; }
+    if (file.size > UPL_MAX) { ui.say(impCantRead(), "err"); return; }
     ui.say(OT("imp.reading", "Reading your resume..."), "working");
     IMP.busy = true; ui.busy && ui.busy(true);
     let r;
@@ -20172,13 +20145,13 @@
       if (r.failed && r.reason) apiFailed(res, data);
     } catch { r = { ok: false, failed: true }; }
     finally { IMP.busy = false; ui.busy && ui.busy(false); }
-    if (r.refused) { ui.say(uplRefusal(r, file.name), "err"); return; }
+    if (r.refused) { ui.say(impRefusal(r, file.name), "err"); return; }
     if (!r.ok) { ui.say(impFailLine(r), "err"); return; }
     impThen(r.upload, r, ui, impNotes(r.said || {}));
   }
   function impThen(up, r, ui, notes) {
     const s = r.said || {};
-    if (s.empty) { ui.say([ui.emptyLine ? ui.emptyLine(up) : OT("upl.empty", "I found nothing I can use in it: it has no text I can read.")], "err"); return; }
+    if (s.empty) { ui.say([ui.emptyLine ? ui.emptyLine(up) : impCantRead()], "err"); return; }
     if (r.not_resume) { impNotResume(up, r, ui, notes); return; }
     impReview(up, r.review || {}, ui, notes, !!r.first);
   }
@@ -20227,7 +20200,7 @@
       return;
     }
     if (first && ui.first) { impClear(ui); ui.first(up, rev, notes); return; }
-    ui.say([OT("upl.revProfile", "Here is what I'd add to your profile. Turn off anything you don't want, then Save.")].concat(notes), "note");
+    ui.say([OT("imp.review", "This is what will be added to your profile. Turn off anything you don't want, then Save.")].concat(notes), "note");
     ui.reviewing && ui.reviewing(true);
     const box = ui.box;
     box.innerHTML = ""; box.hidden = false;
@@ -20357,7 +20330,7 @@
     const r = await fetch(url, { method, headers: { "Content-Type": "application/json" },
                                  body: body === undefined ? undefined : JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok || data.error) throw new Error(data.error || ("HTTP " + r.status));
+    if (!r.ok || data.error) throw new Error(userErrorText(data.error));
     return data;
   }
 
@@ -20653,7 +20626,7 @@
   async function orbApi(url, body) {
     const r = await fetch(url, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" },
                                                            body: JSON.stringify(body) });
-    if (!r.ok) throw new Error("HTTP " + r.status);
+    if (!r.ok) throw new Error(userErrorText(""));        // never shown (the Orb stays as it was)
     return r.json();
   }
   function orbLabels() {
@@ -20915,13 +20888,13 @@
     document.querySelectorAll("[data-daily]").forEach((b) => b.classList.toggle("is-on", (b.dataset.daily === "on") === (cfg.daily !== false)));
     $("#setOrbDesc").textContent = cfg.off_reason === "remote"
       ? OT("orb.setPaused", "Paused by SponsorJobs for now.")
-      : OT("orb.setDesc", "Your helper in the corner. Answers your questions, gets you help from our team, guides Autofill and tells you what is waiting.");
+      : OT("orb.setDesc", "Your helper. Answers questions, guides Autofill and tells you what is waiting.");
     // (2026-12-18, Kofi: Maud is not only Autofill) what Off means, under the line, only while Off is
     // picked: Help still brings Maud up for one visit (miniHelp), Autofill's own bar comes back
     const offLine = $("#setOrbOff");
     if (offLine) {
       offLine.hidden = !!cfg.setting || cfg.off_reason === "remote";
-      offLine.textContent = OT("orb.setOff", "With Maud off: no helper in the corner, no tips, and Autofill runs without Maud's guide. Help still opens Maud's chat when you need it.");
+      offLine.textContent = OT("orb.setOff", "Maud is hidden. Help still opens Maud's chat.");
     }
   }
   document.querySelectorAll("[data-orb-opt]").forEach((b) => b.addEventListener("click", () =>
@@ -20984,46 +20957,15 @@
   // (2026-12-18, Kofi: the tour and the page lines must SHOW, not just tell) point: the one or two
   // controls the line names, [element, label key, English]; Maud's blue pointer (the Autofill one)
   // goes to each in turn and each gets a ring (orbPoint). A label of null is a ring only.
+  // (2026-12-18, the owner: no page lines after the tour) the pages the tour shows have no line of
+  // their own; only the resume page keeps one.
   const ORB_INTRO = {
-    projects: { text: ["orb.intro.projects", "Search or pick a project. I build it, you learn it, and it goes on your resume."],
-                ask: ["orb.intro.projectsQ", "How do Projects work?"],
-                // (2026-12-18, Kofi) said from what the ideas are built on: the resume (change the
-                // Target to build for another role), or nothing yet (popular ideas: upload a resume in
-                // My profile, or pick a role in Target). The page itself is unchanged.
-                live: async () => {
-                  let mine = IDEAS.source === "job" || IDEAS.source === "profile";
-                  if (!mine) { try { mine = !!(await orbApi("/api/dashboard")).has_profile; } catch { mine = false; } }
-                  const chip = () => $("#projTargetChip") || $("#projTargetBox");
-                  return mine
-                    ? { text: ["orb.intro.projectsMine", "These ideas come from your resume. To build for another role, change the Target."],
-                        point: () => [[chip(), "orb.ptr.target", "Change the role"]] }
-                    : { text: ["orb.intro.projectsNew", "Popular ideas for now. For ideas made for you, upload your resume in My profile or set a Target role."],
-                        point: () => [[$("#acctBtn"), "orb.ptr.upload", "My profile: upload your resume"],
-                                      [chip(), "orb.ptr.targetPick", "Or pick a role here"]] };
-                } },
-    jobs: { text: ["orb.intro.jobs", "Open a job and press Tailor & apply. The Sponsorship filter shows who sponsors visas."],
-            ask: ["orbChat.chip.sponsors", "How do I find jobs that sponsor visas?"],
-            point: () => [[$("#feedDetail [data-fd-tailor]"), "orb.ptr.tailor", "Tailor & apply"],
-                          [$("#jfVisaDD"), "orb.ptr.sponsor", "Sponsorship filter"]],
-            wait: () => { const a = $("#sponsorAsk"); return !!(a && !a.hidden && a.getClientRects().length); } },
-    // (2026-12-18) the question names the page, so the answer teaches the page's own way first
-    // (a template here), then the other ways (orb/kb/resume-templates.md)
-    cvs: { text: ["orb.intro.cvs", "Every resume you build is kept here. Open one to edit it, or start from a template."],
-           ask: ["orb.intro.cvsQ", "How do I tailor a resume on the Resumes page?"],
-           point: () => [[$("#cvsTplStrip > :not([hidden])"), "orb.ptr.template", "Start from a template"]] },
     resume: { text: ["orb.intro.resume", "This is your resume for this job. Click any line to change it, then press Apply."],
               ask: ["orb.intro.resumeQ", "How do I edit my resume?"],
               point: () => [[$("#rwApply"), "orb.ptr.apply", "Apply"]],
               // (2026-12-21, Kofi: "this does not look right") never while the page is still empty
               // and Maud is asking: the line describes a resume, so it waits for one with Apply
               wait: () => { const a = $("#rwApply"); return !(a && !a.hidden && a.getClientRects().length > 0); } },
-    tracker: { text: ["orb.intro.tracker", "Every job you tailor a resume for lands here. Drag a card along as things move."],
-               ask: ["orb.intro.trackerQ", "How does the Tracker work?"],
-               point: () => { const card = $("#trkBoard .trk-card");
-                              return card ? [[card, "orb.ptr.drag", "Drag a card along"]] : [[$("#trkBoard"), null]]; } },
-    prep: { text: ["orb.intro.prep", "Practice an interview built from a job you applied to. Round 1 is recorded, Round 2 is live."],
-            ask: ["orb.intro.prepQ", "Which interview should I choose?"],
-            point: () => [[$("#prepFullMock"), "orb.ptr.mock", "Round 1, then Round 2"]] },
   };
   function orbIntroKey(page) { return "sj_orb_intro_" + page; }
   function orbPageIntro(page) {
@@ -22061,9 +22003,9 @@
     // looking for a job that sponsors H-1B") a few visas are really ticked, each as Maud names who it
     // is for (OR within the facet: the list only grows), and all unticked again when the step ends;
     // then the others pointed at, not ticked
-    const VISA_TICKS = [["STEM-OPT", "jobs_opt", "orb.tour.ptr.visaOpt", "On F-1 OPT? STEM OPT"],
+    const VISA_TICKS = [["STEM-OPT", "jobs_opt", "orb.tour.ptr.visaOpt", "On F-1 OPT? Pick STEM OPT"],
                         ["H-1B", "jobs_h1b", "orb.tour.ptr.visaH1b", "Need sponsorship? H-1B"],
-                        ["GREEN-CARD", "jobs_gc", "orb.tour.ptr.visaGc", "Staying for good? Green Card"]];
+                        ["GREEN-CARD", "jobs_gc", "orb.tour.ptr.visaGc", "Want to stay for good? Green Card"]];
     let visa = null;
     for (const [code, line, key, words] of VISA_TICKS) {
       const box = dd.querySelector(`input[data-visa="${code}"]`), lab = box && box.closest("label");
@@ -22085,7 +22027,7 @@
     if (moreLab) {
       await d.said(TOUR_LINE_WAIT_MS);
       maudSay("jobs_more");
-      await d.go(moreLab, "orb.tour.ptr.visaMore", "E-3, TN and H-1B1 too", false, false);
+      await d.go(moreLab, "orb.tour.ptr.visaMore", "Also E-3, TN and H-1B1", false, false);
     }
     await d.said(TOUR_LINE_WAIT_MS);
     // (2026-12-18, the owner: the job opened must show its description) the best-known employer on
@@ -23016,7 +22958,7 @@ async function tourPrep(d) {
     const p = C && C.projectOpen(a) ? a.project : null;
     let html = "";
     if (open.length) {
-      html += `<div class="cf-row ack-row"><span class="ack-q">${esc(T("asks.checkSkills", "Have you used any of these? Tap to add."))}</span><div class="rw-chips">`
+      html += `<div class="cf-row ack-row"><span class="ack-q">${esc(T("asks.checkSkills", "Have you used any of these? Click to add."))}</span><div class="rw-chips">`
         + open.map((t) => {
           const on = ACK.pick.has(t);
           return `<button type="button" class="rw-chip ${on ? "is-on" : "is-miss"}" data-ack-skill="${esc(t)}" aria-pressed="${on}">`
@@ -23810,44 +23752,9 @@ async function tourPrep(d) {
     m.innerHTML = `<div class="msg-bubble msg-flow">${esc(C ? OT(C.GREET[0], C.GREET[1]) : OT("orbChat.greet", "Hi, I'm Maud. What can I help with?"))}</div>`;
     chat.prepend(m);
   }
+  // a chip is a starter question: said in the chat like any other (2026-12-23: no action chips)
   function miniChip(id, label) {
-    if (id === "pause") {
-      // the run's own Stop, exactly as if it were pressed on the bar (or the Orb's bubble)
-      const stop = document.querySelector("#bbFill .bb-stop, #bbFill .bb-tr-stop");
-      if (stop) stop.click();
-      else if (window.tailorShell && window.tailorShell.fillStop) fillStopNow();
-      else { try { window.tailorShell.agentStop(); } catch { /* nothing running */ } }
-    } else if (id === "why") miniWhy(label);
-    else if (id === "cont") miniContinue();
-    else if (id === "tailor") document.querySelector("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open]")?.click();
-    else if (id === "similar") miniSimilar();
-    else miniSend(label);                       // a question: said in the chat like any other
-  }
-  // "Why did you skip that?": answered here from what the fill said (its line and its Details), no AI
-  // call, in the main chat (so in both)
-  function miniWhy(label) {
-    const bar = $("#bbFill");
-    const now = bar && !bar.hidden ? ((bar.querySelector(".bb-fill-text, .bb-tr.is-now") || bar).textContent || "").trim() : "";
-    const box = bar && bar.querySelector(".bb-details-box");
-    const said = box ? (box.textContent || "").trim() : "";
-    bubble("user", esc(label || OT("orbChat.chip.why", "Why did you skip that?")));
-    bubble("agent", esc(OT("orbChat.whyA", "I leave a question for you when your saved answers don't cover it, or when the choice should be yours."))
-      + [now, said].filter(Boolean).map((t) => "<br><br>" + esc(t).replace(/\n/g, "<br>")).join(""));
-  }
-  async function miniContinue() {
-    const fh = $("#bbFillHere");
-    const here = (window.Panel && Panel.applyOn && Panel.applyOn()) || (window.Panel && Panel.isOpen("browser"));
-    if (here && fh && !fh.hidden && !fh.disabled) { fh.click(); return; }       // Autofill this page
-    if (await orbBackToApplication()) return;                                   // back to it, as before
-    if (fh && !fh.hidden && !fh.disabled) fh.click();
-  }
-  function miniSimilar() {
-    const t = (document.querySelector("#feedDetail .pz-title") || {}).textContent || "";
-    const q = window.OrbChatCore ? OrbChatCore.similarQuery(t) : t.trim();
-    const sb = $("#jfSearch");
-    if (!q || !sb) return;
-    sb.value = q;
-    sb.dispatchEvent(new Event("input", { bubbles: true }));
+    miniSend(label);
   }
   // a press on a message's button in the mini chat: the same button in the main chat
   function miniBtn(d) {
@@ -24748,7 +24655,7 @@ async function tourPrep(d) {
     t.classList.add("show");
     clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.remove("show"), 4000);
   }
-  shell.onCrashNotice?.(() => note(T("crash.reloaded", "Something went wrong, so SponsorJobs reloaded.")));
+  shell.onCrashNotice?.(() => note(T("crash.reloaded", "Something went wrong. SponsorJobs reloaded.")));
   const box = $("#crashAsk");
   if (!box) return;
   let busy = false;

@@ -202,7 +202,7 @@ def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
 
 def test_the_plans_panel_sells_monthly_only_and_shows_the_switch_only_when_the_broker_does():
     assert 'id="upgSeg" hidden' in INDEX                               # hidden until an offer needs it
-    paint = APP_JS[APP_JS.index("function paintPlans()"):APP_JS.index("function paintMine()")]
+    paint = APP_JS[APP_JS.index("function paintPlans()"):APP_JS.index("function alignBuy()")]
     assert 'p.interval === "quarterly"' in paint and "seg.hidden = !quarterlySold" in paint
     assert EN["upg.feat3"] == "3 live interviews of 20 minutes a month"
     assert EN["upg.featApps"] == "{n} tailored resumes a month"
@@ -231,8 +231,8 @@ def test_the_plans_panel_uses_the_industry_copy():
     for gone in ("upg.studentFor", "upg.standardFor"):
         assert gone not in EN and gone not in INDEX, gone
     assert "upg-plan-for" not in INDEX
-    assert EN["upg.betterModel"] == "Resumes tailored by our best AI model"
-    assert 'T("upg.betterModel", "Resumes tailored by our best AI model")' in APP_JS
+    assert EN["upg.betterModel"] == "Resumes written by our best AI"
+    assert 'T("upg.betterModel", "Resumes written by our best AI")' in APP_JS
     # The own-key row is the only thing left in the footer, so the whole row hides in the official app.
     assert '<div class="upg-usage byok-only">' in INDEX
 
@@ -240,7 +240,6 @@ def test_the_plans_panel_uses_the_industry_copy():
 def test_the_upgrade_lines_are_the_decided_words_and_carry_no_price():
     """Every upgrade moment opens the ONE plans panel, so no price is repeated in any of them."""
     lines = {
-        "upg.freeResumesUsed": "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month.",
         "upg.recordedUsed": "You've used this month's practice interview. Plans include 20 or 40 a month.",
         "upg.practiseLive": "Practise live with an interviewer",
         "outage.upgrade.btn": "See plans",
@@ -255,7 +254,7 @@ def test_the_upgrade_lines_are_the_decided_words_and_carry_no_price():
     assert "window.__r1FreeUpsell" in moments and 'ACCT_PLAN !== "free"' in moments
     # The engine uses the same two lines.
     from ui import app as A
-    assert A.FREE_RESUMES_USED_LINE == lines["upg.freeResumesUsed"]
+    assert not hasattr(A, "FREE_RESUMES_USED_LINE")              # no monthly free plan (2026-12-08)
     assert A.FREE_RECORDED_USED_LINE == lines["upg.recordedUsed"]
 
 
