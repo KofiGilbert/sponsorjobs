@@ -7983,7 +7983,9 @@ function qsaSafe(sel, root) {
       if (!el || tagOf(el) !== "INPUT" || !/^(radio|checkbox)$/i.test(String(el.type || "")) || !el.name) return "";
       const scope = el.form || el.getRootNode() || document;
       const peers = Array.from(scope.querySelectorAll("input[type='" + String(el.type).toLowerCase() + "']")).filter((o) => o.name === el.name);
-      return peers.length > 1 ? cleanLabel(groupQuestionText(el) || "") : "";
+      // a lone choice whose own word is only an answer (Bluesight's Yes-only radios) is named the same way
+      const bare = /^(yes|no|n\/a|i agree|agree|i do|i do not|true|false)$/i.test(cleanLabel(rawLabel(el) || ""));
+      return peers.length > 1 || bare ? cleanLabel(groupQuestionText(el) || "") : "";
     } catch (e) { return ""; }
   }
   function shortName(el) {

@@ -120,8 +120,9 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
 
   // Bluesight: a Yes/No radio question left for the person is named by its question, never "Yes"
   await at("yes_no_radios.html");
-  const mk = await p.evaluate(() => window.TailorAutofill.markPersons(["Our standard work hours are 9am - 5pm ET. Are you available to work these core hours?"]));
-  assert(mk.length === 1 && /standard work hours/.test(mk[0].label), "the radio question by its words: " + JSON.stringify(mk));
+  const mk = await p.evaluate(() => window.TailorAutofill.markPersons(["Our standard work hours are 9am - 5pm ET. Are you available to work these core hours?",
+                                                                        "Do you have experience with health system data feeds?"]));
+  assert(mk.length === 2 && /standard work hours/.test(mk[0].label) && /health system/.test(mk[1].label), "the radio questions by their words: " + JSON.stringify(mk));
 
   await b.close();
   console.log("ok");
