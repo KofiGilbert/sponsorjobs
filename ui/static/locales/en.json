@@ -1391,7 +1391,7 @@
   "chat.download": "Download resume",
   "chat.recordNote": "Kept as a record. The job has closed.",
   "outage.offline.h": "You're offline",
-  "outage.offline.p": "SponsorJobs writes with the real model, so it needs a connection. Reconnect and try again.",
+  "outage.offline.p": "Reconnect to the internet and try again.",
   "outage.noAccount.h": "Couldn't set up your free account",
   "outage.noAccount.p": "Too many new sign-ups came from this network today, or the service is busy. Try again in a while.",
   "outage.noKey.h": "Connect your AI key",

@@ -103,7 +103,7 @@
     offline: {
       hk: "outage.offline.h", h: "You're offline",
       pk: "outage.offline.p",
-      p: "SponsorJobs writes with the real model, so it needs a connection. Reconnect and try again.",
+      p: "Reconnect to the internet and try again.",
     },
     no_account: {
       hk: "outage.noAccount.h", h: "Couldn't set up your free account",

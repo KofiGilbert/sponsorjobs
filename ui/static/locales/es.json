@@ -1391,7 +1391,7 @@
   "chat.download": "Descargar currículum",
   "chat.recordNote": "Guardado como registro. El empleo ha cerrado.",
   "outage.offline.h": "Estás sin conexión",
-  "outage.offline.p": "SponsorJobs escribe con el modelo real, así que necesita conexión. Vuelve a conectarte e inténtalo de nuevo.",
+  "outage.offline.p": "Vuelve a conectarte a internet e inténtalo de nuevo.",
   "outage.noAccount.h": "No se pudo crear tu cuenta gratuita",
   "outage.noAccount.p": "Hoy llegaron demasiados registros nuevos desde esta red, o el servicio está ocupado. Inténtalo más tarde.",
   "outage.noKey.h": "Conecta tu clave de IA",

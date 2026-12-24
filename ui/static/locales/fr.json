@@ -1391,7 +1391,7 @@
   "chat.download": "Télécharger le CV",
   "chat.recordNote": "Conservé comme archive. Le poste est fermé.",
   "outage.offline.h": "Vous êtes hors ligne",
-  "outage.offline.p": "SponsorJobs écrit avec le vrai modèle et a donc besoin d'une connexion. Reconnectez vous et réessayez.",
+  "outage.offline.p": "Reconnectez vous à internet et réessayez.",
   "outage.noAccount.h": "Impossible de créer votre compte gratuit",
   "outage.noAccount.p": "Trop de nouvelles inscriptions sont venues de ce réseau aujourd'hui, ou le service est occupé. Réessayez plus tard.",
   "outage.noKey.h": "Connectez votre clé IA",
