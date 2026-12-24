@@ -371,7 +371,7 @@
     "kind": "tip",
     "when": "interview",
     "text": {
-      "en": "Before the interview, do a recorded practice round in Interview prep. It asks questions from the job post.",
+      "en": "Before the interview, do a recorded practice round on the Interview page. It asks questions from the job post.",
       "de": "Mach vor dem Interview eine aufgezeichnete Übungsrunde in Interviewvorbereitung. Sie stellt Fragen aus der Stellenanzeige.",
       "es": "Antes de la entrevista, haz una ronda de práctica grabada en Preparación de entrevistas. Hace preguntas del anuncio.",
       "fr": "Avant l'entretien, faites un entraînement enregistré dans Préparation d'entretien. Il pose des questions tirées de l'offre.",
@@ -1728,11 +1728,11 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "OPT allows 90 jobless days in total. STEM OPT adds 60. 20+ hours a week in your field counts.",
-      "de": "OPT erlaubt insgesamt 90 Tage ohne Job. STEM OPT gibt 60 dazu. 20+ Stunden pro Woche in deinem Fach zählen.",
-      "es": "OPT permite 90 días sin empleo en total. STEM OPT suma 60. Trabajar 20+ horas semanales en tu campo cuenta.",
-      "fr": "L'OPT permet 90 jours sans emploi au total. Le STEM OPT en ajoute 60. 20 h+ par semaine dans votre domaine comptent.",
-      "pt": "O OPT permite 90 dias sem emprego no total. O STEM OPT soma 60. 20+ horas por semana na sua área contam."
+      "en": "OPT allows 90 days unemployed in total, and STEM OPT adds 60. Working 20+ hours a week in your field counts as employed.",
+      "de": "OPT erlaubt insgesamt 90 Tage ohne Job, STEM OPT gibt 60 dazu. 20+ Stunden pro Woche in deinem Fach zählen als Beschäftigung.",
+      "es": "OPT permite 90 días sin empleo en total, y STEM OPT suma 60. Trabajar 20+ horas semanales en tu campo cuenta como empleo.",
+      "fr": "L'OPT permet 90 jours sans emploi au total, le STEM OPT en ajoute 60. 20 h+ par semaine dans votre domaine comptent comme un emploi.",
+      "pt": "O OPT permite 90 dias sem emprego no total, e o STEM OPT soma 60. 20+ horas por semana na sua área contam como emprego."
     },
     "action": null,
     "source": "Study in the States, F-1 OPT (90 days unemployment; related to major; 20+ hours/week) and USCIS STEM OPT page (+60, 150 total). https://studyinthestates.dhs.gov/sevis-help-hub/student-records/fm-student-employment/f-1-optional-practical-training-opt ; https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt",
@@ -1745,10 +1745,10 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "STEM OPT needs an employer enrolled in E-Verify. The STEM OPT filter on Jobs shows them. Confirm with them too.",
-      "de": "STEM OPT braucht einen Arbeitgeber bei E-Verify. Der STEM-OPT-Filter unter Jobs zeigt sie. Frag trotzdem beim Arbeitgeber nach.",
-      "es": "STEM OPT requiere un empleador inscrito en E-Verify. El filtro STEM OPT en Empleos los muestra. Confírmalo con ellos también.",
-      "fr": "Le STEM OPT exige un employeur inscrit à E-Verify. Le filtre STEM OPT dans Emplois les montre. Vérifiez aussi auprès d'eux.",
+      "en": "STEM OPT needs an employer enrolled in E-Verify. The STEM OPT filter on Jobs shows those employers. Confirm with them too.",
+      "de": "STEM OPT braucht einen Arbeitgeber bei E-Verify. Der STEM-OPT-Filter unter Jobs zeigt diese Arbeitgeber. Frag trotzdem beim Arbeitgeber nach.",
+      "es": "STEM OPT requiere un empleador inscrito en E-Verify. El filtro STEM OPT en Empleos muestra esos empleadores. Confírmalo con ellos también.",
+      "fr": "Le STEM OPT exige un employeur inscrit à E-Verify. Le filtre STEM OPT dans Emplois montre ces employeurs. Vérifiez aussi auprès d'eux.",
       "pt": "O STEM OPT exige um empregador inscrito no E-Verify. O filtro STEM OPT em Vagas mostra quais são. Confirme com eles também."
     },
     "action": {
@@ -1840,7 +1840,7 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Employers may legally ask if you'll need sponsorship now or later. Needing H-1B later means the honest answer is yes.",
+      "en": "Employers may legally ask if you'll need sponsorship now or later. If you'll need H-1B later, the honest answer is yes.",
       "de": "Arbeitgeber dürfen legal fragen, ob du jetzt oder später Sponsoring brauchst. Wenn du später H-1B brauchst, lautet die ehrliche Antwort ja.",
       "es": "Las empresas pueden preguntar legalmente si necesitarás patrocinio ahora o después. Si luego necesitarás H-1B, la respuesta honesta es sí.",
       "fr": "Les employeurs ont le droit de demander si vous aurez besoin d'un parrainage maintenant ou plus tard. Si vous aurez besoin du H-1B, la réponse honnête est oui.",
@@ -1857,7 +1857,7 @@
     "kind": "tip",
     "when": "any",
     "text": {
-      "en": "Your status in one line: you can work now on OPT, which you apply for yourself, and need H-1B later.",
+      "en": "Your status in one line: you can work now on OPT, which you apply for yourself, and would need H-1B later.",
       "de": "Dein Status in einem Satz: Du kannst jetzt mit OPT arbeiten, das du selbst beantragst, und brauchst später H-1B.",
       "es": "Tu estatus en una frase: puedes trabajar ya con OPT, que tramitas tú mismo, y necesitarás H-1B más adelante.",
       "fr": "Votre statut en une phrase : vous pouvez travailler dès maintenant en OPT, que vous demandez vous-même, et aurez besoin d'un H-1B plus tard.",
