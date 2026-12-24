@@ -2641,7 +2641,10 @@ function createAgent(deps) {
       }
       // a field the page could not mark is named by its own question, never its opening notice
       const names = (named.length ? named : asked.map(askOf)).slice(0, 5);
-      const line = why || (names.length ? "Waiting on you for " + wordsUpTo(names[0], 80) + (names.length > 1 ? " and " + (names.length - 1) + " more" : "")
+      // (2026-12-24, TMEIC: "Waiting on you for Reason for leaving or job search? and 4 more") every
+      // box by its own name, never a count
+      const listed = names.map((n, i) => wordsUpTo(n, i ? 50 : 80));
+      const line = why || (names.length ? "Waiting on you for " + (listed.length > 1 ? listed.slice(0, -1).join("; ") + " and " + listed[listed.length - 1] : listed[0])
                                         : "I stopped on this page. Check it, then carry on with the site's own button.");
       feed.close();
       feed.push("stop", "Your turn", "", { state: "parked", detail: line });
