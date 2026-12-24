@@ -360,7 +360,7 @@ def test_cli_guard_fails_on_a_shrunk_feed_unless_allowed(tmp_path, monkeypatch):
     man.write_text(json.dumps({"count": 100}))
     monkeypatch.setattr(feed_state, "previous_count", lambda url, sm=None, fetch=None: 1000)
     assert feed_state.main(["guard", "--manifest", str(man)], **_QUIET) == 3
-    assert feed_state.main(["guard", "--manifest", str(man), "--allow-drop"], **_QUIET) == 0
+    assert feed_state.main(["guard", "--manifest", str(man), "--allow-drop", "--reason", "a source was switched off"], **_QUIET) == 0
     man.write_text(json.dumps({"count": 900}))
     assert feed_state.main(["guard", "--manifest", str(man)], **_QUIET) == 0
 
@@ -402,7 +402,7 @@ def test_cli_guard_fails_on_lost_sponsor_rows_unless_allowed(tmp_path, monkeypat
     monkeypatch.setattr(feed_state, "previous_count", lambda url, sm=None, fetch=None: 1000)
     monkeypatch.setattr(feed_state, "previous_sponsor_count", lambda url, sm=None, fetch=None: 1000)
     assert feed_state.main(["guard", "--manifest", str(man)], **_QUIET) == 3
-    assert feed_state.main(["guard", "--manifest", str(man), "--allow-drop"], **_QUIET) == 0
+    assert feed_state.main(["guard", "--manifest", str(man), "--allow-drop", "--reason", "a source was switched off"], **_QUIET) == 0
     man.write_text(json.dumps({"count": 1100, "sponsor_count": 900}))
     assert feed_state.main(["guard", "--manifest", str(man)], **_QUIET) == 0
     monkeypatch.setattr(feed_state, "previous_sponsor_count", lambda url, sm=None, fetch=None: None)

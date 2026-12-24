@@ -892,7 +892,41 @@ published or saved. The live feed and the saved state stay as they were.
 the live `manifest.json` (`TAILOR_FEED_URL/manifest.json`; if that cannot be read, the `feed_count`
 the restored state recorded). Under **80%** of it, the run fails before saving the state or
 uploading anything. The workflow input `allow_drop` publishes anyway (a real drop, e.g. a source
-switched off on purpose).
+switched off on purpose); since 2026-12-24 it needs the `reason` input too, kept in the run history.
+
+**Per source (2026-12-24).** On 2026-12-22 about 163,000 Workday rows reached the 21-day prune
+(Workday has refused our crawler since 2026-12-01): the list fell from 370,116 to 278,874 and the
+total-only guard refused every run for two days, so the jobs the other sources found never went out
+either. The merge now compares EACH source with its own count on the last published list (the
+stable layout in `feed-prev/`; `scripts/build_feed.py guard_build`, `scripts/feed_health.py`,
+rules in `scripts/feed_state.py`):
+
+- **ok**: at least 80% of its last count (or under 200 jobs down, or a new source).
+- **expected**: under 80%, but the jobs that left are explained by the scheduled rules (not seen by
+  the crawl for 7+ days: aged out at 21 days, e.g. a board we cannot read, or no longer listed).
+  Publishes, with a note in the run history.
+- **held**: under 80% and not explained (jobs left the list while the crawl still sees them, or left
+  the database). Its last published jobs are kept for this publish and in the state; everything
+  else publishes. The run is a warning and the admin is alerted.
+
+The total net stays: the run is refused when the list, with held rows put back and expected drops
+added back, is under 80% of the last, or when held rows would be over 25% of the last list (a broken
+run, like 2026-10-30's empty restore, not a broken source). The guard step re-checks the build's
+report (`.state/health.json`) against the live manifest.
+
+**A refused run keeps its new jobs.** The merge prunes with every deleted row copied aside
+(`prune_with_stash`); a run the guard will refuse puts them all back, so its data dir is the last
+state plus the new and re-seen rows. `feed_state.py push --refused` saves that as the next state
+(`published: false` in its manifest, the live list's counts as `feed_count`, the stable layout still
+the live list's), and the next run builds on it instead of crawling the same 7-8k new jobs again. It
+saves nothing when the report says rows were pruned or the state shrank.
+
+**Run history.** The last step of the merge job (`if: always()`) writes one `feed_run` row to the
+search database (`worker/migrations-search/0003_feed_run.sql`, `scripts/feed_run_record.py`), with
+the same `SEARCH_D1_TOKEN` as the search loader: result, counts in and out, per-source numbers,
+freshness, the guard's message and any override reason. The Worker's hourly cron reads it and raises
+an admin alert (and one e-mail per incident) when a run is refused or fails, nothing has published
+for 8 hours, a source is held, or the list shrank two runs in a row (`worker/src/feed_health.ts`).
 
 **Bootstrap and recovery** (Actions -> feed -> Run workflow):
 

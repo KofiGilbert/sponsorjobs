@@ -37,10 +37,11 @@ import {
   userDetail, type UserFilter, USER_STATUSES, type UserStatus,
 } from "./admin_data";
 import {
-  type Attention, alertsPage, attention, auditPage, type ChartKey, feedPage, healthPage, notFound, overviewPage, rail, revenuePage, stopsPage,
+  type Attention, alertsPage, attention, auditPage, type ChartKey, feedBanner, feedPage, healthPage, notFound, overviewPage, rail, revenuePage, stopsPage,
   usagePage, userPage, usersPage,
 } from "./admin_pages";
 import { cfBanner, cfUsage, cfVerdict } from "./admin_cf";
+import { feedAlert } from "./feed_health";
 import { EVENT_TYPES, runOutcomes, stopGroups, stopHosts, stopTypes, stopWrites } from "./stoplog";
 import { BRAND, BRAND_LINKS, DEFAULT_FAVS, esc, KEY_SCRIPT, type PageId, type Prefs, type Shell, shell, USER_FILTERS } from "./admin_ui";
 import { ICON_16_SVG, ICON_PNG_B64, ICON_SVG } from "./admin_brand";
@@ -400,10 +401,11 @@ async function railData(env: Env, nowMs: number, stats?: Stats) {
     waitingCount(env.DB).catch(() => 0)]);
   const credit = await creditView(env.DB).catch(() => undefined);
   const siteChat = await siteChatStats(env.DB, nowMs).catch(() => undefined);
+  const fa = await feedAlert(env.DB);
   const cf = { usage: cfu, verdict: cfVerdict(cfu) };
-  const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts, credit, siteChat });
+  const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts, credit, siteChat, feedAlert: fa });
   const contacts = st.recent_users.map((r) => ({ account_id: r.account_id, email: r.email }));
-  return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, credit, notice: cfBanner(cf.verdict), support,
+  return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, credit, notice: cfBanner(cf.verdict), support, feedAlert: fa,
            rail: rail({ attention: att, activity, contacts, now }) };
 }
 
@@ -534,7 +536,8 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     const series = { users, ai, revenue: revenueSeries(rd.revenue, nowMs) };
     const body = overviewPage({ stats: rd.stats, pool: rd.pool, revenue: rd.revenue, now, range, counts, bounds, chart, series,
       spend: sp, poolDays: pDays, minutes });
-    return page("overview", "Overview", body, { rd });
+    // (2026-12-24) an open job feed incident sits on top of the Overview (src/feed_health.ts)
+    return page("overview", "Overview", body, { rd, notice: feedBanner(rd.feedAlert, now) + rd.notice });
   }
   if (path === "/users") {
     const filter: UserFilter = USER_FILTERS.find((f) => f.key === url.searchParams.get("filter"))?.key ?? "all";

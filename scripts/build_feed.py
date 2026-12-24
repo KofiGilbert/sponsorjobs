@@ -307,6 +307,110 @@ def prune_rows(w, log=print, where: str = "crawl") -> tuple[int, int]:
     return unlisted, stale
 
 
+PRUNE_STASH = "prune_stash"   # the merge's pruned rows, until the publish guard has decided
+
+
+def prune_with_stash(jobs_db, log=print) -> tuple[int, int]:
+    """The merge's prune (prune_rows), with every deleted row copied to PRUNE_STASH first (a
+    temporary trigger on this connection), so the publish guard can put rows back: a held source's
+    (unstash with its name) or all of them for a run it refuses (an add-only state). The feed is
+    still built from the pruned DB, exactly as before. Returns (unlisted, stale)."""
+    from sourcing.watchlist import Watchlist
+    w = Watchlist(jobs_db)
+    c = w._conn
+    try:
+        cols = [r[1] for r in c.execute("PRAGMA main.table_info(sourced_job)")]
+        cl = ", ".join(f'"{x}"' for x in cols)
+        c.execute(f"DROP TABLE IF EXISTS main.{PRUNE_STASH}")
+        c.execute(f"CREATE TABLE main.{PRUNE_STASH} AS SELECT * FROM main.sourced_job WHERE 0")
+        c.execute(f"CREATE TEMP TRIGGER prune_stash_copy BEFORE DELETE ON main.sourced_job BEGIN "
+                  f"INSERT INTO {PRUNE_STASH} ({cl}) VALUES ({', '.join('OLD.' + chr(34) + x + chr(34) for x in cols)}); END")
+        try:
+            return prune_rows(w, log, "merge")
+        finally:
+            c.execute("DROP TRIGGER IF EXISTS temp.prune_stash_copy")
+            c.commit()
+    finally:
+        w.close()
+
+
+def unstash(jobs_db, sources=None, log=print) -> int:
+    """Put pruned rows back from PRUNE_STASH: those of `sources`, or every one when sources is
+    None; then drop the stash. Returns how many rows came back."""
+    conn = sqlite3.connect(str(jobs_db))
+    try:
+        if not _has_table(conn, "main", PRUNE_STASH):
+            return 0
+        cols = ", ".join(f'"{r[1]}"' for r in conn.execute(f"PRAGMA main.table_info({PRUNE_STASH})"))
+        n = 0
+        if sources is None or sources:
+            where = "" if sources is None else f" WHERE source IN ({','.join('?' * len(sources))})"
+            n = conn.execute(f"INSERT OR IGNORE INTO main.sourced_job ({cols}) SELECT {cols} FROM main.{PRUNE_STASH}{where}",
+                             tuple(sources or ())).rowcount
+        conn.execute(f"DROP TABLE main.{PRUNE_STASH}")
+        conn.commit()
+    finally:
+        conn.close()
+    if n:
+        log(f"[build_feed] merge: put back {n} pruned rows ("
+            + ("the run is refused: nothing is removed" if sources is None else f"held: {', '.join(sources)}") + ")")
+    return n
+
+
+def guard_build(rows: list[dict], jobs_db, data_dir, guard: dict, log=print, now=None) -> tuple[dict, list[dict], list[str]]:
+    """The publish guard, per source (scripts/feed_state.py classify_sources / verdict), run in the
+    merge job after the prune, while its rows are still in PRUNE_STASH (prune_with_stash). Compares this
+    build's `rows` with the last published list (the stable layout in the data dir), puts a held
+    source's last published rows back (unless allow_drop), and returns (health, rows, held). The
+    health report is what the workflow records (scripts/feed_run_record.py) and the guard step
+    re-checks against the live manifest."""
+    from scripts import feed_health, feed_state
+    from sourcing.feedfile import STABLE_STATE_DIR
+    allow = bool(guard.get("allow_drop"))
+    prev = feed_health.previous_rows(Path(data_dir) / STABLE_STATE_DIR)
+    sources = feed_state.classify_sources(feed_health.analyse(prev, rows, jobs_db, now=now, also=PRUNE_STASH))
+    built, built_sp = len(rows), sum(1 for r in rows if r.get("sponsor_relevant"))
+    held = sorted(n for n, s in sources.items() if s["status"] == "held")
+    put_back = 0
+    if held and not allow:
+        rows, put_back = feed_health.apply_holds(rows, prev, held)
+    feed_health.set_published(sources, rows)
+    previous = feed_state.previous_count(guard.get("previous_url") or "", guard.get("state_manifest") or None)
+    previous_sp = feed_state.previous_sponsor_count(guard.get("previous_url") or "", guard.get("state_manifest") or None)
+    if previous is None and prev is not None:
+        previous = len(prev)
+        previous_sp = sum(1 for r in prev if r.get("sponsor_relevant"))
+    published_sp = sum(1 for r in rows if r.get("sponsor_relevant"))
+    v = feed_state.verdict(sources, previous, previous_sp, len(rows), published_sp)
+    restored = {}
+    try:
+        if guard.get("state_manifest"):
+            restored = json.loads(Path(guard["state_manifest"]).read_text())
+    except (OSError, ValueError):
+        restored = {}
+    removed = sum(s["removed"] for s in sources.values())
+    health = {
+        "format": 1, "verdict": v, "sources": sources, "allow_drop": allow,
+        "previous_total": previous, "previous_sponsor": previous_sp,
+        "built_total": built, "built_sponsor": built_sp,
+        "published_total": len(rows), "published_sponsor": published_sp, "held_rows": put_back,
+        "inflow": sum(s["added"] for s in sources.values()),
+        "inflow_db": feed_health.first_seen_since(jobs_db, restored.get("created_at")),
+        "outflow": removed,
+        "outflow_aged": sum(s["aged_out"] for s in sources.values()),
+        "outflow_not_listed": sum(s["not_listed"] for s in sources.values()),
+        "outflow_unexplained": sum(s["unexplained"] for s in sources.values()),
+        "had_previous_list": prev is not None,
+        **feed_health.freshness(rows, now=now),
+    }
+    for n in v["expected"] + v["held"]:
+        log(f"[build_feed] guard: {sources[n]['note']}")
+    level = {"block": "::error::", "warn": "::warning::"}.get(v["result"], "")
+    log(f"{level}[build_feed] guard: {v['result']}: {v['message']}"
+        + (" (allow_drop: publishing anyway, nothing held)" if allow and v["result"] != "pass" else ""))
+    return health, rows, ([] if allow else held)
+
+
 def all_roles_enabled(env=None) -> bool:
     """Does this build keep EVERY role its sources list, including the ones a visa holder cannot
     take (a clearance-heavy employer, an ad that says it will not sponsor or needs citizenship)?
@@ -451,7 +555,7 @@ class _CareerSiteLane:
 def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = "",
           limit: int | None = None, log=print, crawler=None,
           crawl_minutes: float | None = None, shard: tuple[int, int] = (0, 1),
-          delta_out=None, merge=()) -> dict:
+          delta_out=None, merge=(), guard: dict | None = None, health_out=None) -> dict:
     """Crawl (unless crawl=False) into the DB under `data_dir`, then write the feed files into
     `out_dir`. Returns the manifest. `fetch` is injectable so tests run against canned JSON.
     `crawler(watchlist) -> summary` replaces the full refresh_watchlist crawl (e.g. the bounded,
@@ -461,7 +565,9 @@ def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = 
     Sharded runs: `shard=(i, n)` crawls only board slice i of n (shard 0 also runs the career-site
     lane and the aggregators); with `delta_out` the build stops after the crawl and writes what it
     changed there instead of a feed (export_delta). `merge` (paths of shard deltas) folds them into
-    the DB first (merge_delta), then prunes and writes the feed from the whole DB, as one build."""
+    the DB first (merge_delta), then prunes and writes the feed from the whole DB, as one build.
+    In a merge, `guard` ({previous_url, state_manifest, allow_drop}) feeds the per-source publish
+    guard (guard_build) and `health_out` is where its report is written (JSON)."""
     index, count = shard
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -552,17 +658,28 @@ def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = 
             f"({time.time() - t0:.0f}s total)")
         return {"delta": d["path"], "rows": d["rows"], "shard": f"{index}/{count}"}
 
+    pruned = (0, 0)
     if merge:
         for p in merge:
             merge_delta(jobs_db, data_dir, p, log=log)
-        w = Watchlist(jobs_db)
-        try:
-            prune_rows(w, log, "merge")
-        finally:
-            w.close()
+        pruned = prune_with_stash(jobs_db, log=log)
 
     fj = feed.feed_jobs()
     rows = dedupe_rows(fj)[:feed.FEED_LIMIT]    # tagged, US-only, fresh, recent-sorted
+    health, blocked = None, False
+    if merge:
+        # The per-source guard, while the pruned rows are still in the stash. A held source's rows
+        # go back into the DB (its last published jobs are published again and kept for the next
+        # run). A run the guard will refuse puts EVERY pruned row back: its new and re-seen rows
+        # are then saved as an add-only state (feed_state.py push --refused) and the next run builds
+        # on them, so the jobs it found are not thrown away; the live list and its stable layout
+        # stay as they are.
+        health, rows, held = guard_build(rows, jobs_db, data_dir, guard or {}, log=log)
+        blocked = health["verdict"]["result"] == "block" and not health["allow_drop"]
+        back = unstash(jobs_db, None if blocked else held, log=log)
+        health["pruned"] = not blocked
+        health["pruned_unlisted"], health["pruned_stale"] = (0, 0) if blocked else pruned
+        health["unpruned_held"] = 0 if blocked else back
     w = Watchlist(jobs_db)
     try:
         total = w._conn.execute("SELECT COUNT(*) FROM sourced_job").fetchone()[0]
@@ -593,7 +710,9 @@ def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = 
     companies = company_sites_step(rows, data_dir, log=log)
     manifest = write_feed(out_dir, rows, jd_by_id, jobs_url=jobs_url, prev_dir=prev_dir,
                           companies=companies)
-    save_stable_state(out_dir, prev_dir)
+    if not blocked:
+        # feed-prev stays the layout of the list people have: a refused build never replaces it.
+        save_stable_state(out_dir, prev_dir)
     cs = manifest.get("companies") or {}
     log(f"[build_feed] company websites: {cs.get('count', 0)} names in {cs.get('url', 'no file')} "
         f"({cs.get('bytes', 0)} bytes)")
@@ -608,6 +727,14 @@ def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = 
     log(f"[build_feed] wrote {manifest['count']} jobs ({len(parts.get('files') or [])} list parts, "
         f"version {parts.get('version')}) + {manifest['jd_shard_count']} JD shards to "
         f"{out_dir} in {time.time() - tw:.0f}s ({time.time() - t0:.0f}s total)")
+    if health is not None:
+        health["funnel"] = {**{k: v for k, v in (feed.FUNNEL or {}).items() if isinstance(v, (int, float))},
+                            "in_db": total, "written": manifest.get("count")}
+        health["manifest_count"], health["manifest_sponsor_count"] = manifest.get("count"), manifest.get("sponsor_count")
+        if health_out:
+            Path(health_out).parent.mkdir(parents=True, exist_ok=True)
+            Path(health_out).write_text(json.dumps(health, indent=1, sort_keys=True))
+            log(f"[build_feed] health report: {health_out}")
     return manifest
 
 
@@ -631,6 +758,14 @@ def main(argv=None) -> int:
     ap.add_argument("--merge-dir", metavar="DIR", default=None,
                     help="merge mode: fold every shard delta (*.db) under DIR into the DB, then "
                          "write the feed (no crawl). Fails when DIR holds no delta")
+    ap.add_argument("--previous-url", default="",
+                    help="merge mode: the live manifest.json, for the publish guard's baseline")
+    ap.add_argument("--state-manifest", default="",
+                    help="merge mode: the restored state's manifest (the guard's fallback baseline)")
+    ap.add_argument("--allow-drop", action="store_true",
+                    help="merge mode: publish whatever the guard says (nothing held, everything pruned)")
+    ap.add_argument("--health-out", default="",
+                    help="merge mode: write the guard's per-source health report (JSON) here")
     a = ap.parse_args(argv)
     shard = shard_config()
     if a.export_delta and a.merge_dir:
@@ -649,7 +784,9 @@ def main(argv=None) -> int:
     from sourcing.ats import enable_freehire_key
     print(f"[build_feed] freehire: {'API plan key' if enable_freehire_key() else 'keyless'}")
     build(a.out, a.data, crawl=not (a.no_crawl or a.merge_dir), jobs_url=a.jobs_url, limit=a.limit,
-          crawl_minutes=a.crawl_minutes, shard=shard, delta_out=a.export_delta, merge=merge)
+          crawl_minutes=a.crawl_minutes, shard=shard, delta_out=a.export_delta, merge=merge,
+          guard={"previous_url": a.previous_url, "state_manifest": a.state_manifest, "allow_drop": a.allow_drop},
+          health_out=a.health_out or None)
     return 0
 
 

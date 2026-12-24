@@ -60,6 +60,12 @@ DEFAULT_PREFIX = "state"
 KEEP = 5                               # saved states kept in R2 (the newest; latest is never pruned)
 LATEST = "latest.json"
 MIN_RATIO = 0.8                        # the publish guard: refuse a feed under 80% of the last one
+# The per-source guard (2026-12-24, source_status / verdict): a source smaller than this many jobs
+# under 80% of its own last count is noise, not a broken source.
+MIN_SOURCE_DROP = 200
+# Rows a run may hold back from the last published list (held sources) before the run itself looks
+# broken: the quarantine limit. 2026-10-30's empty restore would have held about a third.
+HOLD_MAX_SHARE = 0.25
 
 
 def log_default(*a):
@@ -279,7 +285,8 @@ def prune_states(client, bucket: str, prefix: str = DEFAULT_PREFIX, keep: int = 
 
 def push_state(client, bucket: str, data_dir, state_id: str, *, prefix: str = DEFAULT_PREFIX,
                feed_count: int | None = None, keep: int = KEEP, workdir=None, log=log_default,
-               now: str | None = None, feed_sponsor_count: int | None = None) -> dict:
+               now: str | None = None, feed_sponsor_count: int | None = None,
+               extra: dict | None = None) -> dict:
     """Save `data_dir` as state `state_id`: pack the full dir and its slim shard state, upload both,
     then the run manifest, then latest.json (last, so it never names a missing archive), then
     prune. Returns the manifest."""
@@ -299,6 +306,8 @@ def push_state(client, bucket: str, data_dir, state_id: str, *, prefix: str = DE
                       "rows": rows, "feed_count": feed_count}
     if feed_sponsor_count is not None:                  # the guard's fallback for sponsor_count
         manifest["feed_sponsor_count"] = feed_sponsor_count
+    if extra:                                           # a refused run's add-only state says so
+        manifest.update(extra)
     with tempfile.TemporaryDirectory(dir=workdir) as tmp:
         tmp = Path(tmp)
         export_shard_state(data_dir, tmp / "slim", log=log)
@@ -430,7 +439,210 @@ def guard_checks(built: dict, previous: int | None, previous_sponsor: int | None
     return out
 
 
+# -- the per-source guard (2026-12-24) ----------------------------------------------------- #
+#
+# The total-only guard above froze the whole feed for two days when ONE source went: on 2026-12-22
+# about 163,000 Workday rows reached the 21-day prune (Workday has refused our crawler since
+# 2026-12-01), the list fell from 370,116 to 278,874, and every run after was refused, so the jobs
+# the other sources found were never published either. Now each source is compared with its OWN
+# last published count (scripts/feed_health.py works out the counts):
+#
+#   ok        at least 80% of its last count (or a drop under MIN_SOURCE_DROP jobs, or a new source)
+#   expected  under 80%, but the jobs that left are explained by the scheduled rules: not seen by
+#             the crawl for 7 days or more (aged out at 21 days unseen, e.g. a board we cannot
+#             read; or no longer listed). Publishes, with a note.
+#   held      under 80% and NOT explained (jobs left the list while the crawl still sees them, or
+#             left the database): this source's last published rows are kept for this publish and
+#             everything else publishes. The run is a warning, and the admin is alerted.
+#
+# The total safety net stays: the run is refused when the list, with held rows put back and the
+# expected drops added back, is still under 80% of the last one (the old rule, now explained), or
+# when held rows would be more than HOLD_MAX_SHARE of the last list (too much would come from an
+# old copy: that is a broken run, like 2026-10-30's empty restore, not a broken source).
+
+def explained(s: dict, sponsor: bool = False) -> int:
+    """Jobs of a source that left the list by the scheduled rules (aged out + no longer listed)."""
+    k = "_sponsor" if sponsor else ""
+    return int(s.get("aged_out" + k) or 0) + int(s.get("not_listed" + k) or 0)
+
+
+def source_status(prev: int, built: int, explained_n: int, min_ratio: float = MIN_RATIO,
+                  min_drop: int | None = None) -> str:
+    """"ok" | "expected" | "held" for one source: `built` jobs now against `prev` last time, of
+    which `explained_n` left by the scheduled rules."""
+    min_drop = MIN_SOURCE_DROP if min_drop is None else min_drop
+    if prev <= 0 or built >= min_ratio * prev or prev - built < min_drop:
+        return "ok"
+    if built + explained_n >= min_ratio * prev:
+        return "expected"
+    return "held"
+
+
+def source_note(name: str, s: dict) -> str:
+    """One plain line about a source that is not ok, for the log and the admin's run history."""
+    prev, built = int(s.get("prev") or 0), int(s.get("built") or 0)
+    head = f"{name}: {built:,} jobs vs {prev:,} last time"
+    why = []
+    if s.get("aged_out"):
+        why.append(f"{int(s['aged_out']):,} aged out (not seen for 21 days)")
+    if s.get("not_listed"):
+        why.append(f"{int(s['not_listed']):,} no longer listed (not seen for 7 days)")
+    if s.get("unexplained"):
+        why.append(f"{int(s['unexplained']):,} left while the crawl still sees them")
+    tail = {"expected": "expected, published", "held": "held: its last published jobs are kept"}.get(s.get("status"), "")
+    return head + (f"; {', '.join(why)}" if why else "") + (f" ({tail})" if tail else "")
+
+
+def classify_sources(sources: dict, min_ratio: float = MIN_RATIO) -> dict:
+    """Set `status` and `note` on every source report (in place) and return it."""
+    for name, s in sources.items():
+        s["status"] = source_status(int(s.get("prev") or 0), int(s.get("built") or 0), explained(s), min_ratio)
+        s["note"] = source_note(name, s) if s["status"] != "ok" else ""
+    return sources
+
+
+def verdict(sources: dict, previous: int | None, previous_sponsor: int | None, published: int,
+            published_sponsor: int | None, *, min_ratio: float = MIN_RATIO,
+            hold_max: float | None = None) -> dict:
+    """The run's guard result: {"result": "pass" | "warn" | "block", "message", "held", "expected",
+    "held_rows"}. `sources` carry their status (classify_sources); `published` counts include the
+    held rows put back. warn = published, with something held; pass = published (an expected drop
+    passes with its note)."""
+    hold_max = HOLD_MAX_SHARE if hold_max is None else hold_max
+    held = sorted(n for n, s in sources.items() if s.get("status") == "held")
+    expected = sorted(n for n, s in sources.items() if s.get("status") == "expected")
+    held_rows = sum(max(0, int(sources[n].get("published") or 0) - int(sources[n].get("built") or 0)) for n in held)
+    back = sum(explained(sources[n]) for n in expected)
+    back_sp = sum(explained(sources[n], sponsor=True) for n in expected)
+    lines, failed = [], []
+    for n in expected + held:
+        lines.append(sources[n].get("note") or source_note(n, sources[n]))
+    if previous:
+        if published + back < min_ratio * previous:
+            failed.append(f"{published:,} jobs (with {back:,} expected departures added back) is under "
+                          f"{min_ratio:.0%} of the {previous:,} published last time")
+        else:
+            lines.insert(0, f"{published:,} jobs vs {previous:,} last time")
+        if held_rows > hold_max * previous:
+            failed.append(f"{held_rows:,} jobs would be held from the last list, more than "
+                          f"{hold_max:.0%} of it: this looks like a broken run, not one broken source")
+    else:
+        lines.insert(0, f"{published:,} jobs; no previous count to compare with")
+    if previous_sponsor and isinstance(published_sponsor, int):
+        if published_sponsor + back_sp < min_ratio * previous_sponsor:
+            failed.append(f"{published_sponsor:,} sponsor jobs (with {back_sp:,} expected departures added "
+                          f"back) is under {min_ratio:.0%} of the {previous_sponsor:,} published last time")
+    if failed:
+        result = "block"
+        message = "; ".join(failed) + ". Refusing to publish (Publish anyway in the admin, with a reason)."
+    else:
+        result = "warn" if held else "pass"
+        message = "; ".join(lines)
+    return {"result": result, "message": message, "held": held, "expected": expected, "held_rows": held_rows}
+
+
 # -- CLI ----------------------------------------------------------------------------------- #
+
+def _write_result(path: str, result: dict) -> None:
+    if path:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps(result, indent=1))
+
+
+def _guard(a, log) -> int:
+    """The guard step. With the build's health report: the per-source verdict, re-checked against
+    the live manifest (the build judged against the same, or the state's fallback). Without one
+    (an older build): the total-only checks. Exit 0 = publish, 3 = refused, 2 = allow_drop with no
+    reason. --result-out records {result, message, reason} for the run history."""
+    reason = (a.reason if a.reason is not None else os.environ.get("FEED_DROP_REASON", "")).strip()
+    if a.allow_drop and not reason:
+        msg = "allow_drop needs a reason (the workflow's `reason` input): nothing was published"
+        log(f"::error::[feed_state] guard: {msg}")
+        _write_result(a.result_out, {"result": "failed", "message": msg, "reason": ""})
+        return 2
+    built = json.loads(Path(a.manifest).read_text())
+    sm = a.state_manifest or None
+    health = None
+    if a.health and Path(a.health).exists():
+        try:
+            health = json.loads(Path(a.health).read_text())
+        except ValueError:
+            health = None
+    if health and isinstance(health.get("sources"), dict):
+        previous = previous_count(a.previous_url, sm)
+        prev_sp = previous_sponsor_count(a.previous_url, sm)
+        if previous is None:
+            previous, prev_sp = health.get("previous_total"), health.get("previous_sponsor")
+        sc = built.get("sponsor_count")
+        v = verdict(health["sources"], previous, prev_sp, int(built["count"]),
+                    sc if isinstance(sc, int) else None, min_ratio=a.min_ratio)
+        bv = health.get("verdict") or {}
+        if bv.get("result") == "block" and v["result"] != "block":
+            # The build refused on its own baseline and pruned nothing / kept the old layout: the
+            # step must agree, or a list whose layout was never saved would go out.
+            v = {**v, "result": "block", "message": bv.get("message") or v["message"]}
+        failed = [v["message"]] if v["result"] == "block" else []
+        if not failed:
+            log(f"{'::warning::' if v['result'] == 'warn' else ''}[feed_state] guard: {v['result']}: {v['message']}")
+        result = {"result": v["result"], "message": v["message"], "held": v["held"], "expected": v["expected"]}
+    else:
+        prev_sponsor = (previous_sponsor_count(a.previous_url, sm)
+                        if isinstance(built.get("sponsor_count"), int) else None)
+        checks = guard_checks(built, previous_count(a.previous_url, sm), prev_sponsor, a.min_ratio)
+        failed = [msg for ok, msg in checks if not ok]
+        for ok, msg in checks:
+            if ok:
+                log(f"[feed_state] guard: {msg}")
+        result = {"result": "pass", "message": "; ".join(m for _, m in checks)}
+    if not failed:
+        _write_result(a.result_out, result)
+        return 0
+    if a.allow_drop:
+        for msg in failed:
+            log(f"::warning::[feed_state] guard overridden by allow_drop ({reason}): {msg}")
+        _write_result(a.result_out, {**result, "result": "override", "message": "; ".join(failed), "reason": reason})
+        return 0
+    for msg in failed:
+        log(f"::error::[feed_state] guard: {msg}")
+    _write_result(a.result_out, {**result, "result": "block", "message": "; ".join(failed)})
+    return 3
+
+
+def push_refused(client, bucket: str, a, log) -> int:
+    """After a refused run: save the merged data dir as the next state so the jobs this run found
+    are kept, ONLY when the build pruned nothing (its health report says so): then the state is the
+    last one plus new and re-seen rows, never smaller, and the stable layout in it is still the
+    published list's. The manifest keeps the PUBLISHED counts (the guard's fallback baseline) and
+    says published: false. Anything else (no report, a pruned build, fewer rows than the restored
+    state) saves nothing, as before. Never fails the run: it is already refused."""
+    try:
+        health = json.loads(Path(a.health).read_text()) if a.health else None
+    except (OSError, ValueError):
+        health = None
+    try:
+        restored = json.loads(Path(a.state_manifest).read_text()) if a.state_manifest else {}
+    except (OSError, ValueError):
+        restored = {}
+    rows = count_rows(a.data)
+    why = ""
+    if not health:
+        why = "no health report"
+    elif health.get("pruned") is not False:
+        why = "the build pruned rows"
+    elif rows is None:
+        why = "no jobs DB"
+    elif restored.get("rows") is not None and rows < int(restored["rows"]):
+        why = f"{rows} rows is fewer than the restored state's {restored['rows']}"
+    if why:
+        log(f"::warning::[feed_state] refused run: state not saved ({why}); the next run starts from the last one")
+        return 0
+    m = push_state(client, bucket, a.data, a.id, prefix=a.prefix, feed_count=restored.get("feed_count"),
+                   keep=a.keep, log=log, feed_sponsor_count=restored.get("feed_sponsor_count"),
+                   extra={"published": False, "refused": True, "base": restored.get("id")})
+    log(f"[feed_state] refused run: saved its add-only state {m['id']} ({rows} rows; the published "
+        f"list is unchanged), so the next run keeps the jobs it found")
+    return 0
+
 
 def _client_and_bucket(env=None):
     env = os.environ if env is None else env
@@ -471,10 +683,16 @@ def main(argv=None, client=None, bucket=None, log=log_default) -> int:
     p.add_argument("--prefix", default=prefix_default)
     p.add_argument("--feed-manifest", default="", help="the built manifest.json, for its count")
     p.add_argument("--keep", type=int, default=KEEP)
+    p.add_argument("--refused", action="store_true",
+                   help="a run the guard refused: save its add-only state (nothing pruned) so the "
+                        "next run keeps the jobs it found; needs --health and --state-manifest")
+    p.add_argument("--health", default="", help="with --refused: the build's health report")
+    p.add_argument("--state-manifest", default="", help="with --refused: the restored state's manifest")
 
     p = sub.add_parser("shard-state", help="write the slim shard state of a data dir (local)")
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
+
 
     p = sub.add_parser("guard", help="fail when the built feed shrank under --min-ratio of the last")
     p.add_argument("--manifest", required=True, help="the built manifest.json")
@@ -482,32 +700,22 @@ def main(argv=None, client=None, bucket=None, log=log_default) -> int:
     p.add_argument("--state-manifest", default="", help="fallback: the restored state's manifest")
     p.add_argument("--min-ratio", type=float, default=MIN_RATIO)
     p.add_argument("--allow-drop", action="store_true")
+    p.add_argument("--reason", default=None,
+                   help="why allow_drop was used (required with it; default: $FEED_DROP_REASON)")
+    p.add_argument("--health", default="",
+                   help="the build's per-source health report (scripts/build_feed.py --health-out)")
+    p.add_argument("--result-out", default="", help="write the guard's result (JSON) here")
 
     a = ap.parse_args(argv)
     if a.cmd == "shard-state":
         export_shard_state(a.data, a.out, log=log)
         return 0
     if a.cmd == "guard":
-        built = json.loads(Path(a.manifest).read_text())
-        sm = a.state_manifest or None
-        prev_sponsor = (previous_sponsor_count(a.previous_url, sm)
-                        if isinstance(built.get("sponsor_count"), int) else None)
-        checks = guard_checks(built, previous_count(a.previous_url, sm), prev_sponsor, a.min_ratio)
-        failed = [msg for ok, msg in checks if not ok]
-        for ok, msg in checks:
-            if ok:
-                log(f"[feed_state] guard: {msg}")
-        if not failed:
-            return 0
-        if a.allow_drop:
-            for msg in failed:
-                log(f"::warning::[feed_state] guard overridden by allow_drop: {msg}")
-            return 0
-        for msg in failed:
-            log(f"::error::[feed_state] guard: {msg}")
-        return 3
+        return _guard(a, log)
     if client is None:
         client, bucket = _client_and_bucket()
+    if a.cmd == "push" and a.refused:
+        return push_refused(client, bucket, a, log)
     if a.cmd == "push":
         feed_count = feed_sponsor_count = None
         if a.feed_manifest and Path(a.feed_manifest).exists():

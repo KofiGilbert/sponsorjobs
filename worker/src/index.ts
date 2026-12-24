@@ -61,6 +61,7 @@ import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate 
 import { helpFeedback } from "./help_feedback";
 import { crashReport } from "./crashes";
 import { handleSite, pruneSiteChat, SITE_PATH } from "./site_chat";
+import { checkFeed } from "./feed_health";
 
 const json = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -1308,7 +1309,7 @@ export default {
   },
 
   /** The cron trigger (wrangler.jsonc "triggers", hourly): e-mail each free trial that ends in the
-   * next day its one reminder (src/trial.ts). */
+   * next day its one reminder (src/trial.ts), and check the job feed's runs (src/feed_health.ts). */
   async scheduled(ctrl: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const now = Math.floor(Date.now() / 1000);
     // Every run: end the live interview rooms whose heartbeats stopped, and settle what they held.
@@ -1320,6 +1321,9 @@ export default {
       ctx.waitUntil(expireAnswered(env.DB, now).catch((err) => console.error("support expiry failed:", err)));
       // website chat messages and sessions older than 30 days, and old per-network counters
       ctx.waitUntil(pruneSiteChat(env.DB, now).catch((err) => console.error("site chat prune failed:", err)));
+      // the job feed's run history: open or close the admin's feed incident, one e-mail when it opens
+      ctx.waitUntil(checkFeed(env, now).then((r) => console.log(`feed check: ${r}`))
+        .catch((err) => console.error("feed check failed:", err)));
     }
   },
 } satisfies ExportedHandler<Env>;
