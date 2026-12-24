@@ -7976,8 +7976,18 @@ function qsaSafe(sel, root) {
     const cut = askCut(from, 60);
     return cut ? cut.charAt(0).toUpperCase() + cut.slice(1) + (k ? "?" : "") : "";
   }
+  // (2026-12-24, Bluesight and Smarsh on Lever: the stop line read "answer 'Yes'") one choice of a
+  // Yes/No group is named by the group's question, never by its own word
+  function choiceQuestion(el) {
+    try {
+      if (!el || tagOf(el) !== "INPUT" || !/^(radio|checkbox)$/i.test(String(el.type || "")) || !el.name) return "";
+      const scope = el.form || el.getRootNode() || document;
+      const peers = Array.from(scope.querySelectorAll("input[type='" + String(el.type).toLowerCase() + "']")).filter((o) => o.name === el.name);
+      return peers.length > 1 ? cleanLabel(groupQuestionText(el) || "") : "";
+    } catch (e) { return ""; }
+  }
   function shortName(el) {
-    const raw = cleanLabel(rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
+    const raw = cleanLabel(choiceQuestion(el) || rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
     if (raw.length > 70) { const ask = askPart(raw); if (ask) return ask; }
     // (2026-12-12) a question is named by its own words, never as a notice: "Do you have any
     // restrictive covenants (non-compete...) or agreement with...?" is not "the terms"

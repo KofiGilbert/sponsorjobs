@@ -118,6 +118,11 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
   });
   assert(nx.pressed === "pressed" && !(nx.r && /covered/.test(nx.r.note || "")), "the slotted Next is pressed: " + JSON.stringify(nx));
 
+  // Bluesight: a Yes/No radio question left for the person is named by its question, never "Yes"
+  await at("yes_no_radios.html");
+  const mk = await p.evaluate(() => window.TailorAutofill.markPersons(["Our standard work hours are 9am - 5pm ET. Are you available to work these core hours?"]));
+  assert(mk.length === 1 && /standard work hours/.test(mk[0].label), "the radio question by its words: " + JSON.stringify(mk));
+
   await b.close();
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
