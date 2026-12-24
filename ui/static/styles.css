@@ -4231,6 +4231,9 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .plan-card.is-stage .plan-card-h { font-size: clamp(18px, 2.4cqi, 30px); color: var(--r1-ink); }
 .plan-card.is-stage .plan-card-p { max-width: none; margin-top: 8px; font-size: clamp(15px, 1.9cqi, 22px); color: var(--r1-muted); }
 .plan-card.is-stage .plan-card-acts { margin-top: calc(var(--u, 8px) * 3.5); }
+/* the only thing on the page (app.js planFill): centred in the empty space, at a card's width */
+.plan-fill { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; padding-bottom: 6vh; }
+.plan-fill > .plan-card { width: 100%; max-width: 520px; }
 /* inside a card that already has its own frame (the keyword card): the words and buttons only */
 .plan-card.is-bare { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
 

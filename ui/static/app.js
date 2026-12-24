@@ -11191,7 +11191,7 @@
       LEARN.i = first < 0 ? LEARN.steps.length - 1 : first;
       renderLearn();
     } catch (err) {
-      if (planPut($("#projLearnCard"), "learn", err)) return;
+      if (planPut($("#projLearnCard"), "learn", err)) { planFill($("#projLearnCard .plan-card")); return; }
       $("#projLearnCard").innerHTML = `<div class="empty">${esc(err.message || PT("projects.learnFailed", "Couldn't prepare the walkthrough right now."))}</div>`;
     }
   }
@@ -11527,7 +11527,7 @@
       quizSave();
       renderQuiz();
     } catch (err) {
-      if (planPut($("#projQuizCard"), "quiz", err)) return;
+      if (planPut($("#projQuizCard"), "quiz", err)) { planFill($("#projQuizCard .plan-card")); return; }
       $("#projQuizCard").innerHTML = `<div class="empty">${esc(err.message || PT("projects.quizFailed", "Couldn't open the quiz right now."))}</div>`;
     }
   }
@@ -11975,7 +11975,9 @@
       if (planReason(err)) {
         renderTargetChip(IDEAS.role, false);
         if (IDEAS.ideas.length) renderIdeas({ still: true }); else if (grid) grid.innerHTML = "";
-        grid?.insertAdjacentElement("afterbegin", planCard("ideas", planReason(err)));
+        const card = planCard("ideas", planReason(err));
+        grid?.insertAdjacentElement("afterbegin", card);
+        if (!IDEAS.ideas.length) planFill(card);   // nothing else on the page: the middle of it
         return;
       }
       renderTargetChip(IDEAS.role, false);
@@ -15687,6 +15689,21 @@
     if (next && next.classList.contains("plan-card")) next.remove();
     anchor.insertAdjacentElement("afterend", planCard(part, reason, mode));
     return true;
+  }
+  // (Kofi, 2026-12-24) A card that is the only thing on the page sits in the middle of the empty
+  // space below the page head, at a card's width, never stuck to the top of a blank page.
+  function planFill(card) {
+    if (!card || card.parentElement?.classList.contains("plan-fill")) return;
+    const wrap = el("div", "plan-fill");
+    card.replaceWith(wrap);
+    wrap.appendChild(card);
+    const fit = () => {
+      if (!wrap.isConnected) { window.removeEventListener("resize", fit); return; }
+      const top = wrap.getBoundingClientRect().top;
+      wrap.style.minHeight = Math.max(260, window.innerHeight - top - 48) + "px";
+    };
+    requestAnimationFrame(fit);
+    window.addEventListener("resize", fit);
   }
   // Undoes planAfter: the card goes, the line or row it stood in for comes back.
   function planClear(anchor) {
