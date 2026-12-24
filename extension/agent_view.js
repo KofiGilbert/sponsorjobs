@@ -90,6 +90,18 @@
     return CAPTCHA_RE.test(String(attrOf(f, "src") || "") + " " + String(attrOf(f, "title") || ""));
   }
   // An ancestor test that crosses shadow boundaries (host -> shadow root -> child).
+  // (2026-12-24, Mirantis on SmartRecruiters: Next is a button inside <spl-button>'s shadow root and
+  // its words a light-DOM <span> slotted into it; the span the press hits is drawn INSIDE the button,
+  // never over it, and "covered by span" held the run on Next to the cost cap) the flat tree: a slotted
+  // node belongs to the slot it is drawn in
+  function slottedInside(outer, inner) {
+    for (let n = inner, i = 0; n && i < 40; i++) {
+      if (n === outer) return true;
+      n = n.assignedSlot || n.parentNode || null;
+      if (n && n.nodeType === 11 && n.host) n = n.host;
+    }
+    return false;
+  }
   function composedContains(outer, inner) {
     for (let n = inner; n; ) {
       if (n === outer) return true;
@@ -810,7 +822,7 @@
       hit = (r.elementFromPoint ? r.elementFromPoint(x, y) : null) || viewOf(el).document.elementFromPoint(x, y);
     } catch (e) { hit = null; }
     if (!hit) return null;                        // off screen: not a cover, the click still lands
-    if (hit === el || composedContains(el, hit) || composedContains(hit, el)) return null;
+    if (hit === el || composedContains(el, hit) || composedContains(hit, el) || slottedInside(el, hit)) return null;
     const lab = hit.closest && hit.closest("label");
     if (lab && (controlOfLabel(lab) === el)) return null;
     const myLab = labelFor(el) || (el.closest && el.closest("label"));

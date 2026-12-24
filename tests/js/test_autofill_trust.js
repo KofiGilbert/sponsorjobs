@@ -107,6 +107,17 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
   const pb = await p.evaluate(() => [window.TailorAutofill.uploadButtonPoint("resume"), window.TailorAutofill.uploadButtonPoint("")]);
   assert(!pb[0] && !pb[1], "no upload button for the resume on a photo-only page: " + JSON.stringify(pb));
 
+  // Mirantis: a Next button in a shadow root, its words slotted in, is pressed, never "covered by span"
+  await at("slotted_next.html"); await p.evaluate(VIEW);
+  const nx = await p.evaluate(async () => {
+    const v = window.TailorAgent.view(0);
+    const line = String((v && v.text) || v || "").split("\n").find((l) => /<button/.test(l)) || "";
+    const i = Number((line.match(/\[(\d+)\]/) || [])[1] || 0);
+    const r = await window.TailorAgent.act({ op: "click", index: i });
+    return { r, line, pressed: document.body.dataset.next || "" };
+  });
+  assert(nx.pressed === "pressed" && !(nx.r && /covered/.test(nx.r.note || "")), "the slotted Next is pressed: " + JSON.stringify(nx));
+
   await b.close();
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
