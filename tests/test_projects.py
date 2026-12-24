@@ -659,3 +659,15 @@ def test_no_repeated_titles_and_defend_it_is_a_page_of_its_own():
     assert "projects.defendTitle" in start and "projPage(" in start
     assert "#projIdeasBack" in page and "acts.hidden = true" in page
     assert "leaveQuiz()" in src and "prepHead" not in src and "SCR_PROJECT" not in src
+
+def test_linkedin_review_target_reads_the_saved_resumes_jd_text(client):
+    """The LinkedIn review aims at the last resume's job too, so it must read the JD where saved
+    resumes keep it (``jd_text``), or it never sees the job's skills."""
+    A, _ = client
+    A._memory().save("default", {"experience": [{"org": "Acme", "roles": [{"title": "Intern"}]}]}, {}, [])
+    recs = A._records()
+    recs.add("Data Engineer", "Bank", 0.8, "", jd_label="Data Engineer",
+             data={"jd_text": "We need SQL, Airflow, Docker and Python."})
+    recs.close()
+    role, terms = A._li_target()
+    assert {"SQL", "Airflow"} <= set(terms)

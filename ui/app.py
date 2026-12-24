@@ -10341,7 +10341,8 @@ def _li_target() -> tuple[str, list[str]]:
     role = target_role_from(profile, rows)
     terms: list[str] = []
     if rows:
-        jd = str(_record_data(rows[0]).get("jd") or "")
+        data = _record_data(rows[0])
+        jd = str(data.get("jd_text") or data.get("jd") or "")   # saved resumes keep it as jd_text
         if jd:
             terms = skill_terms(jd)[:12]
     return role, terms
