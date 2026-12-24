@@ -1423,6 +1423,19 @@
     </div>
   </div>
 
+  <!-- Delete one saved resume or application: the app's pop-up card, the question as the heading
+       and a red Delete (app.js askDelete). -->
+  <div class="down" id="delAsk" hidden>
+    <div class="down-card" role="alertdialog" aria-modal="true" aria-labelledby="delAskH" aria-describedby="delAskP">
+      <h2 class="down-h" id="delAskH"></h2>
+      <p class="down-p" id="delAskP" data-i18n="cf.delP">This deletes its resume, cover letter and answers. You can't undo this.</p>
+      <div class="down-actions">
+        <button class="btn btn-ghost" id="delAskNo" type="button" data-i18n="ans.cancel">Cancel</button>
+        <button class="btn btn-danger" id="delAskGo" type="button" data-i18n="ans.delete">Delete</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Crash report (2026-12-23): the last run crashed (shell-electron/crash_watch.js). The app's
        pop-up card (Delete account, Upgrade confirm): one line, "Not now" and "Send report". Nothing is sent without the click.
        app.js (crashAsk) opens it at launch. -->
@@ -1464,9 +1477,9 @@
       <h2 class="down-h" id="downH">SponsorJobs is asleep</h2>
       <p class="down-p" id="downP"></p>
       <div class="down-actions">
-        <button class="btn btn-ghost" id="downRetry" type="button">Try again</button>
-        <a class="btn btn-primary" id="downFix" href="#" target="_blank" rel="noopener" hidden>Fix it</a>
-        <button class="btn btn-primary" id="downFixBtn" type="button" hidden>Fix it</button>
+        <button class="btn btn-ghost" id="downOk" type="button" hidden>OK</button>
+        <button class="btn btn-ghost" id="downRetry" type="button" data-i18n="common.tryAgain">Try again</button>
+        <button class="btn btn-primary" id="downFixBtn" type="button" hidden>See plans</button>
       </div>
       <button class="down-x" id="downClose" type="button" aria-label="Dismiss">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
@@ -1680,7 +1693,6 @@
       </button>
       <header class="upg-head">
         <h2 class="upg-h" id="upgH" data-i18n="upg.title">Choose the plan that fits your needs</h2>
-        <p class="upg-sub upg-current" id="upgCurrent" hidden></p>
       </header>
       <div class="upg-seg" role="radiogroup" aria-label="How often you pay" id="upgSeg" hidden>
         <button class="upg-seg-b is-on" type="button" role="radio" aria-checked="true" data-interval="monthly" data-i18n="upg.monthly">Monthly</button>
@@ -1894,7 +1906,7 @@
       <div class="welcome-pass-stats">
         <div><b id="obDoneJobs">0</b><span data-i18n="ob.done.jobs">visa sponsor jobs</span></div>
         <div><b id="obDoneAns">0</b><span data-i18n="ob.done.answers">form answers ready</span></div>
-        <div><b id="obDoneRes">0</b><span data-i18n="ob.done.resume">resume to tailor</span></div>
+        <div><b id="obDoneRes">0</b><span id="obDoneResL">resumes to tailor</span></div>
       </div>
       <p class="welcome-pass-also" data-i18n="ob.done.also">Anything else a form asks, SponsorJobs asks once and remembers.</p>
       <button class="btn btn-primary welcome-pass-go" id="obDoneGo" type="button" data-i18n="ob.done.go">See my jobs</button>
@@ -1950,7 +1962,7 @@
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
       </button>
       <h2 class="welcome-pass-h" id="delAcctH" data-i18n="del.h">Delete your account?</h2>
-      <p class="welcome-pass-sub" id="delAcctSub" data-i18n="del.sub">A paid plan is cancelled now. Your account can't be recovered.</p>
+      <p class="welcome-pass-sub" id="delAcctSub" data-i18n="del.sub">Any paid plan ends now. You can't undo this.</p>
       <div class="cf-lines">
         <label class="cf-row ack-row"><span class="ack-q" id="delAcctAsk">Type your email to confirm</span>
           <input class="fld del-email" id="delAcctEmail" type="email" autocomplete="off" spellcheck="false"></label>
@@ -2025,8 +2037,8 @@
           <div class="set-row" id="setOrbRow" hidden>
             <div class="set-row-t">
               <div class="set-row-n" data-i18n="orb.setName">Maud</div>
-              <div class="set-row-d" id="setOrbDesc">Your helper in the corner. Answers your questions, gets you help from our team, guides Autofill and tells you what is waiting.</div>
-              <div class="set-row-d" id="setOrbOff" hidden>With Maud off: no helper in the corner, no tips, and Autofill runs without Maud's guide. Help still opens Maud's chat when you need it.</div>
+              <div class="set-row-d" id="setOrbDesc">Your helper. Answers questions, guides Autofill and tells you what is waiting.</div>
+              <div class="set-row-d" id="setOrbOff" hidden>Maud is hidden. Help still opens Maud's chat.</div>
             </div>
             <div class="seg">
               <button class="seg-b" data-orb-opt="on" type="button" data-i18n="orb.on">On</button>
@@ -2099,14 +2111,10 @@
             </div>
             <!-- The irreversibility caveat lives HERE, at the moment you set the secret (where
                  password managers / BitLocker surface it), not as always-on description text. -->
-            <p class="lock-form-hint" id="lockHint">Forget the passcode and you re-enter your AI key to reset it. Your resumes and profile aren't lost.</p>
+            <p class="lock-form-hint" id="lockHint">If you forget it, sign in again with your email code.</p>
             <p class="lock-form-msg" id="lockMsg" hidden></p>
           </form>
-          <p class="set-note lock-note">Locks SponsorJobs and encrypts your saved AI key, so a passerby can't use it or open your resumes and profile through the app.</p>
-          <details class="set-more">
-            <summary>Learn more</summary>
-            <p>This protects access through the app. It does not encrypt the files on disk. For that, use a separate Windows account or full-disk encryption.</p>
-          </details>
+          <p class="set-note lock-note">Asks for a passcode when SponsorJobs opens, so others on this computer can't see your resumes.</p>
         </section>
 
         <section class="set-pane" data-pane="connections">
@@ -2161,14 +2169,14 @@
           </div>
           <p class="conn-detail" id="ghAdvWrap" hidden><a href="#" id="ghAdvanced">Advanced: use a token instead</a></p>
           <form class="conn-form" id="ghForm" hidden>
-            <input class="fld" id="ghToken" type="password" placeholder="Personal access token with 'repo' scope" autocomplete="off" spellcheck="false">
+            <input class="fld" id="ghToken" type="password" placeholder="GitHub access code" aria-label="GitHub access code" autocomplete="off" spellcheck="false">
             <div class="conn-form-foot">
-              <button class="btn btn-primary btn-sm" id="ghSave" type="submit">Verify and connect</button>
+              <button class="btn btn-primary btn-sm" id="ghSave" type="submit">Connect</button>
               <button class="btn btn-danger-ghost btn-sm" id="ghDisconnect" type="button" hidden>Disconnect</button>
               <button class="btn btn-ghost btn-sm" id="ghCancel" type="button">Cancel</button>
             </div>
             <p class="conn-msg" id="ghMsg" hidden></p>
-            <p class="conn-hint">Create a token at github.com, Settings, Developer settings, Personal access tokens, with the 'repo' scope.</p>
+            <p class="conn-hint">Paste a GitHub access code that can create repositories.</p>
           </form>
         </section>
 
@@ -2207,7 +2215,7 @@
           <div class="set-row set-row-block" id="setSigninsRow" hidden>
             <div class="set-row-t">
               <div class="set-row-n" data-i18n="set.signinsTitle">Saved sign-ins</div>
-              <div class="set-row-d" id="setSigninsDesc" data-i18n="set.signinsDesc">Job sites I sign in to for you.</div>
+              <div class="set-row-d" id="setSigninsDesc" data-i18n="set.signinsDesc">Job sites Autofill signs in to for you.</div>
             </div>
             <div class="si-list" id="setSigninsList"></div>
           </div>
@@ -2317,7 +2325,7 @@
            prompt is the safety net. -->
       <div class="wiz-panel" data-panel="basics" hidden>
         <h2 class="wiz-h" data-i18n="wiz.basics.h">Questions every form asks</h2>
-        <p class="wiz-p" data-i18n="wiz.basics.p">Answer once. I fill them on every form.</p>
+        <p class="wiz-p" data-i18n="wiz.basics.p">Answer once. Autofill uses them on every form.</p>
         <div class="wiz-basics" id="wizBasics"><!-- #ansBasicsCard while this step shows --></div>
         <div class="ai-msg" id="wizBasMsg" hidden></div>
         <div class="wiz-foot">

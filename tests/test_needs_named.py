@@ -121,13 +121,14 @@ def test_the_page_after_next_ends_like_autofill():
 def test_the_grammar_is_right_in_every_language():
     locs = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "ui" / "static" / "locales").glob("*.json")}
     for lang, d in locs.items():
-        for k in ("fill.needsOne", "fill.needsMany", "fill.allFilled", "fill.doneSome", "fill.doneSomeOne", "aa.sum.needsOne"):
+        for k in ("fill.allFilled", "fill.doneSome", "fill.doneSomeOne", "aa.sum.needsOne"):
             assert k in d, (lang, k)
         assert "fill.pageSome" not in d, lang
-        assert "{q}" in d["fill.needsOne"] and "{n}" not in d["fill.needsOne"], lang
+        # (2026-12-24) the "needs you" lines no code read are gone from every language
+        for k in ("fill.needsOne", "fill.needsMany", "fill.needsAt", "fill.needsWhy", "fill.allDone"):
+            assert k not in d, (lang, k)
         assert "{b}" in d["fill.allFilled"], lang
     en = locs["en"]
-    assert en["fill.needsOne"] == "One for you: {q}. I've pointed to it."
     assert en["aa.sum.needsOne"] == "1 needs you"
     assert '"aa.sum.needsOne", "1 needs you"' in APP
 

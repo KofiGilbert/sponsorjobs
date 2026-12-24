@@ -111,7 +111,7 @@ def test_lock_lines_say_renew_for_a_cancelled_plan():
     # (2026-12-09) no alerts lock line on Jobs any more: the job's "Renew to apply" is the one prompt
     assert "preview.alertsRenew" not in APP_JS
     assert 'T("r2.renewLine", "Renew to use live interviews.")' in APP_JS
-    for k in ("plan.renewChatH", "plan.renewFillH", "plan.renewAgentH", "plan.renewAlertsH", "plan.renewPaidH"):
+    for k in ("plan.renewChatH", "plan.renewFillH", "plan.renewAlertsH", "plan.renewPaidH"):
         assert f'"{k}"' in APP_JS, k
 
 
@@ -125,7 +125,7 @@ def test_plan_ended_is_gone_from_the_code_and_every_locale():
 def test_new_words_are_in_every_locale_without_dashes():
     keys = ("acct.subCancelled", "acct.renewPlan", "home.renew", "preview.renewApply", "preview.upgradeApply",
             "preview.jdLimitedRenew", "plan.cancelledH", "plan.cancelledP",
-            "plan.renewChatH", "plan.renewFillH", "plan.renewAgentH", "plan.renewAlertsH", "plan.renewPaidH",
+            "plan.renewChatH", "plan.renewFillH", "plan.renewAlertsH", "plan.renewPaidH",
             "r2.renewLine", "upg.unavailable", "upg.stuFill", "upg.stuAgain", "upg.getStudent",
             "upg.getStandard", "upg.stuTitle", "upg.stuCodeTitle", "upg.stuContinue", "upg.backPlans")
     for name, d in _locales():

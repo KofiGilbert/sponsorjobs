@@ -123,7 +123,7 @@ def test_delete_popup_reuses_the_upgrade_confirms_parts():
                  'class="btn btn-ghost cf-cancel"', 'class="btn btn-danger cf-go"', 'welcome-pass-foot cf-hint'):   # red, like GitHub's (12-23)
         assert part in pop, part
     assert 'id="delAcctLocal" checked' in pop                   # erase this computer: on by default
-    assert "can't be recovered" in pop and "cancelled" in pop
+    assert "Any paid plan ends now. You can't undo this." in pop
     for bad in ("Stripe", "CV", "—", "–"):
         assert bad not in pop
 

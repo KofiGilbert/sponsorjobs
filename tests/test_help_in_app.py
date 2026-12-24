@@ -115,7 +115,7 @@ def test_help_questions_go_to_the_free_help_path_never_the_paid_chat():
         body = _fn(APP, name)
         assert "planGate" not in body and "/api/agent/ask" not in body and "agentAsk(" not in body, name
     # the common questions are chips that say themselves in the chat (miniChip -> miniSend -> composerSend)
-    assert "else miniSend(label);" in _fn(APP, "miniChip")
+    assert "miniSend(label);" in _fn(APP, "miniChip")
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")

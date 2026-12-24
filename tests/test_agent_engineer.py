@@ -185,7 +185,7 @@ def test_an_account_problem_is_fatal_at_once_never_needs_you():
     assert classify_error(_Fails("x", reason="upgrade_required")) == "upgrade_required"
     # the broker's own tags (PR #166): a company outage is fatal at once, a transient one is retried
     out = step(_req(SIGNIN), _Scripted(_Fails("ours", reason="ai_company")), APPLICANT, PORTAL, placeholders=PH, sleep=lambda s: None)
-    assert out["fatal"] == "ai_company" and out["tries"] == 1 and "We have been alerted" in out["message"] and "needs you" not in out["message"]
+    assert out["fatal"] == "ai_company" and out["tries"] == 1 and "Something went wrong on our side" in out["message"] and "needs you" not in out["message"]
     out = step(_req(SIGNIN), _Scripted(_Fails("busy", reason="ai_transient"), _Fails("busy", reason="ai_transient"),
                                        json.dumps({"actions": [{"op": "click", "index": 6}]})), APPLICANT, PORTAL, placeholders=PH, sleep=lambda s: None)
     assert out["ok"] and out["tries"] == 3

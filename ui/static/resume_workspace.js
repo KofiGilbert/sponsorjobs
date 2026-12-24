@@ -65,12 +65,14 @@
   /* ------------------------------------------------------------------ engine calls */
   // Raw fetches, never app.js's api(): a POST there starts the chat's build feed, and a fit check
   // runs on every key.
+  // Only words written for the person: never a status code or raw error text (app.js userErrorText).
+  const plainError = (m) => (window.SJUserError ? window.SJUserError(m) : (m || "Something went wrong. Try again."));
   async function getJSON(url) {
     const r = await fetch(url, { headers: { Accept: "application/json" } });
     const json = /json/i.test(r.headers.get("content-type") || "");
     if (r.status === 404 && !json) { const e = new Error("no route"); e.noRoute = true; throw e; }
     const d = json ? await r.json() : {};
-    if (!r.ok) { const e = new Error(d.error || "HTTP " + r.status); e.data = d; throw e; }
+    if (!r.ok) { const e = new Error(plainError(d.error)); e.data = d; throw e; }
     return d;
   }
   async function postJSON(url, body) {
@@ -78,7 +80,7 @@
     const json = /json/i.test(r.headers.get("content-type") || "");
     if (r.status === 404 && !json) { const e = new Error("no route"); e.noRoute = true; throw e; }
     const d = json ? await r.json() : {};
-    if (!r.ok) { const e = new Error(d.error || "HTTP " + r.status); e.data = d; throw e; }
+    if (!r.ok) { const e = new Error(plainError(d.error)); e.data = d; throw e; }
     return d;
   }
 
