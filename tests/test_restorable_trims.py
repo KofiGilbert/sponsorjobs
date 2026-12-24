@@ -1,5 +1,5 @@
 """Restorable trims (tailoring/assembler.py): what the one-page fit cuts is kept with the build,
-offered as "Put back" in the builder, and putting it back re-runs the fit check. Nothing cut to
+offered with Add on the resume page (Not on this resume), and putting it back re-runs the fit check. Nothing cut to
 fit is lost silently (CLAUDE.md §8-9: one page, no overfull line, self-healing compile)."""
 
 from __future__ import annotations
@@ -174,8 +174,9 @@ def test_put_back_reruns_the_fit_and_lists_what_went_instead(template_source, wo
     else:
         assert target["text"] in page                              # it is back on the page
     assert all(t["id"] != target["id"] for t in a.trims)           # and not cut again
-    assert out["messages"] and out["messages"][0].startswith("Put back:")
-    # Whatever had to go instead is listed, with its own Put back.
+    # (2026-12-23) nothing about it in the chat: the resume page's list repaints
+    assert not any("Put back" in m for m in out.get("messages") or [])
+    # Whatever had to go instead is listed on the resume page too.
     assert {m["id"] for m in out.get("moved") or []} <= {t["id"] for t in a.trims}
 
 

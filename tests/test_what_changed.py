@@ -104,11 +104,13 @@ def test_refine_chips_come_from_supported_gaps_without_a_model_call(tmp_path):
     assert "Kubernetes" not in [c["term"] for c in s.refine_chips(cov)]
 
 
-def test_the_builder_tells_what_changed_in_the_chat_with_put_back():
-    # What changed moved from the pane into each build's chat message (2026-11-09); the pane is
-    # the resume, and the keywords panel keeps the Add path the refine chips duplicated.
+def test_a_build_is_one_line_in_the_chat_and_put_back_is_on_the_resume_page():
+    # (2026-12-23, Kofi) a finished build is one plain line with Open resume; what the fit cut is
+    # added back on the resume page (resume_workspace.js), never from the chat.
     js = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    ws = (ROOT / "ui" / "static" / "resume_workspace.js").read_text(encoding="utf-8")
     html = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
     assert 'id="tailorWhat"' not in html
     assert "function buildMsgEl(rec)" in js and "function finishBuild(rec)" in js
-    assert '"/api/cv/live/trim/restore"' in js and "bm-back" in js
+    assert '"/api/cv/live/trim/restore"' not in js and "bm-back" not in js
+    assert '"/api/cv/live/trim/restore"' in ws

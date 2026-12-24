@@ -381,6 +381,7 @@
     // page asked for is seen (ui/static/apply_mode.js)
     if (window.Panel && Panel.viewShown) Panel.viewShown(name);
     if (window.SJWorkspace && SJWorkspace.viewShown) SJWorkspace.viewShown(name);
+    try { buildOpenPaint(); } catch { /* the chat is not set up yet */ }   // no Open resume on the resume page itself
     if (typeof bgPaint === "function") bgPaint();      // Maud's build bubble steps aside on the resume page
     if (typeof orbPush === "function") orbPush();      // her questions' bubble too ("Add to your resume")
     if (typeof orbTourFollow === "function") orbTourFollow(name);   // the tour, if it runs, follows the page
@@ -5823,9 +5824,6 @@
       if (Array.isArray(st.keyword_actions)) KW_ACTIONS = st.keyword_actions;
       renderCovDetail(st.coverage);
     }
-    // What changed, the steps and the honesty flag live in the chat now (finishBuild); the
-    // pane is the resume. A put back that could not fit says so in the chat too.
-    if (st.put_back_ok === false && st.put_back_error) bubble("agent", chatText(st.put_back_error));
     if (st.pdf) {
       $("#pdfFrame").src = st.pdf + "&preview=1#toolbar=0&navpanes=0&view=FitH";
       const dl = $("#downloadBtn"); dl.href = st.pdf;
@@ -5862,11 +5860,9 @@
     paintApply(st);
     if (window.SJWorkspace) SJWorkspace.onState(st, wsTake);
     if (CHAT_SENT) chatSentRetire();
+    buildOpenPaint();
   }
 
-  // The honesty check (a skill on the page the person's own profile cannot back) is the one
-  // line under a build's summary in the chat (buildMsgEl, rec.flag); it needs a look, but it
-  // does not block saving, so it no longer sits over the resume.
   /* "Add this keyword" (the Rezi / Huntr action, on our engine). Every missing term gets an
      Add; the server asks the model whether the person's own profile supports it and drafts a
      rewrite of ONE bullet (or one new line when the page has room). The card shows the
@@ -6025,15 +6021,15 @@
     }
     else if (undo) { e.preventDefault(); kwUndo(undo.dataset.term); }
   });
-  /* A build told in the chat (ui/session.py _builds), the way Claude shows its tool steps
-     inline and collapsible and ChatGPT canvas leaves an "Edited" note in the chat with the
-     document beside it. While a build runs, ONE live line: a spinner and the step it is on now
-     ("Crafting bullets in the job's own words…"), replaced in place (buildFeed). When it is done it
-     collapses to one summary line with a chevron, made in code from the change data
-     (tailoring/changes.py). Open, it lists the steps, what changed (each reworded bullet), the
-     bullets written for the person to check and what the fit cut, with Put back on the newest
-     build only. The pane keeps only the resume. */
+  /* A build told in the chat (ui/session.py _builds). While it runs, ONE live line: a spinner and
+     the step it is on now, replaced in place (buildFeed). (2026-12-23, Kofi: "remove them and send
+     people to the resume page") When it is done, ONE plain line, "Your resume is ready." or "Your
+     resume is updated.", with Open resume: the resume's own page, where every edit is made. No
+     summary row, no steps, no Put back in the chat. Only the newest build keeps Open resume, and
+     not while the resume page is the page open (never a button to the page the person is on). */
   const bmT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
+  // The past-tense step list the fill and the apply run still draw while they run (trailChat,
+  // applyChatProgress).
   function bmStepsHTML(steps, live) {
     return `<ol class="bm-steps">` + (steps || []).map((ev) => {
       const st = ev.state || "done";
@@ -6046,70 +6042,58 @@
       return `<li class="bm-step${now ? " is-now" : ""}">${mk}<span class="bm-tx">${esc(unDash(words))}</span></li>`;
     }).join("") + `</ol>`;
   }
-  function bmRow(label, text, back) {
-    return `<div class="bm-row"><span class="bm-row-t"><span class="bm-row-w">${esc(label)}</span>${esc(unDash(text))}</span>`
-      + (back ? `<button type="button" class="btn btn-ghost btn-sm bm-back" data-id="${esc(back)}">${esc(bmT("tw.putBack", "Put back"))}</button>` : "")
-      + `</div>`;
-  }
   function buildMsgEl(rec) {
-    const m = el("div", "msg agent build-msg");
+    const m = el("div", "msg agent build-done");
     m.dataset.build = rec.id || "";
-    const steps = rec.steps || [], items = rec.items || [], wrote = rec.written || [], cuts = rec.cuts || [];
-    const foot = [bmT("act.nSteps", "{n} steps").replace("{n}", steps.length)];
-    if (rec.secs) foot.push(bmT("bm.took", "took {s} s").replace("{s}", rec.secs));
-    const flag = rec.flag && (rec.flag.items || []).length
-      ? `<div class="bm-flag"><span class="bm-flag-l">${esc(unDash(rec.flag.label))}</span> ${rec.flag.items.map(t => `<span class="bm-term">${esc(t)}</span>`).join("")}</div>` : "";
-    m.innerHTML = `<div class="msg-bubble bm-bubble">`
-      + `<button type="button" class="bm-sum" aria-expanded="false"><span class="bm-ok" aria-hidden="true">✓</span>`
-      + `<span class="bm-sum-t">${esc(unDash(rec.summary || ""))}</span>${feedChevron}</button>${flag}`
-      + `<div class="bm-body" hidden>${bmStepsHTML(steps, false)}`
-      + (items.length ? `<div class="bm-lbl">${esc(bmT("tw.title", "What changed"))}</div><ul class="bm-items">${items.map(t => `<li>${esc(unDash(t))}</li>`).join("")}</ul>` : "")
-      + (wrote.length ? `<div class="bm-lbl">${esc(bmT("tw.writtenHead", "Written from your material, check these"))}</div>` + wrote.map(w => bmRow(w.label || "", w.text || "")).join("") : "")
-      + (cuts.length ? `<div class="bm-lbl">${esc(bmT("tw.cuts", "Cut to fit one page"))}</div>` + cuts.map(c => bmRow((c.what || "") + (c.label ? ", " + c.label : ""), c.text || "", c.id || "")).join("") : "")
-      + `<div class="bm-foot">${esc(foot.join(" · "))}</div></div></div>`;
+    const bub = el("div", "msg-bubble msg-flow");
+    bub.appendChild(document.createTextNode(rec.first
+      ? bmT("upl.ready", "Your resume is ready.") : bmT("bm.updated", "Your resume is updated.")));
+    const row = el("div", "agent-acts");
+    const open = el("button", "btn btn-sm btn-ghost bm-open");
+    open.type = "button";
+    open.textContent = bmT("upl.openResume", "Open resume");
+    row.appendChild(open);
+    bub.appendChild(row);
+    m.appendChild(bub);
     return m;
   }
-  // Put back acts on the page as it is now, so only the newest build offers it.
-  function bmLatestOnly() {
-    const all = chat.querySelectorAll(".build-msg:not(.is-live)");
-    all.forEach((m, i) => { if (i < all.length - 1) m.querySelectorAll(".bm-back").forEach(b => b.remove()); });
+  // Open resume on the newest build only, only while the resume page is not the page open, and
+  // only for a resume that is ready (2026-12-21, Kofi: one that still has a question opened on an
+  // empty page; its question is the chat's next line).
+  function buildOpenPaint() {
+    const all = chat.querySelectorAll(".build-done");
+    const ready = !!(WS_LAST && WS_LAST.pdf && (WS_LAST.phase === "review" || WS_LAST.phase === "done"));
+    const onPage = curViewName() === "resume" || !ready;
+    all.forEach((m, i) => {
+      const b = m.querySelector(".bm-open");
+      if (!b) return;
+      if (i < all.length - 1) { b.closest(".agent-acts")?.remove(); return; }
+      if (b.hidden !== onPage) b.hidden = onPage;
+    });
   }
   function renderBuildMsg(rec) {
     chat.appendChild(buildMsgEl(rec));
-    bmLatestOnly();
+    buildOpenPaint();
   }
-  // The response of a build: its live message (if the steps were showing) becomes the summary.
+  // The response of a build: its live line (if the steps were showing) becomes the one line.
   function finishBuild(rec) {
     const m = buildMsgEl(rec);
     const live = chat.querySelector(".build-msg.is-live");
-    const same = rec.id ? [...chat.querySelectorAll(".build-msg:not(.is-live)")].find(x => x.dataset.build === rec.id) : null;
-    // A run of keyword clicks is one row that updates in place (ui/session.py
-    // _merge_keyword_build): the row it already showed takes the new summary, the live one goes.
+    const same = rec.id ? [...chat.querySelectorAll(".build-done")].find(x => x.dataset.build === rec.id) : null;
+    // A run of keyword clicks is one build that updates in place (ui/session.py
+    // _merge_keyword_build): the line it already showed stays, the live one goes.
     if (same) { same.replaceWith(m); live?.remove(); }
     else if (live) live.replaceWith(m); else chat.appendChild(m);
     chat.querySelectorAll(".msg.is-working").forEach(w => { w.style.display = ""; });
     if (window.__buildFeed) { window.__buildFeed.done(rec.id); if (rec.run) window.__buildFeed.done(rec.run); }
-    bmLatestOnly();
+    buildOpenPaint();
     chat.scrollTop = chat.scrollHeight;
   }
-  chat.addEventListener("click", async (e) => {
-    const sum = e.target.closest(".bm-sum");
-    if (sum) {
-      const body = sum.parentElement.querySelector(".bm-body");
-      if (!body) return;
-      body.hidden = !body.hidden;
-      sum.setAttribute("aria-expanded", String(!body.hidden));
-      return;
-    }
-    const back = e.target.closest(".bm-back");
-    if (back) {
-      e.preventDefault();
-      back.disabled = true; back.textContent = bmT("tw.putting", "Checking the fit");
-      let st;
-      try { st = await api("/api/cv/live/trim/restore", { id: back.dataset.id }); }
-      catch (err) { back.disabled = false; back.textContent = bmT("tw.putBack", "Put back"); bubble("agent", chatText(err.message || "")); return; }
-      applyState(st);
-    }
+  chat.addEventListener("click", (e) => {
+    if (!e.target.closest(".bm-open")) return;
+    e.preventDefault();
+    if (CHAT_SID && typeof openSessionWorkspace === "function") openSessionWorkspace(CHAT_SID);
+    else resumeBuilder();
   });
 
   $("#kwCard")?.addEventListener("click", (e) => {
@@ -6188,8 +6172,10 @@
     };
     (st.history || []).forEach(t => {
       const cards = t.cards && t.cards.length ? t.cards : (t.card ? [t.card] : []);
-      // A build comes back as its collapsed summary (steps and what changed inside).
+      // A build comes back as its one line (buildMsgEl).
       if (t.build) { flush(); renderBuildMsg(t.build); return; }
+      // (2026-12-23) Put back is gone: its old chat notes are not shown
+      if (t.role !== "user" && /^Put back: /.test(String(t.content || ""))) return;
       if (t.role === "user") { flush(); bubble("user", chatText(t.content || "")); return; }
       run = run || { text: [], cards: [] };
       if (String(t.content || "").trim()) run.text.push(String(t.content));
@@ -7206,6 +7192,8 @@
         // to an empty resume page)
         const st = r.state;
         if (!(st.pdf && (st.phase === "review" || st.phase === "done"))) return;
+        // a rebuild says so itself, with its Open resume (buildMsgEl): the list alone here
+        if (st.build) { bubble("agent", chatText(said)); return; }
         const msg = bubble("agent", chatText(said + "\n\n" + OT("upl.ready", "Your resume is ready.")));
         const row = el("div", "agent-acts");
         const open = el("button", "btn btn-sm btn-ghost");
@@ -7520,19 +7508,20 @@
     chat.scrollTop = chat.scrollHeight;
     APPLY.chat = { rid: String(rid), el: m, job, done: false, events: [] };
   }
-  function applyChatEnd(message, ok) {
+  // (2026-12-23, Kofi) the run's end is said in plain words, one line, the way Maud talks: no
+  // summary row, no glyph, no steps folded under it. A run that ended with nothing to say leaves
+  // nothing behind (hidden, so a run that carries on later still finds its place).
+  function applyChatEnd(message) {
     const c = APPLY.chat;
     if (!c || c.done || !document.contains(c.el)) return;
     c.done = true;
-    const steps = c.events || [];
+    const words = unDash(String(message || "").trim());
+    if (!words) { c.el.hidden = true; return; }
     const m = el("div", "msg agent apply-msg");
     m.dataset.record = c.rid;
-    m.innerHTML = `<div class="msg-bubble bm-bubble">`
-      + `<button type="button" class="bm-sum" aria-expanded="false"><span class="bm-ok" aria-hidden="true">${ok ? "✓" : ok === null ? "·" : "!"}</span>`
-      + `<span class="bm-sum-t">${esc(unDash(message || c.job))}</span>${steps.length ? feedChevron : ""}</button>`
-      + (steps.length ? `<div class="bm-body" hidden>${bmStepsHTML(steps, false)}`
-        + `<div class="bm-foot">${esc(bmT("act.nSteps", "{n} steps").replace("{n}", steps.length))}</div></div>` : "")
-      + `</div>`;
+    const bub = el("div", "msg-bubble msg-flow");
+    bub.textContent = words;
+    m.appendChild(bub);
     c.el.replaceWith(m);
     c.el = m;
     chat.scrollTop = chat.scrollHeight;
