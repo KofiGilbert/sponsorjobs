@@ -4266,8 +4266,6 @@
   let FEED_POLL = null;
   let FEED_SOURCE = "local";   // "central" when the list came from the hosted kitchen, else local
   let FEED_LOADED = false;     // false until the first server response, so the skeleton shows
-  // builds and polls carry on regardless, so "updated 2m ago" sat over a month of no new postings
-  // in August 2026.
   let FEED_REQ = 0;           // request counter, to ignore out-of-order responses
   let FEED_OK = false;         // have we ever loaded a trustworthy (non-degraded) board?
   let FEED_RECONNECTING = false;
