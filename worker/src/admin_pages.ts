@@ -14,13 +14,13 @@ import { type MailLimitSetting, MAX_MAIL_DAILY_LIMIT, MIN_MAIL_DAILY_LIMIT } fro
 import { type CreditView, usd2 } from "./ai_credit";
 import type { SiteChatStats } from "./site_chat";
 import { BILLING_URL } from "./outage";
-import { alertProblems, type FeedAlert } from "./feed_health";
+import { alertProblems, type FeedAlert, type FeedHistory, isoSeconds } from "./feed_health";
 import type { RunOutcomes, StopGroup } from "./stoplog";
 import { minutesCard } from "./admin_testers";
 import type { InterviewMinutes } from "./testers";
 import { CREDIT_RESUME_CENTS, EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TESTER_DEFAULTS, testerCaps, TRIAL_RESUMES, TRIAL_SECONDS, trialView } from "./metering";
 import {
-  ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, actionTabs, menu, mini, num,
+  ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, actionTabs, menu, mini, multiBars, num,
   PLAN_LABEL, pageTitle, railList, shortNum, siteBars, table, USER_FILTERS, usd, when,
 } from "./admin_ui";
 
@@ -102,7 +102,7 @@ export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue
 }
 
 /** (2026-12-24) The open job feed incident on top of the Overview, in the Cloudflare banner's style. */
-export function feedBanner(a: FeedAlert | null | undefined, now: number): string {
+export function feedBanner(a: FeedAlert | null | undefined, now: number, o: { link?: boolean } = {}): string {
   const ps = alertProblems(a);
   if (!ps.length) return "";
   const bad = ps.some((p) => p.level === "bad");
@@ -111,7 +111,7 @@ export function feedBanner(a: FeedAlert | null | undefined, now: number): string
   const mailed = a?.mailed_at ? `E-mailed ${ago(a.mailed_at, now).toLowerCase()}` : a?.mail_note ? `Not e-mailed: ${a.mail_note}` : "";
   return `<div class="flash notice ${bad ? "bad" : "warn"}" role="${bad ? "alert" : "status"}"><span class="dot ${bad ? "bad" : "warn"}"></span>` +
     `<span class="nt">${esc(head)}</span>` + (rest.length || mailed ? `<span class="muted">${esc([...rest, mailed].filter(Boolean).join(". "))}.</span>` : "") +
-    `<span class="nlinks"><a class="btn" href="/feed">Job list</a></span></div>`;
+    (o.link === false ? "" : `<span class="nlinks"><a class="btn" href="/feed">Job list</a></span>`) + `</div>`;
 }
 
 const ACTIVITY_ICON: Record<Activity["kind"], string> = { signup: "signup", purchase: "card", admin: "admin" };
@@ -471,19 +471,128 @@ function mailLimitCard(m: MailLimitSetting | undefined, now: number): string {
 
 // ---- Job feed ----------------------------------------------------------------------------------- //
 
-export function feedPage(o: { feed: Feed; runs: Runs; now: number }): string {
-  const f = o.feed, now = o.now;
+/** Whether "Publish anyway" can start the feed workflow, and why not (src/admin_actions.ts publishAnyway). */
+export interface PublishState { can: boolean; note: string; last: AuditRow | null }
+
+const signed = (v: number | null | undefined) => v === null || v === undefined ? "n/a" : `${v > 0 ? "+" : v < 0 ? "-" : ""}${num(Math.abs(v))}`;
+const RESULT_BADGE: Record<string, [string, "ok" | "warn" | "bad" | "plain"]> = {
+  published: ["Published", "ok"], warn: ["Published, held", "warn"], override: ["Published anyway", "warn"],
+  refused: ["Refused", "bad"], failed: ["Failed", "bad"],
+};
+const resultBadge = (r: string) => badge(...(RESULT_BADGE[r] ?? [r || "unknown", "plain"] as [string, "plain"]));
+const SOURCE_BADGE: Record<string, [string, "ok" | "warn" | "bad" | "plain"]> = {
+  ok: ["Healthy", "ok"], expected: ["Aged out", "warn"], held: ["Held", "bad"],
+};
+const SOURCE_PALETTE = ["p3", "p4", "p1", "p2", "p5", "p0"];
+const shortDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+/** Labels for a day axis: every column a day, only every few named so they never crowd. */
+const dayLabels = (days: string[]) => {
+  const step = Math.max(1, Math.ceil(days.length / 8));
+  return days.map((d, i) => ((days.length - 1 - i) % step === 0 ? shortDay(d) : ""));
+};
+
+/** The admin's Job list page (2026-12-24): what is live, what came in and went out, how fresh it is,
+ * each source, progress to the goal, the run history (feed_run, src/feed_health.ts) and "Publish
+ * anyway". Admin only: nothing here reaches a customer. */
+export function feedPage(o: { feed: Feed; runs: Runs; now: number; hist: FeedHistory | null; alert: FeedAlert | null;
+                              publish: PublishState }): string {
+  const f = o.feed, now = o.now, h = o.hist;
   const age = f.generated_at ? now - f.generated_at : null;
   const status = !f.ok ? badge("Unreadable", "bad") : age !== null && age > FEED_STALE_HOURS * 3600 ? badge("Stale", "warn") : badge("Fresh", "ok");
-  return title("Job feed", status) +
-    kpi("Jobs", f.ok ? num(f.jobs) : "n/a", { tone: "a" }) +
-    kpi("Sponsors", f.employers !== null ? num(f.employers) : "n/a", { tone: "b" }) +
-    kpi("Feed Built", f.generated_at ? ago(f.generated_at, now) : "n/a", { tone: "a" }) +
-    kpi("Index Built", f.sponsors_at ? ago(f.sponsors_at, now) : "n/a", { tone: "b" }) +
-    card("GitHub Jobs", table(["Job", "Result", "When", "Run"], o.runs.latest.map((r) => [esc(r.workflow),
+  const github = card("GitHub Jobs", table(["Job", "Result", "When", "Run"], o.runs.latest.map((r) => [esc(r.workflow),
       r.status !== "completed" ? badge("Running", "plain") : r.conclusion === "success" ? badge("Passed", "ok") : badge(r.conclusion || "unknown", "bad"),
       esc(when(r.at, now)), `<a href="${esc(r.url)}">Open</a>`]),
-      o.runs.ok ? "No runs found." : `GitHub could not be read: ${o.runs.why ?? ""}`));
+      o.runs.ok ? "No runs found." : `GitHub could not be read: ${o.runs.why ?? ""}`), { span: 2 });
+  const files = mini([
+    ["Sponsors (employers)", f.employers !== null ? num(f.employers) : "n/a"],
+    ["List built", f.generated_at ? esc(ago(f.generated_at, now)) : "n/a"],
+    ["Sponsor index built", f.sponsors_at ? esc(ago(f.sponsors_at, now)) : "n/a"],
+  ]);
+  const publish = publishCard(o.publish, h, now);
+  if (!h) {
+    // No run history yet (search migration 0003 not applied, or no run has written a row).
+    return title("Job list", status) + feedBanner(o.alert, now, { link: false }) +
+      kpi("Live Jobs", f.ok ? num(f.jobs) : "n/a", { tone: "a" }) +
+      kpi("Sponsors", f.employers !== null ? num(f.employers) : "n/a", { tone: "b" }) +
+      kpi("List Built", f.generated_at ? ago(f.generated_at, now) : "n/a", { tone: "a" }) +
+      kpi("Index Built", f.sponsors_at ? ago(f.sponsors_at, now) : "n/a", { tone: "b" }) +
+      card("Run History", `<p class="muted small">No feed runs recorded yet. They appear after the next feed run once the search database has the feed_run table.</p>`, { span: 2 }) +
+      card("Feed Files", files, { span: 2 }) + publish + github;
+  }
+  const live = h.live ?? (f.ok ? f.jobs : null);
+  const goodAt = h.lastGood ? isoSeconds(h.lastGood.finished_at) : 0;
+  const days = h.days;
+  const labels = dayLabels(days.map((d) => d.day));
+  const series = days.map((d) => d.live ?? 0), sponsors = days.map((d) => d.sponsor ?? 0);
+  const marks = days.flatMap((d, i) => d.refused || d.failed ? [{ i, title: `${shortDay(d.day)}: ${[d.refused ? `${d.refused} refused` : "", d.failed ? `${d.failed} failed` : ""].filter(Boolean).join(", ")}` }] : []);
+  const chart = lineBlock({ charts: [{ key: "live", label: "Live Jobs", href: "/feed", on: true, labels, series, compare: sponsors, cap: h.goal,
+      aria: `Live jobs per day for the last ${days.length} days, with the ${num(h.goal)} goal`, marks }],
+    legend: ["All jobs", "Sponsor jobs"], extra: [["capk", `Goal ${shortNum(h.goal)}`], ["bad", "Refused or failed run"]], span: 3 });
+  const toGo = live !== null ? Math.max(0, h.goal - live) : null;
+  const goal = card(`Goal ${num(h.goal)}`, `<div class="goal"><span class="mbig">${h.goalPct.toFixed(1)}%</span>` +
+      `${meterHtml(h.goalPct)}</div>` + mini([
+      ["Live now", live !== null ? num(live) : "n/a"],
+      ["Still to go", toGo !== null ? num(toGo) : "n/a"],
+      ["Net per day", h.netPerDay !== null ? signed(Math.round(h.netPerDay)) : "n/a"],
+      ["Reached by", h.goalAt ? esc(new Date(h.goalAt * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })) : badge("Not on track", "bad")],
+    ]), { span: 1 });
+  const inOut = card("Jobs In and Out", multiBars({ labels, titles: days.map((d) => shortDay(d.day)), aria: "Jobs added and removed per day",
+    series: [{ label: "In (new)", values: days.map((d) => d.inflow), cls: "p6" }, { label: "Out (aged out or unlisted)", values: days.map((d) => d.outflow), cls: "p1" }] }), { span: 2 });
+  const top = h.topSources;
+  const bySource = card("Jobs by Source", multiBars({ labels, titles: days.map((d) => shortDay(d.day)), stack: true, aria: "Live jobs per source per day",
+    series: [...top.map((name, i) => ({ label: name, values: days.map((d) => d.sources[name] ?? 0), cls: SOURCE_PALETTE[i]! })),
+      ...(h.sources.length > top.length ? [{ label: "Other", cls: "p0", values: days.map((d) =>
+        Object.entries(d.sources).filter(([k]) => !top.includes(k)).reduce((a, [, v]) => a + v, 0)) }] : [])] }), { span: 2 });
+  const change = card("Change", mini([
+    ["All jobs vs yesterday", signed(h.liveVsDay)], ["All jobs vs 7 days ago", signed(h.liveVs7d)],
+    ["Sponsor jobs vs yesterday", signed(h.sponsorVsDay)], ["Sponsor jobs vs 7 days ago", signed(h.sponsorVs7d)],
+    ["Out, 24h: aged out", num(h.out24Aged)], ["Out, 24h: unlisted", num(h.out24Unlisted)],
+    ["Median age", h.medianAge !== null ? `${h.medianAge.toFixed(1)} days` : "n/a"],
+    ["Newest job", h.newestAt ? esc(ago(h.newestAt, now)) : "n/a"],
+    ["Sponsors (employers)", f.employers !== null ? num(f.employers) : "n/a"],
+    ["List built", f.generated_at ? esc(ago(f.generated_at, now)) : "n/a"],
+    ["Sponsor index built", f.sponsors_at ? esc(ago(f.sponsors_at, now)) : "n/a"],
+  ]), { span: 2 });
+  const sources = card("Sources", table(["Source", "Jobs", "State", "Note"], h.sources.slice().sort((a, b) =>
+      (a.status === "held" ? 0 : a.status === "expected" ? 1 : 2) - (b.status === "held" ? 0 : b.status === "expected" ? 1 : 2) || b.count - a.count)
+    .map((s) => [esc(s.name), num(s.count), badge(...(SOURCE_BADGE[s.status] ?? [s.status, "plain"] as [string, "plain"])),
+      `<span class="wrapc">${esc(s.note || "")}</span>`]), "No source report yet."), { span: 2 });
+  const runs = card("Recent Runs", table(["When", "Result", "Live After", "In", "Out", "Note", "Run"], h.recent.map((r) => [
+      esc(when(isoSeconds(r.finished_at), now)), resultBadge(r.result),
+      r.published && r.published_total !== null ? num(r.published_total) : `<span class="muted">${r.built_total !== null ? `${num(r.built_total)} built` : "n/a"}</span>`,
+      r.published ? num(r.inflow ?? 0) : "", r.published ? num(r.outflow ?? 0) : "",
+      `<span class="wrapc">${esc((r.override_reason ? `Reason: ${r.override_reason}` : r.failed_step ? `Failed at ${r.failed_step}` : (r.guard_message ?? "").split("\n")[0] ?? "").slice(0, 160))}</span>`,
+      r.run_url ? `<a href="${esc(r.run_url)}">Open</a>` : ""]), "No runs yet."), { span: 4 });
+  const recentDots = h.recent.slice(0, 5).map((r) => `<span class="dot ${r.result === "refused" || r.result === "failed" ? "bad" : r.result === "published" ? "ok" : "warn"}" title="${esc(r.result)}"></span>`).join("");
+  return title("Job list", status) + feedBanner(o.alert, now, { link: false }) +
+    kpi("Live Jobs", live !== null ? num(live) : "n/a", { tone: "a", delta: live !== null && h.liveVsDay !== null ? pct(live, live - h.liveVsDay) : null }) +
+    kpi("Sponsor Jobs", h.sponsor !== null ? num(h.sponsor) : "n/a", { tone: "b", delta: h.sponsor !== null && h.sponsorVsDay !== null ? pct(h.sponsor, h.sponsor - h.sponsorVsDay) : null }) +
+    kpi("Jobs In, 24h", num(h.in24), { tone: "a" }) +
+    kpi("Jobs Out, 24h", num(h.out24), { tone: "b" }) +
+    kpi("Net per Day", h.netPerDay !== null ? signed(Math.round(h.netPerDay)) : "n/a", { tone: "a", delta: h.growthPct }) +
+    kpi("New in 7 Days", h.fresh7d !== null ? `${h.fresh7d.toFixed(1)}%` : "n/a", { tone: "b" }) +
+    kpiHtml("Last Good Publish", goodAt ? ago(goodAt, now) : "Never", `<span class="runs" title="Last 5 runs, newest first">${recentDots}</span>`, "a") +
+    kpi("Sources Healthy", h.sources.length ? `${h.healthy} of ${h.sources.length}` : "n/a", { tone: "b" }) +
+    chart + goal + inOut + bySource + sources + change + runs + publish + github;
+}
+
+/** A KPI card with something after the value instead of the change (the last runs' dots). */
+const kpiHtml = (label: string, value: string, after: string, tone: "a" | "b") =>
+  `<div class="kpi ${tone}"><div class="klabel">${esc(label)}</div><div class="krow"><span class="kvalue">${esc(value)}</span>${after}</div></div>`;
+const meterHtml = (p: number) => `<div class="meter" role="img" aria-label="${p.toFixed(0)} percent"><span style="width:${Math.max(0, Math.min(100, p)).toFixed(1)}%"></span></div>`;
+
+/** "Publish anyway": a typed reason, then the feed workflow runs with allow_drop (the guard's
+ * override) through GitHub. Disabled, with the reason, when the Worker's token cannot start it. */
+function publishCard(p: PublishState, h: FeedHistory | null, now: number): string {
+  const lastRun = h?.recent[0];
+  const why = lastRun?.result === "refused" ? `The last run was refused: ${(lastRun.guard_message ?? "").split("\n")[0]!.slice(0, 160)}` :
+    "The last run was not refused, so this is not needed now.";
+  const last = p.last ? `<p class="muted small">Last used ${esc(when(p.last.at, now))} by ${esc(p.last.admin)}: ${esc(p.last.detail.slice(0, 120))}. Reason: ${esc(p.last.reason.slice(0, 120))}</p>` : "";
+  const form = `<form class="act" method="post" action="/feed/publish-anyway"><div class="row">` +
+    `<input type="text" name="reason" required minlength="3" maxlength="200" autocomplete="off" placeholder="Why the smaller list is right, e.g. Workday jobs aged out"${p.can ? "" : " disabled"}>` +
+    `<button class="btn primary" type="submit"${p.can ? "" : " disabled"}>Publish anyway</button></div>` +
+    `<p class="muted small">${p.can ? "Runs the feed now and publishes even if the guard refuses. The reason is kept in the run history and the audit log." : esc(p.note)}</p></form>`;
+  return card("Publish Anyway", `<p class="small">${esc(why)}</p>` + form + last, { span: 2, id: "publish" });
 }
 
 // ---- Alerts ------------------------------------------------------------------------------------- //

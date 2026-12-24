@@ -430,3 +430,49 @@ describe("Send test alert (the one action on the dashboard)", () => {
     expect(await rows()).toBe(0);
   });
 });
+
+describe("Publish anyway on the Job list page", () => {
+  const post = async (origin: string | null, body: string, e: Partial<Env>) => {
+    const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": await jwt({}), "content-type": "application/x-www-form-urlencoded" };
+    if (origin !== null) headers.Origin = origin;
+    const res = await worker.fetch(new Request("https://admin.sponsorjobs.ai/feed/publish-anyway", { method: "POST", headers, body }),
+      { ...env, ...e } as Env);
+    return { status: res.status, location: res.headers.get("location") ?? "" };
+  };
+  let dispatched: string[] = [];
+  beforeEach(async () => {
+    dispatched = [];
+    await env.DB.prepare("DELETE FROM admin_actions WHERE action = 'feed_publish_anyway'").run();
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = new Request(input as RequestInfo, init as RequestInit);
+      if (req.url === `${ISS}/cdn-cgi/access/certs`) return new Response(JSON.stringify(jwks), { status: 200 });
+      if (req.url.endsWith("/actions/workflows/feed.yml/dispatches")) { dispatched.push(await req.text()); return new Response(null, { status: 204 }); }
+      return new Response("not here", { status: 503 });
+    });
+  });
+
+  it("starts the run only from the dashboard itself, with the reason, and logs who did it", async () => {
+    const E = { ...CFG, GITHUB_TOKEN: "github_pat_test_not_real" } as Partial<Env>;
+    expect((await post("https://evil.example", "reason=go", E)).status).toBe(403);
+    expect(dispatched).toEqual([]);
+    const r = await post("https://admin.sponsorjobs.ai", "reason=Workday+aged+out", E);
+    expect(r.status).toBe(303);
+    expect(r.location).toMatch(/^\/feed\?ok=The%20feed%20is%20running.*#publish$/);
+    expect(JSON.parse(dispatched[0]!)).toEqual({ ref: "main", inputs: { allow_drop: true, reason: "Workday aged out" } });
+    const row = await env.DB.prepare("SELECT admin, reason FROM admin_actions WHERE action = 'feed_publish_anyway'").first();
+    expect(row).toEqual({ admin: ADMIN, reason: "Workday aged out" });
+    const page = await admin("/feed?ok=x", await jwt({}), E);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain("<h1>Job list</h1>");
+    expect(page.text).toContain("Last used");
+  });
+
+  it("is off without a token and says why", async () => {
+    const r = await post("https://admin.sponsorjobs.ai", "reason=Workday+aged+out", CFG);
+    expect(r.location).toMatch(/^\/feed\?err=.*no%20GitHub%20token/);
+    expect(dispatched).toEqual([]);
+    const page = await admin("/feed", await jwt({}), CFG);
+    expect(page.text).toContain("Off: the Worker has no GitHub token");
+  });
+});

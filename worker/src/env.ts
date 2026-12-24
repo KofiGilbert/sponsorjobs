@@ -78,6 +78,9 @@ export interface Env {
   EMAIL_FROM?: string;              // default "SponsorJobs <no-reply@sponsorjobs.ai>"
   QUOTA_ALERT_TO?: string;          // who gets the "80 of 100 Resend e-mails today" alert (default support@)
   FEED_ALERT_TO?: string;           // who gets the job feed's incident e-mail (src/feed_health.ts; default: the first ADMIN_EMAILS)
+  // Admin only: reads the repo's Actions runs (src/admin_data.ts githubRuns) and, with Actions read and
+  // write on the repo, starts the feed workflow for the Job list page's "Publish anyway" (src/admin_actions.ts).
+  GITHUB_TOKEN?: string;
   // "Continue with Google": both secrets, or /account/google/* answers "not configured".
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

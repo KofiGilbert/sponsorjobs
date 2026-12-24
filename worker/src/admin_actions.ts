@@ -187,3 +187,82 @@ export async function testAlert(env: Env, admin: string, now: number): Promise<s
   if (result === "noted") await audit(env.DB, now, admin, "test_alert", "", "Test alert: outage alerts show here.", "").run();
   return result;
 }
+
+// ---- the Job list page's "Publish anyway" (2026-12-24) ----------------------------------------- //
+
+export const FEED_WORKFLOW = "feed.yml";
+const FEED_REPO = "KofiGilbert/sponsorjobs";
+const DISPATCH_DENIED_KEY = "feed_dispatch_denied";   // admin_settings: {"hash", "at", "status"} of a token GitHub refused
+const OVERRIDE_REASON_MAX = 200;
+const OVERRIDE_GAP_SECONDS = 600;                      // one start per 10 minutes (a double click queues no second run)
+
+/** The first 12 hex of the token's SHA-256: tells a refused token from a new one without keeping it. */
+async function tokenHash(token: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+  return Array.from(d.slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function deniedFor(db: D1Database, hash: string): Promise<{ at: number; status: number } | null> {
+  const row = await db.prepare("SELECT value FROM admin_settings WHERE key = ?").bind(DISPATCH_DENIED_KEY).first<{ value: string }>().catch(() => null);
+  if (!row) return null;
+  try {
+    const v = JSON.parse(row.value) as { hash?: string; at?: number; status?: number };
+    return v.hash === hash ? { at: Number(v.at ?? 0), status: Number(v.status ?? 0) } : null;
+  } catch { return null; }
+}
+
+export interface PublishView { can: boolean; note: string; last: { at: number; admin: string; action: string; target: string; detail: string; reason: string; id: number } | null }
+
+/** Whether the button can start the workflow: a token is set and GitHub has not refused that token. */
+export async function publishState(env: Env): Promise<PublishView> {
+  const last = await env.DB.prepare("SELECT id, at, admin, action, target, detail, reason FROM admin_actions WHERE action = 'feed_publish_anyway' ORDER BY at DESC, id DESC LIMIT 1")
+    .first<PublishView["last"] & object>().catch(() => null);
+  const token = (env.GITHUB_TOKEN ?? "").trim();
+  if (!token) return { can: false, last, note: "Off: the Worker has no GitHub token. Add GITHUB_TOKEN with Actions read and write on " + FEED_REPO + "." };
+  const denied = await deniedFor(env.DB, await tokenHash(token));
+  if (denied) {
+    return { can: false, last, note: `Off: GitHub refused the Worker's token on ${new Date(denied.at * 1000).toISOString().slice(0, 10)} ` +
+      `(HTTP ${denied.status}). It needs Actions read and write on ${FEED_REPO}.` };
+  }
+  return { can: true, note: "", last };
+}
+
+/** Start the feed workflow with allow_drop and the typed reason. Every try is in the audit log,
+ * started or not. Returns the flash line; throws ActionError with what went wrong. */
+export async function publishAnyway(env: Env, admin: string, f: URLSearchParams, now: number,
+                                    doFetch: typeof fetch = fetch): Promise<string> {
+  const db = env.DB;
+  const reason = reasonOf(f).slice(0, OVERRIDE_REASON_MAX);
+  const token = (env.GITHUB_TOKEN ?? "").trim();
+  if (!token) throw new ActionError("The Worker has no GitHub token, so the feed cannot be started from here.");
+  const hash = await tokenHash(token);
+  if (await deniedFor(db, hash)) throw new ActionError("GitHub refused this token before. It needs Actions read and write.");
+  const recent = await db.prepare("SELECT at FROM admin_actions WHERE action = 'feed_publish_anyway' AND target = 'started' AND at > ? ORDER BY at DESC LIMIT 1")
+    .bind(now - OVERRIDE_GAP_SECONDS).first<{ at: number }>();
+  if (recent) throw new ActionError(`A run was started ${Math.max(1, Math.round((now - recent.at) / 60))} min ago. Wait for it first.`);
+  let status = 0;
+  try {
+    const res = await doFetch(`https://api.github.com/repos/${FEED_REPO}/actions/workflows/${FEED_WORKFLOW}/dispatches`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28",
+                 "user-agent": "sponsorjobs-admin", "content-type": "application/json" },
+      body: JSON.stringify({ ref: "main", inputs: { allow_drop: true, reason } }),
+    });
+    status = res.status;
+  } catch { status = 0; }
+  if (status === 204 || status === 200) {
+    await audit(db, now, admin, "feed_publish_anyway", "started", "Started the feed workflow with allow_drop", reason).run();
+    return "The feed is running with the override. The new list shows here when the run ends.";
+  }
+  const refused = status === 401 || status === 403 || status === 404;
+  const stmts = [audit(db, now, admin, "feed_publish_anyway", "not_started",
+    refused ? `GitHub refused the token (HTTP ${status})` : `GitHub did not start the run (${status ? `HTTP ${status}` : "no answer"})`, reason)];
+  if (refused) {
+    stmts.push(db.prepare("INSERT INTO admin_settings(key, value, updated_at, updated_by) VALUES(?, ?, ?, ?) " +
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by")
+      .bind(DISPATCH_DENIED_KEY, JSON.stringify({ hash, at: now, status }), now, admin));
+  }
+  await db.batch(stmts);
+  throw new ActionError(refused ? "GitHub refused the token. It needs Actions read and write on the repository."
+    : `GitHub did not start the run (${status ? `HTTP ${status}` : "no answer"}). Try again later.`);
+}

@@ -29,7 +29,7 @@ import { type Env, intVar } from "./env";
 import { type AiState, aiStatus, describeAi } from "./outage";
 import { dayOf, INTERVIEW_SECONDS, PASSES, periodOf, PLANS, priceCents, SUBSCRIPTION_PLANS } from "./metering";
 import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride } from "./store";
-import { ActionError, accountAction, formOf, sameOrigin, setFreePool, setMailLimit, testAlert } from "./admin_actions";
+import { ActionError, accountAction, formOf, publishAnyway, publishState, sameOrigin, setFreePool, setMailLimit, testAlert } from "./admin_actions";
 import { mailDailyLimit, mailLimitSetting } from "./mail_budget";
 import {
   aiCostSeries, aiStatusRow, auditCounts, auditLog, recentAlerts, emailDays, emailDomains, feed, githubRuns, HAS_EMAIL, listUsers, monthly, poolDays, poolSetting,
@@ -41,7 +41,7 @@ import {
   usagePage, userPage, usersPage,
 } from "./admin_pages";
 import { cfBanner, cfUsage, cfVerdict } from "./admin_cf";
-import { feedAlert } from "./feed_health";
+import { feedAlert, feedHistory, feedRuns } from "./feed_health";
 import { EVENT_TYPES, runOutcomes, stopGroups, stopHosts, stopTypes, stopWrites } from "./stoplog";
 import { BRAND, BRAND_LINKS, DEFAULT_FAVS, esc, KEY_SCRIPT, type PageId, type Prefs, type Shell, shell, USER_FILTERS } from "./admin_ui";
 import { ICON_16_SVG, ICON_PNG_B64, ICON_SVG } from "./admin_brand";
@@ -486,6 +486,14 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
         throw e;
       }
     }
+    if (path === "/feed/publish-anyway") {
+      try {
+        return back(withFlash("/feed", "ok", await publishAnyway(env, admin, await formOf(req), now)) + "#publish");
+      } catch (e) {
+        if (e instanceof ActionError) return back(withFlash("/feed", "err", e.message) + "#publish");
+        throw e;
+      }
+    }
     if (path === "/settings/free-pool") {
       try {
         return back(withFlash("/usage", "ok", await setFreePool(env, admin, await formOf(req), now)));
@@ -581,8 +589,10 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     return page("stops", "Autofill stops", stopsPage({ types, groups, hosts, type, now, writes, runs }), { rd, sub: type || undefined });
   }
   if (path === "/feed") {
-    const rd = await railData(env, nowMs);
-    return page("feed", "Job feed", feedPage({ feed: rd.feed, runs: rd.runs, now }), { rd });
+    const [rd, runs, publish] = await Promise.all([railData(env, nowMs),
+      feedRuns(env, { sinceIso: new Date((now - 31 * 86_400) * 1000).toISOString(), limit: 400 }), publishState(env)]);
+    const hist = runs && runs.length ? feedHistory(runs, now, { live: rd.feed.ok ? rd.feed.jobs : null }) : null;
+    return page("feed", "Job list", feedPage({ feed: rd.feed, runs: rd.runs, now, hist, alert: rd.feedAlert, publish }), { rd });
   }
   if (path === "/alerts") {
     const [rd, ai] = await Promise.all([railData(env, nowMs), aiStatusRow(env.DB)]);

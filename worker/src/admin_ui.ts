@@ -122,7 +122,7 @@ export const NAV: Array<{ group: string; items: NavItem[] }> = [
     { id: "testers", label: "Testers", href: "/testers" },
     { id: "support", label: "Support", href: "/support" },
     { id: "health", label: "Health", href: "/health" },
-    { id: "feed", label: "Job feed", href: "/feed" },
+    { id: "feed", label: "Job list", href: "/feed" },
     { id: "stops", label: "Autofill stops", href: "/stops" },
     { id: "crashes", label: "Crashes", href: "/crashes" },
     { id: "audit", label: "Audit log", href: "/audit" },
@@ -308,7 +308,8 @@ function monotone(pts: Array<[number, number]>): string {
  * comparison). Each tab carries its own chart; KEY_SCRIPT switches between them in place (no page
  * load), and the tab's href still works without script. The `on` tab is drawn Semibold. */
 export interface LineChart { key: string; label: string; href: string; on: boolean; labels: string[]; series: number[];
-                             compare: number[]; unit?: "" | "$"; aria: string; cap?: number }
+                             compare: number[]; unit?: "" | "$"; aria: string; cap?: number;
+                             marks?: Array<{ i: number; title: string }> }   // red dots on the line (e.g. refused feed runs)
 function lineChart(o: LineChart): string {
   const W = 575, H = 246, TOP = 31, ZERO = 216;
   const max = steps3(Math.max(1, o.cap ?? 0, ...o.series, ...o.compare));
@@ -328,11 +329,17 @@ function lineChart(o: LineChart): string {
     `<linearGradient id="lfade-${g}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" class="lf0"/><stop offset="1" class="lf1"/></linearGradient></defs>` +
     (area ? `<path class="area" d="${area}" fill="url(#lshade-${g})"/>` : "") + cap + (cmp ? `<path class="cmp" d="${cmp}"/>` : "") +
     (main ? `<path class="line" d="${main}" stroke="url(#lfade-${g})"/>` : "") +
-    `</svg><div class="lx">${o.labels.map((l) => `<span>${esc(l)}</span>`).join("")}</div></div></div>`;
+    `</svg>${(o.marks ?? []).map((m) => {
+      const v = o.series[m.i] ?? 0, left = (100 * xs(o.series.length)(m.i)) / W, top = (100 * y(v)) / H;
+      return `<span class="lmark" style="left:${left.toFixed(2)}%;top:${top.toFixed(2)}%" title="${esc(m.title)}"></span>`;
+    }).join("")}<div class="lx">${o.labels.map((l) => `<span>${esc(l)}</span>`).join("")}</div></div></div>`;
 }
-export function lineBlock(o: { charts: LineChart[]; legend: [string, string]; span?: 1 | 2 | 3 | 4; id?: string }): string {
+export function lineBlock(o: { charts: LineChart[]; legend: [string, string]; span?: 1 | 2 | 3 | 4; id?: string;
+                                extra?: Array<[string, string]> }): string {
+  // `extra`: more legend entries, [class, label]: "capk" for the dashed goal line, "bad" for the red marks.
+  const more = (o.extra ?? []).map(([c, l]) => `<span><span class="ld ${esc(c)}"></span>${esc(l)}</span>`).join("");
   const head = `<div class="ltabs">${o.charts.map((t) => `<a class="ltab${t.on ? " on" : ""}" data-tab="${esc(t.key)}" href="${esc(t.href)}">${esc(t.label)}</a>`).join("")}` +
-    `<span class="lbar">|</span><span class="lgd"><span><span class="ld"></span>${esc(o.legend[0])}</span><span><span class="ld p1"></span>${esc(o.legend[1])}</span></span></div>`;
+    `<span class="lbar">|</span><span class="lgd"><span><span class="ld"></span>${esc(o.legend[0])}</span><span><span class="ld p1"></span>${esc(o.legend[1])}</span>${more}</span></div>`;
   return `<section class="block s${o.span ?? 3}" data-tabs${o.id ? ` id="${o.id}"` : ""}>${head}${o.charts.map(lineChart).join("")}</section>`;
 }
 
@@ -356,6 +363,29 @@ export function barChart(points: Array<{ label: string; value: number; display?:
     `title="${esc(p.label)}: ${esc(p.display ?? fmtTick(p.value, o.unit ?? ""))}"></div></div>`).join("");
   return `<div class="bchart" role="img" aria-label="${esc(o.aria)}"><div class="by">${ticks}</div><div class="bplot"><div class="bars">${bars}</div>` +
     `<div class="bx">${points.map((p) => `<span>${esc(p.label)}</span>`).join("")}</div></div></div>`;
+}
+
+/** Bars in the kit's style for many columns: each column holds the `series` side by side (`stack`
+ * false: e.g. jobs in and out per day) or piled up (`stack` true: e.g. jobs per source per day),
+ * with a legend line above. Labels under every column; pass "" to leave one blank. */
+export function multiBars(o: { labels: string[]; series: Array<{ label: string; values: number[]; cls: string }>; stack?: boolean;
+                               aria: string; titles?: string[] }): string {
+  const n = o.labels.length;
+  const tot = (i: number) => o.stack ? o.series.reduce((a, s) => a + Math.max(0, s.values[i] ?? 0), 0)
+    : Math.max(0, ...o.series.map((s) => s.values[i] ?? 0));
+  const max = steps3(Math.max(1, ...Array.from({ length: n }, (_, i) => tot(i))));
+  const ticks = [3, 2, 1, 0].map((k) => `<span>${fmtTick((k * max) / 3, "")}</span>`).join("");
+  const cols = o.labels.map((l, i) => {
+    const tip = `${o.titles?.[i] ?? l}: ${o.series.map((s) => `${s.label} ${num(s.values[i] ?? 0)}`).join(", ")}`;
+    const parts = o.series.map((s) => {
+      const h = (100 * Math.max(0, s.values[i] ?? 0)) / max;
+      return `<span class="mb ${esc(s.cls)}${h > 0 ? "" : " zero"}" style="height:${h.toFixed(2)}%"></span>`;
+    });
+    return `<div class="mcol${o.stack ? " stack" : ""}" title="${esc(tip)}">${o.stack ? `<div class="mpile">${parts.join("")}</div>` : parts.join("")}</div>`;
+  }).join("");
+  const legend = `<div class="lgd mlegend">${o.series.map((s) => `<span><span class="ld ${esc(s.cls)}"></span>${esc(s.label)}</span>`).join("")}</div>`;
+  return legend + `<div class="bchart" role="img" aria-label="${esc(o.aria)}"><div class="by">${ticks}</div><div class="bplot"><div class="bars">${cols}</div>` +
+    `<div class="bx free">${o.labels.map((l) => `<span>${esc(l)}</span>`).join("")}</div></div></div>`;
 }
 
 /** An annular sector with the kit's rounded corners: a path inset by `round` and stroked with the
@@ -509,7 +539,7 @@ ul{list-style:none;margin:0;padding:0}h1,h2,h3{margin:0}
 .mlist a{padding:6px 8px;border-radius:8px;font-size:12px;line-height:16px}.mlist a:hover,.mlist a[aria-current]{background:var(--fill)}
 .kpi{grid-column:span 1;border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:8px;color:#000;min-height:112px;min-width:0}
 .kpi.a{background:var(--ka)}.kpi.b{background:var(--kb)}
-.krow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.krow{display:flex;align-items:center;justify-content:space-between;gap:0 8px;min-width:0;flex-wrap:wrap}
 .kvalue{font-size:24px;line-height:36px;font-weight:600;color:var(--n1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .delta{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:16px;white-space:nowrap}
 .block{background:var(--block);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -531,6 +561,18 @@ ul{list-style:none;margin:0;padding:0}h1,h2,h3{margin:0}
 .lplot .line{fill:none;stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linecap:round}
 .lplot .cmp{fill:none;stroke:var(--p1);stroke-width:1.5;stroke-dasharray:2 4;vector-effect:non-scaling-stroke;stroke-linecap:round}
 .lplot .cap{stroke:var(--t3);stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
+.lmark{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--bad);transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--block)}
+.ld.bad{background:var(--bad)}.ld.capk{width:12px;height:0;border-radius:0;background:none;border-top:1px dashed var(--t3)}
+.bx.free span{overflow:visible;text-overflow:clip}
+.mlegend{flex-wrap:wrap;gap:8px 16px;margin-bottom:-8px}
+.mcol{flex:1;display:flex;justify-content:center;align-items:flex-end;gap:2px;height:100%;min-width:0}
+.mb{display:block;width:10px;max-width:40%;border-radius:4px 4px 0 0;min-height:2px}.mb.zero{min-height:0}
+.mcol.stack .mpile{display:flex;flex-direction:column-reverse;width:14px;max-width:70%;height:100%;justify-content:flex-start}
+.mcol.stack .mb{width:100%;max-width:none;border-radius:0}.mcol.stack .mb:last-child{border-radius:4px 4px 0 0}
+.mb.p1{background:var(--p1)}.mb.p2{background:var(--p2)}.mb.p3{background:var(--p3)}.mb.p4{background:var(--p4)}.mb.p5{background:var(--p5)}.mb.p6{background:var(--p6)}.mb.p0{background:var(--ln)}
+.ld.p0{background:var(--ln)}
+.goal{display:flex;flex-direction:column;gap:4px}.goal .mbig{font-size:24px;line-height:36px;font-weight:600}
+.runs{display:flex;gap:4px;flex-wrap:wrap}
 .sh0{stop-color:var(--sh)}.sh1{stop-color:var(--sh);stop-opacity:0}.lf0{stop-color:var(--l0)}.lf1{stop-color:var(--l1)}
 .lx{position:absolute;left:0;right:0;bottom:0;height:16px;display:flex}.lx span{flex:1;text-align:center;font-size:12px;line-height:16px;color:var(--t2)}
 .bchart{display:flex;gap:16px;height:196px}
@@ -581,11 +623,11 @@ td:first-child{overflow-wrap:anywhere}
 .fsep{width:1px;height:16px;background:var(--ln);margin:0 8px}
 .pager{display:flex;gap:8px;justify-content:flex-end;align-items:center}
 .btn{font:inherit;font-size:12px;line-height:16px;border:0;background:var(--fill);color:var(--t1);border-radius:8px;padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-.btn:hover{background:var(--ln)}.btn.primary{background:var(--t1);color:var(--bg)}.btn.danger{color:var(--bad)}
+.btn:hover{background:var(--ln)}.btn[disabled]{opacity:.4;cursor:not-allowed}.btn[disabled]:hover{background:var(--fill)}.btn.primary[disabled]:hover{background:var(--t1)}.btn.primary{background:var(--t1);color:var(--bg)}.btn.danger{color:var(--bad)}
 .act{display:flex;flex-direction:column;gap:8px}.act+.act,.act.sep{border-top:1px solid var(--ln);padding-top:16px}
 .act h3{font-size:12px;line-height:16px;font-weight:400;color:var(--t2)}.act .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .act select,.act input[type=text]{font:inherit;color:var(--t1);background:var(--fill);border:0;border-radius:8px;height:28px;padding:4px 8px}
-.act input[type=text]{flex:1;min-width:160px}.act input::placeholder{color:var(--t3)}
+.act input[type=text]{flex:1;min-width:160px}.act input[disabled]{opacity:.6;cursor:not-allowed}.act input::placeholder{color:var(--t3)}
 .act label.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:16px;color:var(--t2)}.act label.fld input[type=text]{flex:none;width:96px;min-width:0}
 .act .row.fl{align-items:flex-end}
 .mline{display:flex;align-items:baseline;gap:8px}.mbig{font-size:24px;line-height:36px;font-weight:600}
