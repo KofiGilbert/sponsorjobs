@@ -16194,6 +16194,13 @@
     if (lbl) lbl.textContent = window.SJTrial ? SJTrial.menuItem(s, paid, T)
       : paid ? T("acct.managePlan", "Manage plan") : T("acct.upgradePlan", "Upgrade plan");
   }
+  // The account could not be read: ask again until it can, so nothing waits for a reopen.
+  let acctRetry = 0;
+  function acctRetryLater() {
+    clearTimeout(acctRetry);
+    if (SJ_ACCT && SJ_ACCT.reachable === false) acctRetry = setTimeout(loadAccount, 10000);
+  }
+  window.addEventListener("online", () => loadAccount());
   async function loadAccount() {
     const before = SJ_ACCT && SJ_ACCT.access;
     try {
@@ -16203,6 +16210,7 @@
       ACCT_EMAIL = (s && s.email) || null;
       ACCT_PLAN = (s && s.plan) || null;
     } catch (e) { /* leave the current labels */ }
+    acctRetryLater();
     paintIdentity();
     paintPlan();
     paintTrialLines();
@@ -24480,6 +24488,8 @@ async function tourPrep(d) {
   function orbGated() {
     const up = (id) => { const n = document.getElementById(id); return !!(n && !n.hidden); };
     if (up("signinScreen") || up("obWait") || up("onboard") || up("onboardDone")) return true;
+    // Opened with no internet on a signed-in computer: the account cannot be read, Maud still comes.
+    if (SJ_ACCT && SJ_ACCT.linked) return false;
     return !SJ_ACCT || !SJ_ACCT.email;
   }
   function orbSendBoot() {
