@@ -3119,10 +3119,8 @@ function armPageWatch(wc, recordId, page, sig) {
         // (2026-12-07) the same guard as the person's Autofill: their Stop ends it, a page that
         // stops answering ends it, and the end line says so (fill_run.js)
         const out = await fillRun.run(async () => {
-          res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
-          { const ao = recordId != null ? _assistOpts.get(String(recordId)) : null;
-            res = await walkPastTerms(res, recordId, ao && ao.company,
-                                      () => runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true })); }
+          const fillHere = () => runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
+          res = await walkPastTerms(await fillHere(), recordId, null, fillHere);
           if (!(res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed())) return null;
           let ended = null;
           // (2026-12-02, Tyson Foods' My Experience was left half empty) a page filled after the
@@ -3644,6 +3642,7 @@ function isTourForm(url) {
 // person's standing yes covers them, the window's own agree button is pressed in sight and the walk
 // runs again (at most twice). Anything else leaves the report as it was: the person's stop.
 async function walkPastTerms(report, recordId, company, again) {
+  if (!company && recordId != null) company = (_assistOpts.get(String(recordId)) || {}).company;
   for (let k = 0; k < 2 && report && report.modal && pane && !pane.webContents.isDestroyed(); k++) {
     const tm = await agent.acceptStandingTerms(pane.webContents, recordId == null ? null : recordId, company || "").catch(() => null);
     if (!tm || !tm.accepted) { console.log("[fill] the site's window (" + JSON.stringify(String(report.modal).slice(0, 60)) + ") stays the person's" + (tm ? ": " + JSON.stringify(Object.keys(tm).filter((k) => k !== "accepted")) : "")); break; }
