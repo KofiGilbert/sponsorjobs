@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Apply</title>
+<style>.dropdown-results div{padding:4px;border:1px solid #ccc;background:#fff}</style></head><body>
+<!-- Smarsh on Lever: "Current location" takes only a pick from its suggestion list and is emptied
+     when left without one. The list is fetched: slow on the first query (longer than a try waits),
+     and it first shows what an earlier key found. ?slow=0 skips the slow first query. -->
+<form>
+<div class="application-question"><label for="loc">Current location<span class="required">✱</span></label>
+<div class="application-field"><input id="loc" name="location" type="text" autocomplete="off" class="location-input" required>
+<div class="dropdown-container"><div class="dropdown-results" id="res"></div></div></div></div>
+</form>
+<script>
+(function () {
+  const PLACES = ["Chicago, IL, USA", "Chicago Heights, IL, USA", "Chico, CA, USA", "Chicopee, MA, USA"];
+  const box = document.getElementById("loc"), res = document.getElementById("res");
+  const slow = !/slow=0/.test(location.search);
+  let first = true, picked = "", timer = null, stale = null;
+  window.fx = { picks: 0, cleared: 0 };
+  const show = (q) => {
+    res.innerHTML = "";
+    for (const p of PLACES.filter((x) => x.toLowerCase().startsWith(q.toLowerCase().split(",")[0].trim()))) {
+      const d = document.createElement("div"); d.className = "dropdown-location"; d.textContent = p;
+      d.addEventListener("mousedown", (e) => { e.preventDefault(); picked = p; box.value = p; res.innerHTML = ""; window.fx.picks++; });
+      res.appendChild(d);
+    }
+  };
+  box.addEventListener("input", () => {
+    picked = "";
+    clearTimeout(timer); clearTimeout(stale);
+    const q = box.value;
+    if (!q) { res.innerHTML = ""; return; }
+    // what an earlier key found, at once ("Chic" lists Chico before "Chicago" comes back)
+    if (q.length > 4) stale = setTimeout(() => show("Chico"), 100);
+    timer = setTimeout(() => show(q), slow && first ? 6500 : 1200);
+  });
+  box.addEventListener("blur", () => {
+    first = false;
+    setTimeout(() => { if (!picked && box.value) { box.value = ""; window.fx.cleared++; } res.innerHTML = ""; }, 0);
+  });
+})();
+</script></body></html>

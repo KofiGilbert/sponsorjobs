@@ -2311,7 +2311,9 @@ function createAgent(deps) {
       if (again.length) await triage(wc, v, again, true);
       const open = deferredOpen();
       // after Autofill the person answers on the page itself: the run hands back, nothing is asked here
-      if (opts.finish && open.length) return { ret: handBack((open.length === 1 ? "One question is" : open.length + " questions are") + " yours: " + open.map((d) => d.question).join("; ").slice(0, 160), false, open.map((d) => d.question)) };
+      // (2026-12-24, PayPal: "7 questions are yours: ...; Asian; ...; White (N") never a count, never
+      // a choice for a question, never cut mid-word: the hand-back names each question once
+      if (opts.finish && open.length) return { ret: handBack("", false, [...new Set(open.map((d) => questionOf(v && v.text, d.question)))]) };
       if (!open.length) {
         pendingNudges.push("The questions left for the person are answered now: each has its placeholder in <left>. Fill them, then carry on.");
         history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "",
@@ -2642,11 +2644,15 @@ function createAgent(deps) {
         } catch (e) { named = []; }
       }
       // a field the page could not mark is named by its own question, never its opening notice
-      const names = (named.length ? named : asked.map(askOf)).slice(0, 5);
+      // (2026-12-24, TMEIC and Smarsh: a Yes/No group was named twice, once per choice) each
+      // question once
+      const names = [];
+      for (const n of (named.length ? named : asked.map(boxName))) if (n && !names.some((x) => sameLabel(x, n))) names.push(n);
+      names.splice(5);
       // (2026-12-24, TMEIC: "Waiting on you for Reason for leaving or job search? and 4 more") every
-      // box by its own name, never a count
-      const listed = names.map((n, i) => wordsUpTo(n, i ? 50 : 80));
-      const line = why || (names.length ? "Waiting on you for " + (listed.length > 1 ? listed.slice(0, -1).join("; ") + " and " + listed[listed.length - 1] : listed[0])
+      // box by its own name, never a count, and never cut mid-sentence to fit
+      const listed = names.map((n) => boxName(n));
+      const line = why || (names.length ? "Waiting on you for " + listed.join("; ")
                                         : "I stopped on this page. Check it, then carry on with the site's own button.");
       feed.close();
       feed.push("stop", "Your turn", "", { state: "parked", detail: line });
@@ -5842,6 +5848,15 @@ const NEXT_RE = /^(next|continue|save (and|&) continue|save and proceed|proceed|
 // (2026-12-03, Capital One) what a page that changed under a call says (the old document went with
 // its scripts): the page moved on, never an error of the run
 const NAV_ERR = /script failed to execute|execution context was destroyed|cannot find context|frame was detached|inspected target navigated|navigated or closed|render frame was disposed|webframemain.*(disposed|destroyed)/i;
+// (2026-12-24, TMEIC) a box named for the person: its own question (the asking sentence of a long
+// label, askOf), whole up to 100 characters, else cut at a word. A label the view cut at its 80
+// characters loses the part-word it may end on.
+function boxName(t) {
+  let s = String(t || "").replace(/\s+/g, " ").trim();
+  if (s.length === VIEW_LABEL_MAX && !/[.?!:)]$/.test(s) && s.lastIndexOf(" ") > 40) s = s.slice(0, s.lastIndexOf(" ")).replace(/[\s,;:.-]+$/, "") + "\u2026";
+  return wordsUpTo(askOf(s), 100);
+}
+const VIEW_LABEL_MAX = 80;             // agent_view.js MAX_LABEL
 // a text cut at a word, never mid-word ("…as specified in the jo")
 function wordsUpTo(t, n) {
   const s = String(t || "").replace(/\s+/g, " ").trim();
@@ -5882,7 +5897,7 @@ function fieldQuestion(viewText, a) {
   // you been a direct employee of any government entity…" and the finish then clicked one of its
   // radios) a choice of a question (radio, checkbox) is that question's field too
   if (!/^\*?\[\d+\]<(combobox|select|input|textarea|listbox|radio|checkbox)\b/.test(line)) return "";
-  return lineLabel(line);
+  return lineGroup(line) || lineLabel(line);
 }
 // A page's address without its query: one page of the form, whatever the site appends.
 function pagePath(u) {
@@ -5975,6 +5990,19 @@ function lineLabel(line) {
   const m = /label="((?:[^"\\]|\\.)*)"/.exec(String(line || ""));
   return m ? unq(m[1]) : "";
 }
+// (2026-12-24, PayPal on Eightfold) the question a view line's choice answers: a radio's label is
+// its group's question already; a checkbox of a group of two or more carries it as group="..."
+// (agent_view.js). "" for anything else, and for a lone checkbox.
+function lineGroup(line) {
+  const m = /^\*?\[\d+\]<checkbox\b[^>]*?\bgroup="((?:[^"\\]|\\.)*)"/.exec(String(line || "").trim());
+  return m ? unq(m[1]) : "";
+}
+// The question a field the brain named answers: a box of a choice group is its group's question,
+// never the box's own words ("Asian" is the race question). The label itself for anything else.
+function questionOf(viewText, label) {
+  const ln = linesFor(viewText, label).find((x) => lineGroup(x)) || "";
+  return ln ? lineGroup(ln) : label;
+}
 // The self-identification questions still empty in the view, required or optional: a select or
 // combobox with no value, a radio group nothing in which is chosen. Labels only.
 function emptySelfId(viewText) {
@@ -6057,7 +6085,7 @@ function questionsFor(viewText, left, includeFilled) {
     const ln = linesFor(text, q)[0] || "";
     if (/^\*?\[\d+\]<file\b/.test(ln)) continue;
     if (ln && !/\brequired\b/.test(ln)) continue;
-    add(q);
+    add(lineGroup(ln) || q);
   }
   let m;
   // The page's own errors. Workday writes "Errors Found Error-<question> The field <question>
@@ -6083,7 +6111,9 @@ function questionsFor(viewText, left, includeFilled) {
   // Never re-ask what is already in its box (a chosen option, typed text, a ticked box): a
   // stale "is required" error can outlive the fill.
   // A self-identification radio group says answered=true instead (its choice never leaves the page).
-  const filled = (label) => linesFor(text, label).some((ln) => /\bvalue="(?:[^"\\]|\\.)+"|checked=true|answered=true/.test(ln));
+  // (a box group's question is answered once any of its boxes is ticked)
+  const filled = (label) => linesFor(text, label).some((ln) => /\bvalue="(?:[^"\\]|\\.)+"|checked=true|answered=true/.test(ln))
+    || text.split("\n").some((ln) => /checked=true/.test(ln) && lineGroup(ln) && sameLabel(lineGroup(ln), label));
   return (includeFilled ? out : out.filter((q) => !filled(q))).slice(0, 6);
 }
 
@@ -6366,7 +6396,7 @@ function brainAnswerOf(viewText, a, runAnswers, runOrigins) {
     if (!label || !/checked=false/.test(line)) return null;
     // A box in a group: the question is the page text above its boxes, the value the box's name
     // ("How did you hear about this opportunity?": "Indeed"), never "Checked".
-    const q = groupAbove(viewText, line);
+    const q = lineGroup(line) || groupAbove(viewText, line);
     return q && !sameLabel(q, label) ? { label: q, value: label, from: by(q, "ai") } : { label, value: "Checked", from: by(label, "ai") };
   }
   const opt = /^\*?\[\d+\]<option\b[^>]*>([^<]*)</.exec(line);
@@ -6738,8 +6768,11 @@ const PLACEHOLDER_WORDS = { email: "your email", phone: "your phone number", fir
   current_title: "your current title", school: "your school", portal_email: "your account email", portal_password: "your account password" };
 function didForAction(a, line) {
   const op = a && a.op;
-  const label = (/\blabel="((?:[^"\\]|\\.)*)"/.exec(String(line || "")) || [])[1] || "";
-  const what = label ? "“" + label.replace(/\s+/g, " ").trim().slice(0, 60) + "”" : "a box";
+  const label = unq((/\blabel="((?:[^"\\]|\\.)*)"/.exec(String(line || "")) || [])[1] || "");
+  // (2026-12-24, TMEIC: "Ticked “Do you have a Bachelor’s degree in accounting, finance, busi”") a
+  // box named by its own question, cut only at a word; a box of a group by its group's question
+  const group = lineGroup(line);
+  const what = group || label ? "“" + boxName(group || label) + "”" : "a box";
   if (op === "type") {
     const ph = String((a && a.placeholder) || "");
     if (PLACEHOLDER_WORDS[ph]) return "Typed " + PLACEHOLDER_WORDS[ph];
@@ -6749,7 +6782,9 @@ function didForAction(a, line) {
   if (op === "upload") return "Uploaded your resume";
   if (op === "click") {
     const nm = lineName(line);
-    if (/^\*?\[\d+\]<(checkbox|radio)\b/.test(String(line || "").trim())) return "Ticked " + what;
+    // a choice of a question is named by the question it answers ("Picked an answer for “Race”")
+    if (/^\*?\[\d+\]<radio\b/.test(String(line || "").trim())) return "Picked an answer for " + what;
+    if (/^\*?\[\d+\]<checkbox\b/.test(String(line || "").trim())) return (group ? "Ticked a box for " : "Ticked ") + what;
     return nm ? "Pressed " + nm : "";
   }
   return "";
@@ -6773,4 +6808,4 @@ module.exports = { HUMAN_CHECK_JS, checkSite, askOf, registerAndApplyView, creat
                    DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError,
                    FIELD_TRIES, listQuestion, fieldQuestion, pagePath,
                    FORWARD_RE, isForward, personKind, accountKindOfView, formKey, codeScreen, siteLabel, forwardReply, codeLine, forwardErrorLine, accountErrorLine, forwardStillLine, emailPageLine,
-                   socialLine, acceptLine, STOP_WORDS, ACCEPT_BTN_RE, CLOUD_IMPORT_RE, SOCIAL_NAME_RE, socialProvider, didPush, didForAction, didForReply };
+                   socialLine, acceptLine, STOP_WORDS, ACCEPT_BTN_RE, CLOUD_IMPORT_RE, SOCIAL_NAME_RE, socialProvider, didPush, didForAction, didForReply, boxName, lineGroup, questionOf };

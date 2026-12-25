@@ -699,14 +699,19 @@ async function walkRun(deps) {
         // (2026-12-11, Lever's "Current location": emptied when left unless a suggestion was picked)
         // a box that offers suggestions as it is typed into: the one that says the answer, pressed
         let sgValue = "";
-        if (op.op === "fill" && op.text && !choice) {
+        // (2026-12-24, Smarsh on Lever: the list came only on the second try, its pick "Chicago, IL,
+        // USA" was read back against the typed "Chicago, IL", and the box was emptied) the suggestion
+        // pressed on EITHER try is what the box should hold: read after each one
+        const readSuggest = async () => {
+          if (!(op.op === "fill" && op.text && !choice)) return;
           const sg = await cjs(`window.TailorAutofill.suggestedFor ? window.TailorAutofill.suggestedFor(${q(ref)}) : null`, 2000);
           if (sg && sg.list) {
             if (sg.ok) sgValue = String(sg.value || "");
             else lastCheck = "its suggestion list: " + String(sg.why || "?");
             dbg("field \u201c" + String(name).slice(0, 40) + "\u201d: suggestion list, " + (sg.ok ? "picked \u201c" + String(sg.picked || "").slice(0, 40) + "\u201d" : String(sg.why || "?")));
           }
-        }
+        };
+        await readSuggest();
         if (op.op === "fill" && !choice && op.text) {
           usedOps = false;                               // a text box: its second way is the direct set
         } else if (wd) {
@@ -765,6 +770,7 @@ async function walkRun(deps) {
               let whole = null;
               if (c.top && deps.type) { try { whole = await deps.type(ref, answer, { whole: true }); } catch (e) { whole = null; } }
               if (whole === null) await cjs(`window.TailorAutofill.setText(${q(ref)}, ${q(answer)})`, 3000);
+              await readSuggest();
             }
             else if (wd) wd2 = await wdTry(Math.max(3000, ms), true);    // the other way in: its search, its own button
             else await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);

@@ -134,8 +134,18 @@ function qsaSafe(sel, root) {
   function ariaLabelledText(el) {
     const al = el && el.getAttribute && el.getAttribute("aria-labelledby");
     if (!al) return "";
-    return al.split(/\s+/).map((id) => { const n = byId(el, id); return n ? n.textContent : ""; })
+    return al.split(/\s+/).map((id) => { const n = byId(el, id); return n ? brText(n) : ""; })
       .filter(Boolean).join(" ").trim();
+  }
+  // (2026-12-24, PayPal: "Race/Ethnicity:<br>Please select...") a node's words with a line break
+  // read as a space, never two words run together
+  function brText(n) {
+    try {
+      if (!n.querySelector || !n.querySelector("br")) return n.textContent;
+      const c = n.cloneNode(true);
+      for (const br of c.querySelectorAll("br")) br.replaceWith(" ");
+      return c.textContent;
+    } catch (e) { return n.textContent; }
   }
   function rootText(r) {
     try { return String((r.body ? r.body.textContent : r.textContent) || ""); } catch (e) { return ""; }
@@ -1552,7 +1562,7 @@ function qsaSafe(sel, root) {
       // an outer fieldset's legend asks THIS question only when the outer one holds nothing else
       if (fs !== inner && qsaSafe("input:not([type=hidden]), select, textarea", fs).some((c) => !inner.contains(c))) break;
       const lg = [...fs.children].find((c) => c.tagName === "LEGEND") || (fs === inner ? fs.querySelector("legend") : null);
-      if (lg && cleanText(lg.textContent) && !lg.contains(control)) return cleanText(lg.textContent);
+      if (lg && cleanText(lg.textContent) && !lg.contains(control)) return cleanText(brText(lg));
     }
     return "";
   }
@@ -5046,10 +5056,18 @@ function qsaSafe(sel, root) {
     let opts = suggestionsNear(el);
     while (!opts.length && Date.now() < until) { await sleep(100); opts = suggestionsNear(el); }
     if (!opts.length) return { list: false, waited: hints ? "suggests" : "plain" };
+    // (2026-12-24, Smarsh on Lever) a remote list first shows what an earlier key found, or a
+    // "Searching" row: the one that says the answer is waited for, a moment longer, never guessed
+    const bestOf = (list) => {
+      let b = null, top = 0;
+      for (const x of list) { const sc = suggestScore(cleanText(x.textContent || ""), text); if (sc > top) { top = sc; b = x; } }
+      return b;
+    };
     await sleep(150);                                // the list settles on the last key
     opts = suggestionsNear(el);
-    let best = null, top = 0;
-    for (const x of opts) { const sc = suggestScore(cleanText(x.textContent || ""), text); if (sc > top) { top = sc; best = x; } }
+    let best = bestOf(opts);
+    const until2 = Math.max(until, Date.now() + (hints ? 2000 : 0));
+    while (!best && Date.now() < until2) { await sleep(150); opts = suggestionsNear(el); best = bestOf(opts); }
     if (!best) return { list: true, ok: false, why: "no suggestion says it", shown: opts.slice(0, 5).map((x) => cleanText(x.textContent || "").slice(0, 60)) };
     const words = cleanText(best.textContent || "");
     const fire2 = (type, Ctor) => { try { best.dispatchEvent(new (Ctor || MouseEvent)(type, { bubbles: true, cancelable: true, view: window, button: 0 })); } catch (e) { /* old DOM */ } };
@@ -7969,12 +7987,19 @@ function qsaSafe(sel, root) {
       const q = ASK_AUX.test(c) ? c.replace(ASK_AUX, (w) => w + " you") : "do you " + c;
       return q.charAt(0).toUpperCase() + q.slice(1) + "?";
     }
-    if (pick.length <= 70) return pick;
+    if (pick.length <= NAME_MAX) return pick;
     // a long asking sentence: from its own "do you" / "are you" on ("By continuing, do you agree...")
     const k = /\b(do|are|have|will|would|can|could|did) you\b/i.exec(pick);
     const from = k ? pick.slice(k.index) : pick;
-    const cut = askCut(from, 60);
-    return cut ? cut.charAt(0).toUpperCase() + cut.slice(1) + (k ? "?" : "") : "";
+    // (2026-12-24, TMEIC: "Did you provide completed information for all previous?", the cut made a
+    // question nobody asked) its first clause when that is a question of its own, else its words
+    // cut at a word and marked as cut, never closed with a "?" it does not have there
+    const clause = /^([^,;:(]{20,}?)\s*[,;:(]/.exec(from);
+    const one = clause && clause[1].split(" ").length >= 5 && clause[1].length <= NAME_MAX ? askCut(clause[1], NAME_MAX) : "";
+    const cut = one || askCut(from, NAME_MAX - 3);
+    if (!cut) return "";
+    const head = cut.charAt(0).toUpperCase() + cut.slice(1);
+    return one ? head + (k ? "?" : "") : head + "...";
   }
   // (2026-12-24, Bluesight and Smarsh on Lever: the stop line read "answer 'Yes'") one choice of a
   // Yes/No group is named by the group's question, never by its own word
@@ -7988,15 +8013,20 @@ function qsaSafe(sel, root) {
       return peers.length > 1 || bare ? cleanLabel(groupQuestionText(el) || "") : "";
     } catch (e) { return ""; }
   }
+  // (2026-12-24, TMEIC) a name up to this long is the question whole; a longer one is cut at a word
+  const NAME_MAX = 100;
   function shortName(el) {
-    const raw = cleanLabel(choiceQuestion(el) || rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
-    if (raw.length > 70) { const ask = askPart(raw); if (ask) return ask; }
+    // (PayPal: "Are you a current Government Official?A Government Official is...") two text
+    // pieces of one label read as two sentences
+    const raw = cleanLabel(choiceQuestion(el) || rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "")
+      .replace(/([a-z][?!])(?=[A-Z])/g, "$1 ").replace(/\s+/g, " ").trim();
+    if (raw.length > NAME_MAX) { const ask = askPart(raw); if (ask) return ask; }
     // (2026-12-12) a question is named by its own words, never as a notice: "Do you have any
     // restrictive covenants (non-compete...) or agreement with...?" is not "the terms"
     const notice = raw.length > 70 && !/\?/.test(raw);
     if (notice && /privacy|personal information|ccpa|data protection|gdpr/i.test(raw)) return "the privacy notice";
     if (notice && /terms|conditions|agreement|acknowledg/i.test(raw)) return "the terms";
-    if (raw.length <= 70) return raw;
+    if (raw.length <= NAME_MAX) return raw;
     // (2026-12-14, Primerica: "Certain positions may involve access to..." named an export-control
     // question by its notice) a long label is named by its own question, the last sentence asked
     // (a sentence's own start: what comes before it ends a real sentence, never "U.S." of "U.S. Bank")
@@ -8004,12 +8034,10 @@ function qsaSafe(sel, root) {
     const ask = asked.length ? asked[asked.length - 1] : "";
     const before = ask ? raw.slice(0, raw.lastIndexOf(ask)).trim() : "";
     if (ask && before && /([a-z]{3,}|\))[.!?:]$/i.test(before)) {
-      if (ask.length <= 70) return ask;
-      const c2 = ask.slice(0, 70);
-      return c2.slice(0, Math.max(40, c2.lastIndexOf(" "))) + "...";
+      if (ask.length <= NAME_MAX) return ask;
+      return askCut(ask, NAME_MAX - 3) + "...";
     }
-    const cut = raw.slice(0, 70);
-    return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))) + "...";
+    return askCut(raw, NAME_MAX - 3) + "...";
   }
   // The shell hears which item is current (a console line only it reads): the app's bar names the
   // same item the pointer does.
@@ -9183,13 +9211,24 @@ function qsaSafe(sel, root) {
     if (!want.length) return [];
     return withRoots(() => {
       const out = [];
+      // (2026-12-24, PayPal, TMEIC, Smarsh: each race box, and each of a Yes/No pair, was marked
+      // and named on its own) one choice group is one item: marked once, named by its question
+      const groups = [];
+      const groupKey = (el) => {
+        if (tagOf(el) !== "INPUT" || !/^(radio|checkbox)$/i.test(el.type || "")) return null;
+        if (el.name) return String(el.type).toLowerCase() + "|" + el.name;
+        const g = el.closest && el.closest("fieldset, [role='group'], [role='radiogroup']");
+        return g || null;
+      };
       for (const f of extractForm({})) {
         const el = elByRef(f.ref);
         if (!el || out.some((o) => o.ref === f.ref) || holdsAnswer(el, f)) continue;
-        const names = [sq(f.label), sq(rawLabel(el) || widgetLabel(el) || "")].filter(Boolean);
+        const gk = groupKey(el);
+        if (gk && groups.includes(gk)) continue;
+        const names = [sq(f.label), sq(rawLabel(el) || widgetLabel(el) || ""), sq(choiceQuestion(el))].filter(Boolean);
         if (!want.some((x) => names.some((y) => y === x || y.startsWith(x) || (y.length >= 12 && x.startsWith(y))))) continue;
         noteNeeds(f.ref, { why: "Your choice", why_code: "choice" });
-        if (markNeeds(f.ref)) out.push({ ref: f.ref, label: shortName(el) });
+        if (markNeeds(f.ref)) { out.push({ ref: f.ref, label: shortName(el) }); if (gk) groups.push(gk); }
         else _needsNote.delete(f.ref);
       }
       return out;

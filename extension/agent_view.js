@@ -400,6 +400,29 @@
     } catch (e) { return null; }
   }
 
+  // (2026-12-24, PayPal on Eightfold: the stop line named each race box, "Asian; Black or African
+  // American; ...", as a question of its own) the question a choice's GROUP asks, the way the
+  // page's check names it: its legend or labelling element, the group's ARIA name, else the
+  // question above the choices. "" for a lone checkbox (its own words are its question).
+  function choiceGroupQuestion(el, kind) {
+    if (kind === "checkbox" && boxGroupAnswered(el) === null) return "";
+    const g = groupOf(el);
+    const lg = g && (g.querySelector("legend") || (attrOf(g, "aria-labelledby") ? byId(g, attrOf(g, "aria-labelledby")) : null));
+    // its words, a line break read as a space ("Race/Ethnicity:<br>Please select...")
+    let words = "";
+    if (lg) { try { const c = lg.cloneNode(true); for (const br of c.querySelectorAll("br")) br.replaceWith(" "); words = c.textContent; } catch (e) { words = lg.textContent; } }
+    return cleanLabel(words || (g && attrOf(g, "aria-label")) || groupLabel(el) || "");
+  }
+  // A label cut to the view's length at a word, never mid-word ("...a related fi"). The cut keeps
+  // at least 70 characters, so the shell still knows it for a cut of the whole question (sameLabel).
+  function clip(t, n) {
+    const s = String(t || "");
+    if (s.length <= n) return s;
+    const c = s.slice(0, n + 1);
+    const at = c.lastIndexOf(" ");
+    return (at >= Math.min(70, n) ? c.slice(0, at) : s.slice(0, n)).replace(/[\s,;:]+$/, "");
+  }
+
   // One line of the view for an interactive element (without the index).
   function describe(el, kind) {
     const flags = [];
@@ -438,8 +461,12 @@
     }
     if (kind === "checkbox") {
       const on = tagOf(el) === "INPUT" ? !!el.checked : attrOf(el, "aria-checked") === "true";
-      const label = (tagOf(el) === "INPUT" ? ownLabel(el) : "") || labelOf(el);
-      return `<checkbox label=${q(cleanLabel(label).slice(0, MAX_LABEL))} checked=${on}${tail}>`;
+      const label = cleanLabel((tagOf(el) === "INPUT" ? ownLabel(el) : "") || labelOf(el)).slice(0, MAX_LABEL);
+      // a box of a group of two or more: its group's question beside its own words, so a question
+      // is named once, by what it asks, never box by box
+      const gq = choiceGroupQuestion(el, kind);
+      const group = gq && norm(gq) !== norm(label) ? ` group=${q(clip(gq, MAX_LABEL))}` : "";
+      return `<checkbox label=${q(label)}${group} checked=${on}${tail}>`;
     }
     if (kind === "radio") {
       const on = tagOf(el) === "INPUT" ? !!el.checked : attrOf(el, "aria-checked") === "true";
@@ -1453,11 +1480,9 @@
         if (isDisabled(el) || !isRequired(el) || honeypotField(el)) continue;
         const on = kind === "radio" ? groupAnswered(el) : (boxGroupAnswered(el) ?? toggleOn(el));
         if (on) continue;
-        const g = groupOf(el);
-        const lg = g && (g.querySelector("legend") || (attrOf(g, "aria-labelledby") ? byId(g, attrOf(g, "aria-labelledby")) : null));
         // (2026-12-24, Smarsh: the stop line read "answer 'Yes'") a group with no legend is named by
         // its question above the choices (groupLabel), never by one choice's own word
-        const lab = cleanLabel(lg ? lg.textContent : (g && attrOf(g, "aria-label")) || groupLabel(el) || labelOf(el)).slice(0, 80) || kind;
+        const lab = clip(choiceGroupQuestion(el, "radio") || cleanLabel(labelOf(el)), 80) || kind;
         if (!seen.has(lab)) { seen.add(lab); empty.push(lab); }
         continue;
       }
@@ -1471,7 +1496,7 @@
       else if (kind === "file") filled = !!(el.files && el.files.length) || fileShownAttached(el);
       else filled = String(el.value != null ? el.value : el.textContent || "") !== "";
       if (filled) continue;
-      const lab = cleanLabel(labelOf(el)).slice(0, 80) || kind;
+      const lab = clip(cleanLabel(labelOf(el)), 80) || kind;
       if (!seen.has(lab)) { seen.add(lab); empty.push(lab); }
     }
     return { required_empty: empty.slice(0, 12), errors: readErrors().slice(0, 6) };
