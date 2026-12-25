@@ -3136,6 +3136,8 @@ function qsaSafe(sel, root) {
     return s.replace(/[*\u2731]+/g, "").replace(/\s+/g, " ").trim();
   }
   function widgetLabel(el) {
+    // (2026-12-25) a group of Yes/No buttons is named by its question ("this field" in the walk before)
+    if (el.getAttribute("data-tailor-widget") === "radio" && !rawLabel(el)) { try { const q = widgetQuestion(el); if (q) return q; } catch (e) { /* no question */ } }
     return cleanLabel(rawLabel(el) || el.getAttribute("aria-label") || el.getAttribute("placeholder") || "");
   }
 
@@ -8065,6 +8067,10 @@ function qsaSafe(sel, root) {
     }
     if (isWidgetInput(el) || el.getAttribute("role") === "combobox") return !!(comboValue(el) || chosenPills(el).length);
     if (listButton(el)) return !!buttonChoice(el);                     // its words once it holds an answer
+    // (2026-12-25, WHOOP on Ashby: a pressed Yes was named as the person's) a group of pressed
+    // buttons holds its answer once one is pressed; an ARIA checkbox once it is checked
+    if (el.getAttribute && el.getAttribute("data-tailor-widget") === "radio") return qsaSafe("[role='radio'], button[aria-pressed]", el).some(isOn);
+    if (el.getAttribute && el.getAttribute("data-tailor-widget") === "checkbox") return el.getAttribute("aria-checked") === "true";
     // (2026-12-03, Gartner: "Upload a file (5MB max)" was left though "Kofi Gilbert Resume.pdf
     // successfully uploaded" was listed under it) a file box whose field lists an uploaded file is filled
     if (tagOf(el) === "INPUT" && /^file$/i.test(el.type || "")) {
@@ -9319,6 +9325,9 @@ function qsaSafe(sel, root) {
     if (t === "INPUT" && type === "checkbox") return el.checked || checkboxGroup(el).some((c) => c.checked);
     if (el.getAttribute && el.getAttribute("role") === "checkbox") return el.getAttribute("aria-checked") === "true";
     if (el.getAttribute && el.getAttribute("role") === "radiogroup") return !!qsaSafe("[role='radio'][aria-checked='true']", el).length;
+    // (2026-12-25, WHOOP on Ashby: a pressed Yes was named as the person's at the end) a group of
+    // pressed buttons holds its answer once one is pressed
+    if (el.getAttribute && el.getAttribute("data-tailor-widget") === "radio") return qsaSafe("[role='radio'], button[aria-pressed]", el).some(isOn);
     if (t === "SELECT") {
       const o = el.options[el.selectedIndex];
       return !!(o && String(o.value || "").trim() && !/^(select|choose|--|please)/i.test(String(o.text || "").trim()));
@@ -9406,7 +9415,10 @@ function qsaSafe(sel, root) {
         if (!el || seen.has(el)) continue;
         seen.add(el);
         if (el.closest && el.closest("[role='listbox'][aria-multiselectable='true']")) continue;   // its list is the question (below)
-        if (!shown(visibleBox(el)) && !(tagOf(el) === "INPUT" && /^file$/i.test(el.type || ""))) continue;
+        // (2026-12-25, TMEIC on Workable: 3 of 5 empty required boxes named) a custom dropdown's box
+        // is read-only by design, which shown() reads as "not for a person": its box on screen counts
+        const onScreen = f.widget ? boxShown(visibleBox(el)) : shown(visibleBox(el));
+        if (!onScreen && !(tagOf(el) === "INPUT" && /^file$/i.test(el.type || ""))) continue;
         const has = holdsAnswer(el, f);
         out.total++;
         if (has) out.filled++;

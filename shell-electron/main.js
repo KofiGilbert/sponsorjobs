@@ -3651,7 +3651,7 @@ function isTourForm(url) {
 async function walkPastTerms(report, recordId, company, again) {
   for (let k = 0; k < 2 && report && report.modal && pane && !pane.webContents.isDestroyed(); k++) {
     const tm = await agent.acceptStandingTerms(pane.webContents, recordId == null ? null : recordId, company || "").catch(() => null);
-    if (!tm || !tm.accepted) { console.log("[fill] the site's window (" + JSON.stringify(String(report.modal).slice(0, 60)) + ") stays the person's"); break; }
+    if (!tm || !tm.accepted) { console.log("[fill] the site's window (" + JSON.stringify(String(report.modal).slice(0, 60)) + ") stays the person's" + (tm ? ": " + JSON.stringify(Object.keys(tm).filter((k) => k !== "accepted")) : "")); break; }
     console.log("[fill] accepted the site's " + JSON.stringify(String(report.modal).slice(0, 60)) + " (standing yes): walking on");
     const more = await again();
     if (!more) break;

@@ -1926,7 +1926,10 @@ function createAgent(deps) {
         const body = { record_id: run.recordId, title, url, kind: it.kind, company: run.company };
         const first = await deps.postApp("/api/autoapply/agent/terms", Object.assign({ check_only: true }, body)).catch(() => null);
         if (first && first.decision === "accept") via = first.via || "always";
-        else if (run.standingOnly) return { accepted, notStanding: true };   // Autofill never asks here
+        else if (run.standingOnly) {                                          // Autofill never asks here
+          dlog("terms", "no standing yes for " + title + ": " + JSON.stringify(first && { decision: first.decision, reason: first.reason, error: first.error }));
+          return { accepted, notStanding: true };
+        }
         else {
           const id = Math.random().toString(16).slice(2, 10);
           const question = (first && first.question) || termsQuestion(run.company, title);
@@ -2072,8 +2075,9 @@ function createAgent(deps) {
   // asked here: the stop stays the person's. Never a cookie banner or a marketing box (termsItems).
   async function acceptStandingTerms(wc0, recordId, company) {
     const wc = (wc0 && wc0.__real) || wc0;
-    if (!wc || (wc.isDestroyed && wc.isDestroyed()) || current) return { accepted: 0 };
-    try { await ensureScripts(wc); } catch (e) { return { accepted: 0 }; }
+    if (!wc || (wc.isDestroyed && wc.isDestroyed())) return { accepted: 0, noPage: true };
+    if (current) return { accepted: 0, busy: true };
+    try { await ensureScripts(wc); } catch (e) { return { accepted: 0, noScripts: true }; }
     const run = { recordId, company: String(company || ""), termsTries: new Map(), termsOk: new Map(), accepted: [],
                   st: { stop: false }, batch: true, standingOnly: true, parkInfo: () => null };
     try { return await handleTerms(wc, run); } catch (e) { dlog("terms", "standing accept failed: " + String(e && e.message || e)); return { accepted: 0 }; }

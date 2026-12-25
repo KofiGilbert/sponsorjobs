@@ -2343,6 +2343,12 @@ def _apply_agent_gate():
         return None
     if request.method == "GET" and p == "/api/autoapply/agent/parked":
         return jsonify({"ok": True, "parked": [], "agent": False})
+    # (2026-12-25, PayPal's "Data Privacy Agreement" pop-up) the one-page fill presses a site's own
+    # agree button under the person's standing yes to required terms: it reads that standing
+    # choice (check_only, never an ask) and records what it accepted, with the agent off too
+    if request.method == "POST" and (p == "/api/autoapply/agent/terms/accepted" or (
+            p == "/api/autoapply/agent/terms" and (request.get_json(silent=True) or {}).get("check_only"))):
+        return None
     # (2026-11-26) "Autofill, then the agent finishes": while the person's own Autofill has handed
     # ONE application to the agent (``_finish_active``), the agent's page routes answer, for that
     # run only. Auto mode's queue and release never do, the parked list above stays empty (no

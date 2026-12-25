@@ -47,3 +47,28 @@ def test_bioMarin_sms_select_is_planned():
     res = plan_known(f, KnownContext(library=None, company="BioMarin", applicant=a))
     assert {x.ref: x.value for x in res.actions} == {"sms": "No"}
     assert not res.left
+
+
+def test_standing_terms_routes_answer_with_the_agent_off(tmp_path, monkeypatch):
+    """PayPal's "Data Privacy Agreement": the one-page fill reads the standing yes (check_only,
+    never an ask) and records the acceptance with the agent switched off; an ask stays refused."""
+    import importlib
+    monkeypatch.delenv("SJ_APPLY_AGENT", raising=False)
+    monkeypatch.setenv("RESUME_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
+    monkeypatch.setenv("RESUME_AGENT_DEV", "1")
+    monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
+    import ui.app as mod
+    importlib.reload(mod)
+    c = mod.app.test_client()
+    H = {"X-Tailor-Extension": "1"}
+    body = {"title": "Data Privacy Agreement", "url": "https://jobs.example.com/apply", "kind": "modal", "company": "Acme"}
+    d = c.post("/api/autoapply/agent/terms", json=dict(body, check_only=True), headers=H)
+    assert d.status_code == 200 and d.get_json()["decision"] == "accept"      # the default standing yes
+    # without check_only it would ask and wait: still refused with the agent off
+    assert c.post("/api/autoapply/agent/terms", json=body, headers=H).status_code == 403
+    assert c.post("/api/autoapply/agent/terms/accepted", json=dict(body, record_id=1), headers=H).status_code != 403
+    # the person said "ask me": the one-page fill gets no standing yes and presses nothing
+    monkeypatch.setattr(mod, "_terms_pref", lambda: "ask")
+    d = c.post("/api/autoapply/agent/terms", json=dict(body, check_only=True), headers=H).get_json()
+    assert d["decision"] == "ask"

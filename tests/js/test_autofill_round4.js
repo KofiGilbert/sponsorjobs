@@ -66,7 +66,7 @@ const ASHBY = `<form>
     <div role="group" id="office" class="_container_1svni_28 _yesno_1jxsh_149 ashby-application-form-input-yesno">
       <button class="_option_1svni_32 ashby-application-form-input-yesno-option" type="button" aria-pressed="false" data-option="yes">Yes</button>
       <button class="_option_1svni_32 ashby-application-form-input-yesno-option" type="button" aria-pressed="false" data-option="no">No</button>
-      <input type="checkbox" class="_input_1svni_78" tabindex="-1" name="y1" style="position:absolute;opacity:0;width:1px;height:1px"></div>
+      <input type="checkbox" class="_input_1svni_78" tabindex="-1" name="y1" style="display:none"></div>
   </div>
   <div class="_fieldEntry_1jxsh_28 ashby-application-form-field-entry">
     <label class="_heading_f7cvd_52 _label_1jxsh_42 ashby-application-form-question-title" for="y2">Were you referred?</label>
@@ -101,6 +101,21 @@ async function requiredTests(browser) {
   assert(office && office.required && office.type === "radio", "Ashby's Yes/No is required: " + JSON.stringify(a));
   const ref = a.find((f) => /referred/i.test(f.label));
   assert(ref && !ref.required, "an Ashby Yes/No with no required mark stays optional: " + JSON.stringify(ref));
+  // the hidden checkbox Ashby keeps beside its Yes/No buttons is not a second field; the buttons
+  // are a choice, read back by the one pressed
+  const all = await p.evaluate(() => window.TailorAutofill.extractForm().map((f) => ({ label: f.label, type: f.type, ref: f.ref })));
+  assert(!all.some((f) => f.type === "checkbox" && /4 days in office/.test(f.label)), "no mirror checkbox: " + JSON.stringify(all));
+  const g = all.find((f) => f.type === "radio" && /4 days in office/.test(f.label));
+  const kind = await p.evaluate((ref) => { const T = window.TailorAutofill; return T.needsKind(T.findRef(ref)); }, g.ref);
+  assert(kind === "choice", "the Yes/No group is a choice, not a text line: " + kind);
+  // the end check names the empty required Yes/No, and not once it is pressed
+  const before = await p.evaluate(() => window.TailorAutofill.verifyAndMark().items);
+  assert(before.some((x) => /4 days in office/.test(x)), "the end check names the empty required Yes/No: " + JSON.stringify(before));
+  await p.evaluate(() => { document.querySelector("#office button").setAttribute("aria-pressed", "true"); });
+  const after = await p.evaluate(() => window.TailorAutofill.verifyAndMark().items);
+  assert(!after.some((x) => /4 days in office/.test(x)), "a pressed Yes is not named at the end: " + JSON.stringify(after));
+  assert(await p.evaluate((ref) => window.TailorAutofill.refHolds(ref), g.ref), "the pressed Yes reads back as held");
+  assert(await p.evaluate((ref) => { const T = window.TailorAutofill; return T.filledNow(T.findRef(ref)); }, g.ref), "a pressed Yes is not named as the person's");
   await p.setContent(WORKABLE);
   await p.evaluate(CORE);
   const w = await p.evaluate(() => window.TailorAutofill.extractForm().map((f) => ({ label: f.label, required: !!f.required, widget: f.widget || "" })));
@@ -110,6 +125,10 @@ async function requiredTests(browser) {
   assert(off && !off.required, "Workable's optional dropdown stays optional: " + JSON.stringify(off));
   const det = w.find((f) => /Relative Details/.test(f.label));
   assert(det && !det.required, "the optional box beside it stays optional: " + JSON.stringify(det));
+  // the end check names it too: its box is read-only by design, never "not for a person"
+  const end = await p.evaluate(() => window.TailorAutofill.verifyAndMark().items);
+  assert(end.some((x) => /relatives/i.test(x)), "the end check names Workable's empty required dropdown: " + JSON.stringify(end));
+  assert(!end.some((x) => /Preferred office/.test(x)), "never the optional one: " + JSON.stringify(end));
   await p.close();
 }
 
