@@ -3577,13 +3577,20 @@ function qsaSafe(sel, root) {
   // (2026-12-24, the owner) the choice that says SponsorJobs first; then "Other"; then a job board or
   // online choice; a site-kind choice never names a site, a person or the employer (planner._NAMED_SOURCE)
   const NAMED_SOURCE_RE = /indeed|linked ?in|glassdoor|zip ?recruiter|monster|handshake|\bdice\b|careerbuilder|simply ?hired|\bbuilt ?in\b|wellfound|angel ?list|google|facebook|twitter|instagram|tiktok|refer|recruiter|employee|friend|company|career (site|page)/i;
+  const GENERIC_SOURCE_WORDS = new Set(["online", "internet", "web", "website", "websites", "job", "jobs", "board", "boards", "posting",
+    "postings", "post", "listing", "listings", "site", "sites", "search", "searches", "engine", "engines", "ad", "ads", "advert",
+    "advertisement", "general", "a", "an", "the", "or", "and", "on"]);
+  function generalSource(o) {
+    const words = String(o || "").toLowerCase().match(/[a-z]+/g) || [];
+    return words.length > 0 && !NAMED_SOURCE_RE.test(String(o)) && words.every((w) => GENERIC_SOURCE_WORDS.has(w));
+  }
   function otherSources(options) {
     const opts = (options || []).filter((o) => gn(o));
     const sj = opts.filter((o) => /\bsponsor ?jobs\b/i.test(String(o)));
     const other = otherRows(opts).filter((o) => !sj.includes(o));
     const rest = opts.filter((o) => !sj.includes(o) && !other.includes(o));
     const online = rest.filter((o) => /\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b/i.test(String(o)));
-    const kind = rest.filter((o) => !online.includes(o) && !NAMED_SOURCE_RE.test(String(o)) &&
+    const kind = rest.filter((o) => !online.includes(o) && generalSource(o) &&
       /\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b/i.test(String(o)));
     return sj.concat(other, online, kind);
   }

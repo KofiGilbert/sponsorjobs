@@ -1077,6 +1077,17 @@ _ONLINE_CHOICE = re.compile(r"\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b",
 _NAMED_SOURCE = re.compile(r"indeed|linked ?in|glassdoor|zip ?recruiter|monster|handshake|\bdice\b|careerbuilder|simply ?hired|"
                            r"\bbuilt ?in\b|wellfound|angel ?list|google|facebook|twitter|instagram|tiktok|refer|recruiter|"
                            r"employee|friend|company|career (site|page)", re.I)
+# a general job site choice says nothing but these words: never "College Job Board", a named board
+_GENERIC_SOURCE_WORDS = {"online", "internet", "web", "website", "websites", "job", "jobs", "board", "boards", "posting",
+                         "postings", "post", "listing", "listings", "site", "sites", "search", "searches", "engine",
+                         "engines", "ad", "ads", "advert", "advertisement", "general", "a", "an", "the", "or", "and", "on"}
+
+
+def _general_source(choice: str) -> bool:
+    words = re.findall(r"[a-z]+", str(choice or "").lower())
+    return bool(words) and not _NAMED_SOURCE.search(choice) and all(w in _GENERIC_SOURCE_WORDS for w in words)
+
+
 _SPONSORJOBS = re.compile(r"\bsponsor ?jobs\b", re.I)
 _BOARD_KIND = re.compile(r"\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b", re.I)
 
@@ -1116,7 +1127,7 @@ def heard_other(options) -> str | None:
     if not cat:
         # (2026-12-24, the owner) never the person's question: with no "Other", a general job board
         # or online choice the list words its own way ("Online Job Posting", "Job search website")
-        general = [o for o in top if not _NAMED_SOURCE.search(o)]
+        general = [o for o in top if _general_source(o)]
         cat = next((o for o in general if _ONLINE_CHOICE.search(o)), None) or next((o for o in general if _BOARD_KIND.search(o)), None)
         if not cat:
             return None
