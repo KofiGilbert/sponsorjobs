@@ -16201,6 +16201,25 @@
     if (SJ_ACCT && SJ_ACCT.reachable === false) acctRetry = setTimeout(loadAccount, 10000);
   }
   window.addEventListener("online", () => loadAccount());
+  window.addEventListener("online", () => netPaint());
+  window.addEventListener("offline", () => netPaint());
+  // The no-internet line (#netBar): up while this computer is offline, then "back online" briefly.
+  // The engine's own check (SJ_ACCT.online) also catches Wi-Fi that is on but reaches nothing.
+  let netBack = 0;
+  function netPaint() {
+    const bar = $("#netBar"); if (!bar) return;
+    const off = navigator.onLine === false || !!(SJ_ACCT && SJ_ACCT.online === false);
+    if (off) {
+      clearTimeout(netBack); netBack = 0;
+      bar.classList.remove("is-back");
+      bar.textContent = T("net.off", "You're offline. Reconnect to the internet to keep going.");
+      bar.hidden = false;
+    } else if (!bar.hidden && !netBack) {
+      bar.classList.add("is-back");
+      bar.textContent = T("net.back", "You're back online.");
+      netBack = setTimeout(() => { bar.hidden = true; netBack = 0; }, 3000);
+    }
+  }
   async function loadAccount() {
     const before = SJ_ACCT && SJ_ACCT.access;
     try {
@@ -16211,6 +16230,7 @@
       ACCT_PLAN = (s && s.plan) || null;
     } catch (e) { /* leave the current labels */ }
     acctRetryLater();
+    netPaint();
     paintIdentity();
     paintPlan();
     paintTrialLines();

@@ -1379,6 +1379,8 @@
   "chat.reuse": "Reuse for a similar job",
   "chat.download": "Download resume",
   "chat.recordNote": "Kept as a record. The job has closed.",
+  "net.off": "You're offline. Reconnect to the internet to keep going.",
+  "net.back": "You're back online.",
   "outage.offline.h": "You're offline",
   "outage.offline.p": "Reconnect to the internet and try again.",
   "outage.noAccount.h": "Couldn't set up your account",

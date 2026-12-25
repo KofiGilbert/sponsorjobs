@@ -1379,6 +1379,8 @@
   "chat.reuse": "Usar para un empleo similar",
   "chat.download": "Descargar currículum",
   "chat.recordNote": "Guardado como registro. El empleo ha cerrado.",
+  "net.off": "Estás sin conexión. Vuelve a conectarte a internet para continuar.",
+  "net.back": "Ya tienes conexión.",
   "outage.offline.h": "Estás sin conexión",
   "outage.offline.p": "Vuelve a conectarte a internet e inténtalo de nuevo.",
   "outage.noAccount.h": "No se pudo crear tu cuenta",
