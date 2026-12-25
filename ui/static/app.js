@@ -23458,12 +23458,14 @@ async function tourPrep(d) {
   async function maudPointAt(id) {
     const M = window.MaudPoint;
     if (!M || !M.TARGETS[id] || !maudPt()) return false;
-    if (ORB.tour || orbFillingNow()) return false;               // one pointer at a time
+    const skip = (why) => { try { console.info("maud point " + id + ": none, " + why); } catch { /* a note only */ } return false; };
+    if (ORB.tour || orbFillingNow()) return skip("busy");          // one pointer at a time
     const view = curViewName();
     // a page still drawing its parts (the job list, the resumes) is asked again for up to 3 s
     let n = null;
     for (let i = 0; i < 15 && !(n = M.find(id, document)); i++) await new Promise((r) => setTimeout(r, 200));
-    if (!n || curViewName() !== view || ORB.tour || orbFillingNow()) return false;
+    if (!n) return skip("not on screen");
+    if (curViewName() !== view || ORB.tour || orbFillingNow()) return skip("moved on");
     const r = n.getBoundingClientRect();
     if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) {
       try { n.scrollIntoView({ block: "center", inline: "nearest" }); } catch { /* old engines */ }
