@@ -25,7 +25,13 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
     const labels = f.map((x) => x.label);
     assert(labels.includes("Are you legally authorized to work in the United States?"), "work authorization read: " + JSON.stringify(labels));
     assert(labels.includes("How did you hear about the job opportunity?"), "the source question read: " + JSON.stringify(labels));
-    assert(f.every((x) => x.required), "required from aria-required");
+    assert(f.filter((x) => !/specify/.test(x.label)).every((x) => x.required), "required from aria-required");
+    // (2026-12-24) each "please specify" box sits right after the question above it on the page,
+    // though the plain boxes are read before the lists
+    const at = (re) => labels.findIndex((l) => re.test(l));
+    const spec = f.map((x, i) => [x, i]).filter(([x]) => /specify/.test(x.label)).map(([, i]) => i);
+    assert(spec.length === 2 && spec[0] === at(/legally authorized/) + 1 && spec[1] === at(/hear about/) + 1,
+           "specify boxes after their questions: " + JSON.stringify(labels));
     const src = f.find((x) => /hear about/.test(x.label));
     assert(src.options.includes("Other") && src.options.length === 11, "its choices read: " + JSON.stringify(src.options));
     assert(await p.evaluate("window.TailorAutofill.isHeardLabel('How did you hear about the job opportunity?')"), "a how-did-you-hear question");

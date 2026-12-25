@@ -2653,7 +2653,47 @@ function qsaSafe(sel, root) {
       const ctx = el ? textAbove(el) : "";
       if (ctx) f.label = (ctx + ": " + f.label).slice(0, 200);
     }
+    placeSpecifyBoxes(fields);
     return fields;
+  }
+  // (2026-12-24, Allegis on SmartRecruiters) custom lists and radio groups are listed after the
+  // plain boxes, so a "please specify" box read before its own question: it is moved to sit right
+  // after the field just above it on the page, where the plan looks for it (planner._SPECIFY)
+  const SPECIFY_LABEL = /^\W*(please |if (other|yes|so)\W*(please )?)?(specify|explain|describe|tell us)\b|\bplease specify\W*$|^\W*other\W*(please specify|specify)?\W*$|^\W*if you (selected|chose|picked|answered|checked)\W+other\b/i;
+  function treePath(node) {
+    const p = [];
+    for (let n = node; n; n = n.parentNode || n.host || null) p.unshift(n);
+    return p;
+  }
+  // true when ``a`` comes before ``b`` on the page, across shadow roots
+  function pageBefore(a, b) {
+    const pa = treePath(a), pb = treePath(b);
+    let i = 0;
+    while (i < pa.length && i < pb.length && pa[i] === pb[i]) i++;
+    if (i >= pa.length || i >= pb.length) return pa.length < pb.length;   // one holds the other
+    const x = pa[i], y = pb[i];
+    if (x.nodeType === 11) return true;                                    // a shadow root comes first
+    if (y.nodeType === 11) return false;
+    return !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+  function placeSpecifyBoxes(fields) {
+    const boxes = fields.filter((f) => (f.type === "text" || f.type === "textarea") && SPECIFY_LABEL.test(f.label || ""));
+    if (!boxes.length || boxes.length === fields.length) return;
+    const els = new Map(fields.map((f) => [f, elByRef(f.ref)]));
+    for (const box of boxes) {
+      const el = els.get(box);
+      if (!el) continue;
+      let above = null;
+      for (const f of fields) {
+        if (f === box || boxes.includes(f)) continue;
+        const e = els.get(f);
+        if (e && pageBefore(e, el) && (!above || pageBefore(els.get(above), e))) above = f;
+      }
+      if (!above) continue;
+      const at = fields.indexOf(box);
+      fields.splice(at, 1);
+      fields.splice(fields.indexOf(above) + 1, 0, box);
+    }
   }
   const GENERIC_Q = /^\W*(please\s+)?(select|choose|pick|check|mark)(\s+(one|an? (option|answer|choice)|one of the (following|boxes|options)( options| below)?|all that apply|the box(es)? below|one of the boxes below))?\W*$/i;
   // The nearest text above a field in its section (a heading, a paragraph): its first words.

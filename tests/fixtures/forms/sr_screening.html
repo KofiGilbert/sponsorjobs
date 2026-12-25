@@ -46,7 +46,9 @@ const Q = [
   ["q3", "How did you hear about the job opportunity?", SOURCES],
 ];
 document.getElementById("qs").innerHTML = Q.map(([id, q, o]) =>
-  `<div class="q" data-test="question-container"><sr-question-field-select><spl-autocomplete id="question_${id}" required aria-label="Select ${q.slice(0, 50)}" opts='${JSON.stringify(o)}'><span slot="label-content">${q}</span></spl-autocomplete></sr-question-field-select></div>`).join("");
+  `<div class="q" data-test="question-container"><sr-question-field-select><spl-autocomplete id="question_${id}" required aria-label="Select ${q.slice(0, 50)}" opts='${JSON.stringify(o)}'><span slot="label-content">${q}</span></spl-autocomplete></sr-question-field-select></div>` +
+  // a plain "please specify" box after the first and the last question: read before every list
+  (id === "q1" || id === "q3" ? `<div class="q"><label for="spec_${id}">If you've selected Other above, please specify</label><input id="spec_${id}" type="text"></div>` : "")).join("");
 window.fxValues = () => Object.fromEntries(Q.map(([id]) => [id, document.getElementById("question_" + id).value || ""]));
 </script>
 <button type="button" id="submit">Submit</button>
