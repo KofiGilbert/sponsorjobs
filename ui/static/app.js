@@ -2380,12 +2380,13 @@
     // consent question the end check did not count) the finish handed the page back for the
     // person's own field and the needs line has none to name: the bar names it and says what to do
     const handed = !needs && !personSaid && !stoppedWhy ? handedFields(r.agent) : [];
-    const waitLine = handed.length ? yourChoiceLine(handed[0]) : "";
+    const waitLine = handed.length === 1 ? yourChoiceLine(handed[0]) : "";
+    const handedList = handed.length >= 2 ? handed.map((f) => ({ name: needName(f, ""), why: "" })) : null;
     // (2026-12-17, the owner) two or more fields left: "I filled 14 of 17. These 3 are yours:" and
     // each one named with why; one field keeps its own line (its name and why)
-    const plain = !personSaid && !stoppedWhy && !waitLine;
+    const plain = !personSaid && !stoppedWhy && !waitLine && !handedList;
     const items = plain && r.guide && r.guide.where === "needs" && !r.guide.entry && r.guide.why_code !== "choice" ? needsItems(r.guide) : [];
-    const listed = items.length >= 2 ? items : null;
+    const listed = handedList || (items.length >= 2 ? items : null);
     const filledN = r.guide && r.guide.verified != null ? Number(r.guide.verified) : Number(r.filled || 0) + (r.resume_attached ? 1 : 0);
     const head = personSaid || stoppedWhy || waitLine || (listed ? doneSomeLine(filledN, listed.length) : guideLine(r));
     let learnNote = "";
