@@ -23415,28 +23415,57 @@ async function tourPrep(d) {
       }
       return;
     }
-    if (act.point) { await maudPointGo(act); return; }           // "where is ...": the page, and the pointer on it
+    if (act.point || act.point_label) { await maudPointGo(act); return; }   // "where is ...": the page, and the pointer on it
     if (act.nav === "profile") { openMemory({}); return; }
     if (act.nav === "jobs" && act.visa) { jobsShowVisa(act.visa); return; }   // "Show STEM OPT jobs"
     if (act.nav) { navTo(act.nav); return; }
     if (act.chat === "waiting") { orbOpenChat(); agentAsk(OT("orb.q.waiting", "What's waiting on me?")); }
   }
-  /* (2026-12-25, the owner) Maud shows where: a where or how answer names one control from a fixed
-     list (ui/static/maud_point.js TARGETS, orb/help.py POINTS); its page opens and the tour's blue
-     pointer and ring go on it. Nothing is pressed for the person. Not there when it is time to point
-     (no resume yet): no pointer, the answer says what to do first. On the page but scrolled away:
-     scrolled into view. It goes on the control's press (which goes through), a press elsewhere, Esc,
-     another page, or 10 s. One pointer at a time: never over the tour or a fill. */
+  /* (2026-12-25, the owner) Maud shows where: a where or how answer names the control its steps end
+     on, any control in the app (ui/static/maud_point.js, the generated list in
+     maud_controls.generated.js, orb/help.py POINTS), or the exact label of one on screen
+     (point_label); its page opens (a left bar page, My profile, the account menu, a Settings
+     section) and the tour's blue pointer and ring go on it. A control that shows only once another
+     is pressed (a filter's menu, a resume's own page, a card's side panel) gets the pointer on that
+     one instead: the person presses it. Nothing is ever pressed for the person. Not there when it
+     is time to point (no resume yet): no pointer, the answer says what to do first. On the page but
+     scrolled away: scrolled into view. It goes on the control's press (which goes through), a press
+     elsewhere, Esc, another page, or 10 s. One pointer at a time: never over the tour or a fill. */
   async function maudPointGo(act) {
-    const M = window.MaudPoint, id = String(act.point || "");
-    const t = M && Object.prototype.hasOwnProperty.call(M.TARGETS, id) ? M.TARGETS[id] : null;
-    if (!t) { if (act.nav && act.nav !== "menu" && act.nav !== "settings") navTo(act.nav); return; }
-    if (t.page === "menu") openAcctMenu();
-    else if (t.page === "settings") {
-      await openSettings();
-      document.querySelector('.set-tab[data-set="applying"]')?.click();
-    } else if (t.page && curViewName() !== t.page) navTo(t.page);
-    await maudPointAt(id);
+    const M = window.MaudPoint;
+    if (!M) return;
+    if (act.point_label) { await maudPointAt(null, String(act.point_label)); return; }
+    let id = String(act.point || "");
+    if (!M.known(id)) { if (act.nav && act.nav !== "menu" && act.nav !== "settings") navTo(act.nav); return; }
+    // the control; when it is not shown, the one to press first (a few steps back at most)
+    const seen = new Set();
+    for (let i = 0; i < 4 && id && !seen.has(id); i++) {
+      seen.add(id);
+      await maudOpenPage(M.pageOf(id));
+      if (await maudPointAt(id, null, M.viaOf(id) ? 1500 : 5000)) return;
+      id = M.viaOf(id);
+    }
+  }
+  // the page a control is on, opened the way the person would (never a press on anything else):
+  // a left bar page, My profile, the account menu, a Settings section. A resume's own page, a
+  // pop-up or a panel is never opened here (its via is pointed at instead).
+  const MAUD_NAV = new Set(["dashboard", "cvs", "jobs", "tracker", "projects", "prep"]);
+  async function maudOpenPage(page) {
+    page = String(page || "");
+    const inSettings = setModal && !setModal.hidden;
+    if (page === "menu") { if (inSettings) closeSettings(); if (acctMenu && acctMenu.hidden) openAcctMenu(); return; }
+    if (page === "settings" || page.startsWith("settings:")) {
+      if (!inSettings) await openSettings();
+      const pane = page.split(":")[1];
+      const tab = pane ? document.querySelector(`.set-tab[data-set="${pane}"]`) : null;
+      if (tab && !tab.classList.contains("is-active") && tab.getAttribute("aria-selected") !== "true") tab.click();
+      return;
+    }
+    if (page !== "profile" && !MAUD_NAV.has(page)) return;
+    if (inSettings) closeSettings();
+    if (curViewName() === page) return;
+    if (page === "profile") await openMemory({});
+    else navTo(page);
   }
   function maudPt() {
     if (window.__sjMaudPt || !window.MaudPoint) return window.__sjMaudPt || null;
@@ -23465,16 +23494,28 @@ async function tourPrep(d) {
     });
     return window.__sjMaudPt;
   }
-  async function maudPointAt(id) {
+  // the pointer on control id, or (id null) on the visible control SCREEN called label; waits up to
+  // waitMs for a page still drawing its parts. True when it shows.
+  async function maudPointAt(id, label, waitMs) {
     const M = window.MaudPoint;
-    if (!M || !M.TARGETS[id] || !maudPt()) return false;
-    const skip = (why) => { try { console.info("maud point " + id + ": none, " + why); } catch { /* a note only */ } return false; };
+    if (!M || (id ? !M.known(id) : !label) || !maudPt()) return false;
+    const name = id || ("label " + label);
+    const skip = (why) => { try { console.info("maud point " + name + ": none, " + why); } catch { /* a note only */ } return false; };
     if (ORB.tour || orbFillingNow()) return skip("busy");          // one pointer at a time
     const view = curViewName();
+    const look = (ok) => {
+      if (id) return M.find(id, document, ok);
+      const el = M.findLabel(label, document, window);
+      if (!el || !ok) return el;
+      let yes = false;
+      try { yes = !!ok(el); } catch { yes = false; }
+      return yes ? el : null;
+    };
     // a page still drawing its parts (the job list, the resumes, Connect GitHub once the account is
-    // checked) is asked again for up to 5 s
+    // checked) is asked again
     let n = null;
-    for (let i = 0; i < 25 && !(n = M.find(id, document)); i++) await new Promise((r) => setTimeout(r, 200));
+    const tries = Math.max(1, Math.round((waitMs || 5000) / 200));
+    for (let i = 0; i < tries && !(n = look()); i++) await new Promise((r) => setTimeout(r, 200));
     if (!n) return skip("not on screen");
     if (curViewName() !== view || ORB.tour || orbFillingNow()) return skip("moved on");
     const r = n.getBoundingClientRect();
@@ -23487,17 +23528,18 @@ async function tourPrep(d) {
     await M.settle(n);
     if (curViewName() !== view || ORB.tour || orbFillingNow()) return skip("moved on");
     const box = maudCover();
-    if (box && M.under(n, box, maudWide(n), maudPart(id))) {
-      n = M.find(id, document, (el) => M.clearOf(el, box, maudWide(el), maudPart(M.idOf(id, el, document))));
+    if (box && M.under(n, box, maudWide(n), id ? maudPart(id) : false)) {
+      n = look((el) => M.clearOf(el, box, maudWide(el), id ? maudPart(M.idOf(id, el, document)) : false));
       if (!n) return skip("under the chat");
     }
+    if (!id) return maudPt().show(name, n, String(label).slice(0, 40), { page: view });
     const real = M.idOf(id, n, document);
     return maudPt().show(real, n, M.labelFor(real, n, OT), { page: view });
   }
   // a wide box gets the tip on it, a button the arrow beside it (draw)
   const maudWide = (n) => n.getBoundingClientRect().width > 300;
   // a long box that may run under the chat at its far end (MaudPoint TARGETS part)
-  const maudPart = (id) => !!(window.MaudPoint && window.MaudPoint.TARGETS[id] && window.MaudPoint.TARGETS[id].part);
+  const maudPart = (id) => !!(window.MaudPoint && (window.MaudPoint.target(id) || {}).part);
   // where Maud and her chat sit on this page (the shell says, orb_view.js), or null
   function maudCover() {
     const c = ORB.cover;

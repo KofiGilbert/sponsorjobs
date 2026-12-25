@@ -37,7 +37,9 @@ def test_the_prompt_holds_every_article_and_nothing_that_changes():
     H.articles.cache_clear()
     assert H.system_prompt() == p                                       # byte for byte, so it caches
     assert not re.search(r"\b20\d\d-\d\d-\d\dT", p)                     # no timestamps
-    assert 8_000 <= H.estimate_tokens() <= 20_000                       # well over the 512 cache minimum
+    # well over the 512 cache minimum; (2026-12-25) with every control Maud can point at (the app
+    # map's CONTROLS list, about 4,400 tokens, read from the cache at a tenth of the price)
+    assert 8_000 <= H.estimate_tokens() <= 25_000
 
 
 def test_a_greeting_or_who_are_you_gets_the_standard_welcome():

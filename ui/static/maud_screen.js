@@ -125,7 +125,7 @@
     return out;
   }
 
-  const api = { describe, labelOf, shown, MAX_CONTROLS, MAX_LABEL, MAX_WORDS };
+  const api = { describe, labelOf, shown, PICK, SKIP, MAX_CONTROLS, MAX_LABEL, MAX_WORDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.MaudScreen = api;
 })(typeof window !== "undefined" ? window : this);

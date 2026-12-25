@@ -1,7 +1,8 @@
 // Maud shows where (2026-12-25, ui/static/maud_point.js). Run directly (node tests/js/test_maud_point.js)
 // or through tests/test_maud_point.py.
 //
-// Part 1, pure (node, a small fake page and a fake clock): only the fixed ids point, a control that is
+// Part 1, pure (node, a small fake page and a fake clock): only the app's own ids point (the generated
+// list of every control, orb/controls.generated.json, and the hand-made TARGETS), a control that is
 // not shown gets no pointer, and the pointer goes on each way it should (the control pressed, a press
 // elsewhere, Esc, another page, 10 s, the control gone, another pointer taking over), one at a time,
 // never on the app's own clicks. Part 2, a real page in a headless Chromium with the real drawn pointer
@@ -90,12 +91,33 @@ function rig(map) {
 
 (async () => {
   // ================================================================== part 1: pure
-  await test("only the fixed ids, the same list as orb/help.py POINTS", () => {
-    const py = fs.readFileSync(path.join(ROOT, "orb", "help.py"), "utf8");
-    const block = py.slice(py.indexOf("POINTS = {"), py.indexOf("}", py.indexOf("POINTS = {")));
-    const ids = [...block.matchAll(/"([a-z_]+)": "([a-z]*)"/g)].map((m) => [m[1], m[2]]);
-    eq(ids.map((x) => x[0]).sort(), Object.keys(M.TARGETS).sort(), "ids");
-    for (const [id, page] of ids) eq(M.TARGETS[id].page, page, id + " page");
+  await test("every id in orb/help.py POINTS is one the page knows, and the hand-made ones are in the list", () => {
+    const gen = JSON.parse(fs.readFileSync(path.join(ROOT, "orb", "controls.generated.json"), "utf8")).controls;
+    const ids = gen.map((c) => c.id);
+    assert(ids.length > 200, "every control: " + ids.length);
+    for (const c of gen) {
+      assert(M.known(c.id), c.id + " is known to the page");
+      eq(M.pageOf(c.id), c.page, c.id + " page");
+      if (c.via) { eq(M.viaOf(c.id), c.via, c.id + " via"); assert(M.known(c.via), c.id + " via " + c.via + " is known"); }
+    }
+    for (const id of Object.keys(M.TARGETS)) assert(ids.includes(id), id + " is in the generated list");
+    // the generated entries the page holds are the same ids (the file the app loads)
+    eq(Object.keys(M.CONTROLS).sort(), ids.slice().sort(), "maud_controls.generated.js");
+  });
+  await test("a generated control is found by its own selector; a tick box by its label; never one of another id", () => {
+    const saved = fakeEl({ text: "Saved" });
+    eq(M.find("jfSaved", fakeDoc({ "#jfSaved": saved })), saved);
+    eq(M.find("jfSaved", fakeDoc({ "#jfSaved": fakeEl({ shown: false }) })), null, "not drawn: no pointer");
+    const lab = fakeEl({ tag: "label", text: "Sponsors a visa" });
+    const tick = fakeEl({ tag: "input", shown: false, closestMap: { label: lab } });
+    eq(M.find("visa-SPONSORED", fakeDoc({ '[data-visa="SPONSORED"]': tick })), lab, "the tick box's label");
+    eq(M.viaOf("visa-SPONSORED"), "jobs_sponsorship", "its menu first, when it is shut");
+    eq(M.viaOf("jfSaved"), "", "shown on its page: nothing first");
+    eq(M.pageOf("setAnswersOpen"), "settings:applying");
+    eq(M.pageOf("menuSettings"), "menu");
+    eq(M.viaOf("tracker_status"), "tracker_card", "a card's side panel: the card first");
+    eq(M.find("toString", fakeDoc({})), null);
+    eq(M.known("hasOwnProperty"), false);
   });
   await test("an id outside the list, or a selector, points at nothing", () => {
     const doc = fakeDoc({ "#homeGo": fakeEl() });
@@ -272,6 +294,8 @@ function rig(map) {
   if (!pw) { console.log("skip the page checks: no playwright"); console.log(`${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0); }
 
   const SRC = fs.readFileSync(path.join(ROOT, "ui", "static", "maud_point.js"), "utf8");
+  const CTL = fs.readFileSync(path.join(ROOT, "ui", "static", "maud_controls.generated.js"), "utf8");
+  const SCR = fs.readFileSync(path.join(ROOT, "ui", "static", "maud_screen.js"), "utf8");
   const PTR = fs.readFileSync(path.join(ROOT, "extension", "pointer_overlay.js"), "utf8");
   const PAGE = `<!doctype html><html><body style="margin:0;font:14px sans-serif">
     <section class="view is-active" id="view-dashboard">
@@ -282,11 +306,21 @@ function rig(map) {
       <button id="trkEmptyAdd">Add a job by hand</button>
     </section>
     <section class="view" id="view-jobs"><button id="jfVisaSummary">Sponsorship</button></section>
+    <section class="view is-active" id="view-extra" style="position:absolute;left:600px;top:20px">
+      <div class="set-row"><span class="set-row-n">Your answers</span><button id="setAnswersOpen">Open</button></div>
+      <div class="set-row"><span class="set-row-n">Theme</span><button data-theme-opt="light">Light</button><button data-theme-opt="dark">Dark</button></div>
+      <div id="feedDetail"><a href="#x" id="viewPost">View posting \u2197</a><button id="saveOff" disabled>Saved 3</button></div>
+      <nav class="sidebar"><button id="barBtn">Projects only here</button></nav>
+      <button id="hiddenBtn" hidden>Hidden one</button>
+      <details id="jfMoreDD"><summary id="jfMoreSummary">Filters</summary><div style="position:absolute"><select id="jfRemote"><option>Any type</option></select></div></details>
+    </section>
   </body></html>`;
   const browser = await pw.chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await page.setContent(PAGE);
   await page.addScriptTag({ content: PTR });
+  await page.addScriptTag({ content: SCR });
+  await page.addScriptTag({ content: CTL });
   await page.addScriptTag({ content: SRC });
   await page.evaluate(() => {
     window.__log = []; window.__clicks = 0;
@@ -304,6 +338,41 @@ function rig(map) {
   await test("page: the control on another view is not found; one on this view is", async () => {
     eq(await page.evaluate(() => !!MaudPoint.find("jobs_sponsorship", document)), false);
     eq(await page.evaluate(() => !!MaudPoint.find("home_start", document)), true);
+  });
+  await test("page: a generated control is found, and a row's one button is named by its row", async () => {
+    const out = await page.evaluate(() => {
+      const a = MaudPoint.find("setAnswersOpen", document), d = MaudPoint.find("theme-opt-dark", document);
+      return { a: a && a.id, al: MaudPoint.labelFor("setAnswersOpen", a, (k, e) => e), d: d && d.textContent,
+               dl: MaudPoint.labelFor("theme-opt-dark", d, (k, e) => e), n: Object.keys(MaudPoint.CONTROLS).length };
+    });
+    eq(out.a, "setAnswersOpen"); eq(out.al, "Your answers", "one button in its row: the row's name");
+    eq(out.d, "Dark"); eq(out.dl, "Dark", "one of several: its own words");
+    assert(out.n > 200, "the generated list loaded on the page");
+  });
+  await test("page: a control inside a shut menu is not shown (its menu is pointed at instead); open, it is", async () => {
+    const out = await page.evaluate(() => {
+      const shut = MaudPoint.find("jfRemote", document), sum = MaudPoint.find("jfMoreSummary", document);
+      document.getElementById("jfMoreDD").open = true;
+      const open = MaudPoint.find("jfRemote", document);
+      document.getElementById("jfMoreDD").open = false;
+      return { shut: !!shut, sum: sum && sum.id, open: open && open.id, via: MaudPoint.viaOf("jfRemote") };
+    });
+    eq(out, { shut: false, sum: "jfMoreSummary", open: "jfRemote", via: "jfMoreSummary" });
+  });
+  await test("page: a SCREEN label finds that visible control, never the left bar, a hidden one or a near miss", async () => {
+    const out = await page.evaluate(() => ({
+      post: (MaudPoint.findLabel("View posting", document) || {}).id,
+      postArrow: (MaudPoint.findLabel("View posting \u2197", document) || {}).id,
+      caseless: (MaudPoint.findLabel("view POSTING.", document) || {}).id,
+      off: (MaudPoint.findLabel("Saved (off)", document) || {}).id,
+      bar: MaudPoint.findLabel("Projects only here", document),
+      hidden: MaudPoint.findLabel("Hidden one", document),
+      near: MaudPoint.findLabel("View post", document),
+      sel: MaudPoint.findLabel("#viewPost", document),
+    }));
+    eq(out.post, "viewPost"); eq(out.postArrow, "viewPost"); eq(out.caseless, "viewPost");
+    eq(out.off, "saveOff", "an (off) button and its count read as SCREEN wrote them");
+    eq(out.bar, null, "the left bar is never read"); eq(out.hidden, null); eq(out.near, null); eq(out.sel, null);
   });
   await test("page: pressing the pointed control goes through, and the pointer goes", async () => {
     eq(await page.evaluate(() => __point("home_start")), true);

@@ -134,12 +134,12 @@
           <div class="home-fade home-roles">
             <div class="home-block-head">
               <h2 class="section-label" style="margin:0" id="homeTodayLbl" data-i18n="home.today">Today · fresh best-fit roles</h2>
-              <button class="link-btn" data-nav-to="jobs" type="button" data-i18n="home.seeall">See all jobs →</button>
+              <button class="link-btn" data-nav-to="jobs" data-maud="home-seeall" type="button" data-i18n="home.seeall">See all jobs →</button>
             </div>
             <div class="home-roles-scroll edge-fade">
               <div class="today-list" id="homeToday"><!-- top fresh roles injected --></div>
               <div class="home-roles-foot">
-                <button class="link-btn" data-nav-to="jobs" type="button" data-i18n="home.seeall">See all jobs →</button>
+                <button class="link-btn" data-nav-to="jobs" data-maud="home-seeall-foot" type="button" data-i18n="home.seeall">See all jobs →</button>
               </div>
             </div>
           </div>
@@ -169,7 +169,7 @@
         <section class="cvs-block cvs-recent">
           <div class="cvs-tabs-row">
             <div class="cvs-tabs" role="tablist">
-              <button class="cvs-tab is-active" type="button" role="tab" aria-selected="true">Recents</button>
+              <button class="cvs-tab is-active" type="button" role="tab" aria-selected="true" data-maud="cvs-recents">Recents</button>
             </div>
             <button class="cvs-link cvs-newfolder" id="newFolderBtn" type="button">New folder</button>
           </div>
@@ -196,9 +196,9 @@
             <div class="sponsor-ask-why" id="sponsorAskWhy" data-i18n="jobs.askWhy">Your answer sets which jobs you see first. Change it any time.</div>
           </div>
           <div class="sponsor-ask-acts">
-            <button class="btn btn-ghost btn-sm" type="button" data-sponsor-answer="yes" data-i18n="jobs.askYes">Yes</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-sponsor-answer="no" data-i18n="jobs.askNo">No</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-sponsor-answer="unsure" data-i18n="jobs.askUnsure">Not sure</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-sponsor-answer="yes" data-maud="jobs-ask-yes" data-i18n="jobs.askYes">Yes</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-sponsor-answer="no" data-maud="jobs-ask-no" data-i18n="jobs.askNo">No</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-sponsor-answer="unsure" data-maud="jobs-ask-unsure" data-i18n="jobs.askUnsure">Not sure</button>
             <button class="link-btn sponsor-ask-later" type="button" id="sponsorAskLater" data-i18n="jobs.askLater">Not now</button>
           </div>
         </div>
@@ -359,7 +359,7 @@
                 <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6M3 12.5h10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
               <textarea class="composer-input" id="composerInput" rows="1" placeholder="Type your answer…  (or upload a resume, transcript, or certificate with the ↑ button)" aria-label="Your answer"></textarea>
-              <button class="btn btn-primary btn-send" type="submit" aria-label="Send">
+              <button class="btn btn-primary btn-send" type="submit" aria-label="Send" data-maud="chat-send">
                 <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 8h10M8.5 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
             </form>
@@ -654,9 +654,9 @@
             <div class="ans-field mem-spq" id="memSponsorQ">
               <span data-i18n="jobs.askQ">Do you need visa sponsorship to work in the US?</span>
               <div class="ans-seg" id="memSponsorSeg" role="group" aria-labelledby="memSponsorQ">
-                <button type="button" class="ans-seg-b" data-sponsor-answer="yes" aria-pressed="false" data-i18n="jobs.askYes">Yes</button>
-                <button type="button" class="ans-seg-b" data-sponsor-answer="no" aria-pressed="false" data-i18n="jobs.askNo">No</button>
-                <button type="button" class="ans-seg-b" data-sponsor-answer="unsure" aria-pressed="false" data-i18n="jobs.askUnsure">Not sure</button>
+                <button type="button" class="ans-seg-b" data-sponsor-answer="yes" data-maud="profile-sponsor-yes" aria-pressed="false" data-i18n="jobs.askYes">Yes</button>
+                <button type="button" class="ans-seg-b" data-sponsor-answer="no" data-maud="profile-sponsor-no" aria-pressed="false" data-i18n="jobs.askNo">No</button>
+                <button type="button" class="ans-seg-b" data-sponsor-answer="unsure" data-maud="profile-sponsor-unsure" aria-pressed="false" data-i18n="jobs.askUnsure">Not sure</button>
               </div>
             </div>
             <section class="ans-card mem-sub" id="ansWaCard" hidden aria-labelledby="ansWaH">
@@ -2300,7 +2300,7 @@
         <!-- the review of what the file holds (or, for a file that is not a resume, the choices) -->
         <div class="imp" id="wizImp" hidden></div>
         <div class="wiz-foot">
-          <button class="btn btn-ghost" data-wiz="close" type="button">Not now</button>
+          <button class="btn btn-ghost" data-wiz="close" type="button" data-maud="wiz-later">Not now</button>
           <!-- the review's or the choice's own buttons, beside the box's one way out -->
           <div class="imp-acts wiz-imp-acts" id="wizImpActs" hidden></div>
         </div>
@@ -2314,7 +2314,7 @@
         <div class="wiz-details" id="wizDetails"><!-- one input per missing detail --></div>
         <div class="ai-msg" id="wizDetMsg" hidden></div>
         <div class="wiz-foot">
-          <button class="btn btn-ghost" data-wiz="close" type="button" data-i18n="wiz.details.later">Not now</button>
+          <button class="btn btn-ghost" data-wiz="close" type="button" data-i18n="wiz.details.later" data-maud="wiz-details-later">Not now</button>
           <button class="btn btn-primary" id="wizDetSave" type="button" data-i18n="wiz.details.save">Save</button>
         </div>
       </div>
@@ -2584,6 +2584,7 @@
   <script src="{{ url_for('static', filename='orb_chat_core.js') }}"></script>
   <!-- What Maud can see: the screen's visible buttons and headings, sent with a help question (node-tested). -->
   <script src="{{ url_for('static', filename='maud_screen.js') }}"></script>
+  <script src="{{ url_for('static', filename='maud_controls.generated.js') }}"></script>
   <script src="{{ url_for('static', filename='maud_point.js') }}"></script>
   <!-- "Add to your resume": Maud's questions after a build, one state for the panel, bubble, Apply check and chat -->
   <script src="{{ url_for('static', filename='asks_core.js') }}"></script>

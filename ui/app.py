@@ -22160,16 +22160,42 @@ _MAUD_PAGES = {"open_home": "dashboard", "open_resumes": "cvs", "open_jobs": "jo
 _MAUD_INTERVIEWS = {"interview_recorded": "rec", "interview_live": "live", "interview_full": "full"}
 
 
-def _maud_go(action: str | None, screen, point: str | None = None) -> dict | None:
+def _maud_go(action: str | None, screen, point: str | None = None, said: str | None = None,
+             asked: str | None = None, lang: str = "", page: str = "") -> dict | None:
     """The page's action for one of Maud's actions, or None (no action, or nothing to open: a resume
-    asked for with none made yet). (2026-12-25) ``point``: the control a where or how question needs
-    (orb.help.POINTS): its page opens and the page points at it ({nav, point}, app.js orbGo and
-    ui/static/maud_point.js). Only an id from that fixed list; any other is no point. A resume or an
-    interview the person asked to open wins over a point."""
-    from orb.help import POINTS
-    pid = point if isinstance(point, str) and point in POINTS else None
-    if pid and (not action or action in _MAUD_PAGES):
-        return {"nav": POINTS[pid], "point": pid} if POINTS[pid] else {"point": pid}
+    asked for with none made yet). (2026-12-25) ``point``: the control a where or how question needs:
+    an id from orb.help.POINTS (every control in the app, orb/controls.generated.json), whose page
+    opens before the page points at it ({nav, point}, app.js orbGo and ui/static/maud_point.js); or a
+    control's label, matched against SCREEN and that list in our own code ({point_label} for one on
+    screen the list does not hold, such as a job's own button). Never a selector from the model.
+    (2026-12-25, the owner: "the right steps but it forgot to point") ``said``: the answer's words;
+    when it gives steps and no usable point, the control its LAST step names is pointed at. Never for
+    a plain "take me to X" (an action, or ``asked`` is a request to open something): that opens the
+    page with no pointer. A resume or an interview the person asked to open wins over a point."""
+    from orb import help as H
+    pid, plabel = None, None
+    if isinstance(point, str) and point:
+        if point in H.POINTS:
+            pid = point
+        else:
+            got = H.resolve_point(point, screen, lang, page, near=H.quoted_names(said or ""), context=said or "",
+                                  chosen=True)
+            pid, plabel = (got or {}).get("point"), (got or {}).get("point_label")
+        # it pointed at a first step (the account button): the control its last step names, when that
+        # step leads there
+        if pid and said:
+            better = H.better_point(pid, said, screen, lang, page)
+            if better:
+                pid, plabel = better.get("point"), None
+    if (not pid and not plabel and said and not action and not H.asks_to_open(asked or "")
+            and (H.asks_where(asked or "") or H.has_steps(said))):
+        got = H.last_step_point(said, screen, lang, page)
+        pid, plabel = (got or {}).get("point"), (got or {}).get("point_label")
+    if (pid or plabel) and (not action or action in _MAUD_PAGES):
+        if plabel:
+            return {"point_label": plabel}
+        nav = H.POINTS.get(pid) or ""
+        return {"nav": nav, "point": pid} if nav else {"point": pid}
     if not action:
         return None
     if action in _MAUD_PAGES:
@@ -22238,7 +22264,8 @@ def _help_reply(text: str, page: str = "", history: list | None = None, lang: st
     if out.get("escalate"):
         out["handoff"] = {"reason": out.get("escalate_reason") or "no_answer"}
     # (2026-12-23) asked to open something: the page does it as soon as the answer shows
-    go = _maud_go(got.get("action"), screen, got.get("point")) if got.get("ok") else None
+    go = (_maud_go(got.get("action"), screen, got.get("point"), said=got.get("message"), asked=text, lang=lang,
+                   page=page) if got.get("ok") and not got.get("escalate") else None)
     if go:
         out["go"] = go
     return out
@@ -22337,7 +22364,9 @@ def help_ask():
     history = body.get("history") if isinstance(body.get("history"), list) else None
     screen = body.get("screen") if isinstance(body.get("screen"), dict) else None
     got = _help_ask(question, str(body.get("page") or ""), history, str(body.get("lang") or ""), screen)
-    go = _maud_go(got.get("action"), screen, got.get("point")) if got.get("ok") else None
+    go = (_maud_go(got.get("action"), screen, got.get("point"), said=got.get("message"), asked=question,
+                   lang=str(body.get("lang") or ""), page=str(body.get("page") or ""))
+          if got.get("ok") and not got.get("escalate") else None)
     # (2026-12-17) Maud's chat in help mode keeps its questions and answers with her turns, so a case
     # opened next carries the last few, and a real answer gets "Helpful" / "Not helpful"
     rate_id = None

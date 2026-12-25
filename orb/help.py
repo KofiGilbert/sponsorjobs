@@ -234,21 +234,45 @@ def _action(v) -> str | None:
 
 
 # (2026-12-25, the owner) Maud shows where: asked WHERE something is or HOW to do something, the
-# answer's "point" names the one control the person needs, from this fixed list, and the app opens
-# its page and points at it with the tour's blue pointer and ring (ui/static/maud_point.js, the same
-# ids). Each id: the page it is on, as the page's own navigation names it ("" stays on the page open:
-# the in-app browser's Autofill this page; "settings" and "menu" open Settings or the account menu).
-# Never a selector from the model: an id outside this list points at nothing.
-POINTS = {
-    "home_paste": "dashboard", "home_start": "dashboard",
-    "jobs_sponsorship": "jobs", "jobs_search": "jobs", "jobs_tailor": "jobs",
-    "resumes_new": "cvs", "resumes_download": "cvs",
-    "tracker_add": "tracker",
-    "interview_start": "prep", "interview_choice": "prep",
-    "projects_ideas": "projects", "projects_github": "projects",
-    "settings_plan": "menu", "settings_autofill": "settings",
-    "browser_autofill": "",
-}
+# answer's "point" names the control the person needs, and the app opens its page and points at it
+# with the tour's blue pointer and ring (ui/static/maud_point.js).
+# Since 2026-12-25 (second pass, "no limit to what she can point at") every control in the app is
+# pointable: orb/controls.generated.json (scripts/build_app_map.py) lists each one by a stable id, read
+# from the app's own markup, plus the few the app draws while it runs. "point" may also be the exact
+# label of a control on SCREEN (a job's own button), which the page finds by that label among what it
+# shows. Never a selector from the model: an id is looked up in that list, a label among the visible
+# controls, both in the app's own code.
+CONTROLS_FILE = ROOT / "controls.generated.json"
+
+
+@functools.lru_cache(maxsize=1)
+def controls() -> dict:
+    """Every control Maud can point at, by id: {sel, label, key, page, kind, via?, row?, what?}."""
+    try:
+        items = json.loads(CONTROLS_FILE.read_text(encoding="utf-8")).get("controls") or []
+    except (OSError, ValueError):
+        items = []
+    return {e["id"]: e for e in items if isinstance(e, dict) and e.get("id")}
+
+
+# the left bar's pages (navTo), and the pages the pointer opens itself; any other place (the left bar,
+# a pop-up, a page that needs a resume open) stays where the person is and the page works out the rest
+_NAV_PAGES = {"dashboard", "cvs", "jobs", "tracker", "projects", "prep", "profile"}
+
+
+def _nav_of(page: str) -> str:
+    """The page the pointer opens first, as the app's navigation names it ("" stays where it is)."""
+    page = str(page or "")
+    if page.startswith("settings"):
+        return "settings"
+    if page == "menu" or page in _NAV_PAGES:
+        return page
+    return ""
+
+
+# Each id: the page it is on ("" stays on the page open; "settings" and "menu" open Settings or the
+# account menu). Built from the list above.
+POINTS = {cid: _nav_of(e.get("page")) for cid, e in controls().items()}
 
 
 _WHERE = re.compile(r"^(?:please |pls |ok |okay |hey |hi |maud,? |so )*(?:where|how)\b", re.I)
@@ -260,9 +284,233 @@ def asks_where(text: str) -> bool:
     return bool(t) and len(t) <= 300 and bool(_WHERE.match(t)) and not asks_to_open(t)
 
 
+_POINT_NOT_A_LABEL = re.compile(r"[#\[\]{}<>;=\\`$]|^\.|\s\.|[a-z]\.[a-z]{2,}")
+
+
 def _point(v) -> str | None:
-    p = str(v or "").strip().lower()
-    return p if p in POINTS else None
+    """The answer's "point": a control id from POINTS (as written, or in another case), else the text
+    itself when it can be a control's label (a few words; never anything shaped like a selector), else
+    None. Which control a label means is worked out against SCREEN and the list (resolve_point)."""
+    if not isinstance(v, str):
+        return None
+    p = " ".join(v.split()).strip()
+    if not p or len(p) > 60:
+        return None
+    if p in POINTS:
+        return p
+    low = {k.lower(): k for k in POINTS}
+    if p.lower() in low:
+        return low[p.lower()]
+    if _POINT_NOT_A_LABEL.search(p) or not re.search(r"[^\W\d_]", p):
+        return None
+    if re.fullmatch(r"[a-z]+(?:_[a-z]+)+", p):
+        return None                                   # an id that is not in the list
+    return p
+
+
+# ----------------------------------------------------------------------------- which control a label is
+
+_ARROWS = re.compile(r"[\u2192\u2197\u2190]")
+# words that name nothing on their own: they need their row ("Open" next to "Your answers")
+_GENERIC = {"open", "on", "off", "save", "cancel", "back", "close", "yes", "no", "not sure", "copy", "edit",
+            "more", "delete", "remove", "next", "done", "ok", "skip", "clear", "rename", "show", "connect",
+            "download", "apply", "change", "submit", "add", "forget", "export", "draft", "pdf", "resume"}
+_QUOTED = re.compile(r'["\u201c\u201d\u00ab\u00bb\u201e]\s*([^"\u201c\u201d\u00ab\u00bb\u201e\n]{1,60}?)\s*["\u201c\u201d\u00ab\u00bb\u201e]')
+_STEP = re.compile(r"^\s*\d{1,2}[.)]\s+(.+)$", re.M)
+
+
+def _norm(t: str) -> str:
+    t = _ARROWS.sub(" ", str(t or "")).replace("\u2019", "'").replace("\u00a0", " ")
+    t = re.sub(r"\s*\((?:off)\)\s*$", "", t)
+    t = re.sub(r"\s+\d+$", "", " ".join(t.split()))          # a count after the words ("Resume ready 28")
+    return t.strip(" .,:;!?").lower()
+
+
+@functools.lru_cache(maxsize=8)
+def _labels(code: str) -> tuple[tuple[str, str, str, str], ...]:
+    """(normalized label, id, page, normalized row) for every control, in English and in the app's
+    language ``code`` (its locale's string for the control's key)."""
+    code = app_language(code) or "en"
+    other = _locale(code) if code != "en" else {}
+    # every key with these English words: a label the markup writes without its key ("Turn on" is
+    # lock.turnOn) still reads in the app's language
+    by_en: dict = {}
+    for k, v in _locale("en").items():
+        if isinstance(v, str):
+            by_en.setdefault(_norm(v), []).append(k)
+    out = []
+    for cid, e in controls().items():
+        row = _norm(e.get("row") or "")
+        # a hand-made one's other words, quoted in its line ("Manage plan" on a plan)
+        en_names = {_norm(e.get("label"))} | {_norm(x) for x in _QUOTED.findall(e.get("what") or "")}
+        en_names.discard("")
+        keys = ({e.get("key")} if e.get("key") else set()) | {k for n in en_names for k in by_en.get(n, [])[:3]}
+        names = set(en_names)
+        for k in keys if other else ():
+            if isinstance(other.get(k), str):
+                names.add(_norm(other[k]))
+        for n in names:
+            if n:
+                out.append((n, cid, str(e.get("page") or ""), row))
+    return tuple(out)
+
+
+def _screen_labels(screen) -> dict:
+    """{normalized label: the label as SCREEN wrote it} for the controls on screen."""
+    ctrls = screen.get("controls") if isinstance(screen, dict) else None
+    out = {}
+    for c in ctrls if isinstance(ctrls, list) else []:
+        if isinstance(c, str) and c.strip() and len(c) <= 80:
+            out.setdefault(_norm(c), " ".join(c.split()))
+    return out
+
+
+# the words an answer uses for a page, to tell two controls of the same name apart ("Open" in Settings)
+_PAGE_WORDS = {"dashboard": "home", "cvs": "resumes", "jobs": "jobs", "tracker": "tracker", "projects": "projects",
+               "prep": "interview", "profile": "my profile", "menu": "account", "settings": "settings",
+               "resume": "resume", "package": "resume", "builder": "resume", "setup": "apply setup"}
+
+
+def _page_word(page: str) -> str:
+    base = str(page or "").split(":")[0]
+    return _PAGE_WORDS.get(base, "")
+
+
+def resolve_point(label: str, screen=None, lang: str = "", page: str = "", near: tuple = (),
+                  context: str = "", chosen: bool = False) -> dict | None:
+    """Which control the words ``label`` name: {"point": id} from the list, or {"point_label": the label
+    as SCREEN shows it} for a control on screen the list does not hold (a job's own button), else None.
+    ``page``: the page open (a control there wins); ``near``: the other names in the same step (the row
+    a bare "Open" or "Off" belongs to); ``context``: the whole answer (a control on a page it names wins
+    over one of the same name elsewhere); ``chosen``: the model named this label itself as the point,
+    so a short word on SCREEN ("Save" on the job open) is that control even without its row."""
+    n = _norm(label)
+    if not n:
+        return None
+    rows = {_norm(x) for x in near if _norm(x) and _norm(x) != n}
+    cands = [c for c in _labels(lang or "en") if c[0] == n]
+    if n in _GENERIC:
+        cands = [c for c in cands if c[3] and c[3] in rows]
+    # a row's name stands for its one control ("Your answers": its Open)
+    if not cands and n not in _GENERIC:
+        by_row = [c for c in _labels(lang or "en") if c[3] == n]
+        if len({c[1] for c in by_row}) == 1:
+            cands = by_row
+    on_screen = _screen_labels(screen)
+    here = [c for c in cands if c[2] == page or (page and c[2] == "settings:" + page)]
+    if n in on_screen and not here and (chosen or n not in _GENERIC):
+        return {"point_label": on_screen[n]}
+    if cands:
+        ctx = str(context or "").lower()
+        named = [c for c in cands if _page_word(c[2]) and re.search(r"\b" + re.escape(_page_word(c[2])) + r"\b", ctx)]
+        pick = (here or named or [c for c in cands if POINTS.get(c[1])] or cands)[0]
+        return {"point": pick[1]}
+    if n in on_screen and (chosen or n not in _GENERIC):
+        return {"point_label": on_screen[n]}
+    return None
+
+
+def _opens(pid: str, cid: str) -> bool:
+    """Does pressing control ``pid`` lead to control ``cid`` (its via, the account button for a menu
+    item or Settings, a Settings section's tab, a left bar page)? The model pointed at a first step."""
+    c = controls()
+    seen, v = set(), cid
+    while v and v not in seen:                    # what to press first, and what to press before that
+        seen.add(v)
+        v = (c.get(v) or {}).get("via") or ""
+        if v == pid:
+            return True
+    page = str((c.get(cid) or {}).get("page") or "")
+    base, _, pane = page.partition(":")
+    if base == "menu":
+        return pid == "acctBtn"
+    if base == "settings":
+        return pid in ("acctBtn", "menuSettings") or (bool(pane) and pid == "set-" + pane)
+    return pid == "nav-" + base
+
+
+def better_point(pid: str, message: str, screen=None, lang: str = "", page: str = "") -> dict | None:
+    """When the model pointed at an early step (the account button) and its last step names the
+    control that step leads to (Manage plan), that control; else None."""
+    got = last_step_point(message, screen, lang, page)
+    cid = (got or {}).get("point")
+    return got if cid and cid != pid and _opens(pid, cid) else None
+
+
+def _flat(t: str) -> str:
+    """Text as _norm reads a label, without cutting its ends: for finding labels inside a sentence."""
+    t = _ARROWS.sub(" ", str(t or "")).replace("\u2019", "'").replace("\u00a0", " ")
+    return " ".join(t.split()).lower()
+
+
+# the words for pressing something, in the app's languages
+_PRESS = re.compile(r"\b(click|choose|select|press|tap|pick|open|turn on|turn off|switch|use|"
+                    r"haz clic|clic|pulsa|toca|elige|selecciona|abre|activa|"
+                    r"cliqu|choisiss|s[eé]lectionn|appuy|ouvr|"
+                    r"klick|w[aä]hl|dr[uü]ck|[oö]ffne|tipp|"
+                    r"clique|escolh|selecion|abra|toque|aperte)")
+
+
+def _names_in(step: str, screen=None, lang: str = "") -> list[str]:
+    """The control names one step uses, left to right: the labels it quotes, else every control
+    label (the list's, in the app's language, and SCREEN's) its words contain, the longest where two
+    overlap."""
+    quoted = [m.strip() for m in _QUOTED.findall(step)]
+    if quoted:
+        return quoted
+    low = _flat(step)
+    # only a step that says to press something ("click", "choose", "haz clic", "cliquez", "klicke")
+    verb = _PRESS.search(low)
+    if not verb:
+        return []
+    low = low[verb.start():]
+    known = {c[0] for c in _labels(lang or "en")} | set(_screen_labels(screen))
+    hits = []
+    for n in known:
+        if len(n) < 3 or n not in low:
+            continue
+        for m in re.finditer(r"(?<!\w)" + re.escape(n) + r"(?!\w)", low):
+            hits.append((m.start(), m.end(), n))
+    hits.sort(key=lambda h: (h[0], -(h[1] - h[0])))
+    keep, end = [], -1
+    for h in hits:
+        if h[0] >= end:
+            keep.append(h)
+            end = h[1]
+        elif h[1] > end and keep and (h[1] - h[0]) > (keep[-1][1] - keep[-1][0]):
+            keep[-1], end = h, h[1]
+    return [h[2] for h in keep]
+
+
+def has_steps(text: str) -> bool:
+    """Does the answer give numbered steps, or quote a control's label?"""
+    t = str(text or "")
+    return bool(_STEP.search(t) or _QUOTED.search(t))
+
+
+def quoted_names(text: str) -> tuple[str, ...]:
+    """The labels an answer quotes ("Click \"Open\" next to \"Your answers\""), in order."""
+    return tuple(m.strip() for m in _QUOTED.findall(str(text or "")))
+
+
+def last_step_point(message: str, screen=None, lang: str = "", page: str = "") -> dict | None:
+    """(2026-12-25, the owner: "the right steps but it forgot to point") The control the answer's LAST
+    step names, when the model gave steps and no "point" ({"point": id} or {"point_label": ...}), else
+    None. A step's names are the labels it quotes, else the control labels its words contain; the
+    last one that is a control on SCREEN or in the list wins. When the last step names none (it says
+    to type, or to save), the step before it, and so on. An answer without numbered steps counts its
+    sentences the same way, last first."""
+    text = str(message or "")
+    steps = _STEP.findall(text) or [x for x in re.split(r"(?<=[.!?])\s+|\n+", text) if x.strip()]
+    for step in reversed(steps):
+        names = _names_in(step, screen, lang)
+        # a bare "Open" with its row named beside it ("Open" next to "Your answers") is that row's control
+        order = [x for x in reversed(names) if _norm(x) in _GENERIC] + [x for x in reversed(names) if _norm(x) not in _GENERIC]
+        for name in order:
+            got = resolve_point(name, screen, lang, page, near=tuple(names), context=text)
+            if got:
+                return got
+    return None
 
 
 # ----------------------------------------------------------------------------- the app's own words
@@ -410,7 +658,7 @@ def _lenient(raw: str):
     d["language"] = lang.group(1) if lang else None
     act = re.search(r'"action"\s*:\s*"([a-z_]+)"', rest)
     d["action"] = act.group(1) if act else None
-    pt = re.search(r'"point"\s*:\s*"([a-z_]+)"', rest)
+    pt = re.search(r'"point"\s*:\s*"([^"\n]{1,80})"', rest)
     d["point"] = pt.group(1) if pt else None
     summ = re.search(r'"summary"\s*:\s*"(.*?)"\s*,\s*"sources"', rest, re.S)
     d["summary"] = summ.group(1).replace('\\"', '"') if summ else None

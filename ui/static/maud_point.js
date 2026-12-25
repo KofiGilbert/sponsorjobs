@@ -1,9 +1,12 @@
 /* Maud shows where (2026-12-25, the owner). Asked WHERE something is or HOW to do something, Maud's
- * help answer names one control from a fixed list (orb/help.py POINTS, the same ids), the app opens
- * its page, and the first-run tour's blue pointer and its 2px ring go on that one control. A plain
- * "take me to the Tracker" opens the page with no pointer.
+ * help answer names the control its steps end on: an id from every control in the app (orb/help.py
+ * POINTS, the generated list in maud_controls.generated.js, plus the hand-made TARGETS below), or the
+ * exact label of a control on screen; the app opens its page and the first-run tour's blue pointer
+ * and its 2px ring go on that one control. A plain "take me to the Tracker" opens the page with no
+ * pointer.
  *
- * Never a selector from the model: each id is looked up here, in the app's own markup. A control that
+ * Never a selector from the model: each id is looked up here, in the app's own markup, and a label
+ * only matches a visible control's label. A control that
  * is not on screen when it is time to point (no resume yet, so no Download) gets no pointer; Maud's
  * answer says what to do first. One on the page but scrolled away is scrolled into view first.
  * Maud's own chat never hides what she points at (2026-12-25, the owner: Download sat under the open
@@ -17,6 +20,9 @@
  *
  *   TARGETS[id]             {page, label: [i18n key, English], find(doc) -> element or null}
  *                           (ownLabel: a button's own words when it says something else, "Open resume")
+ *   target(id)              TARGETS[id], else one built from the generated entry (CONTROLS[id])
+ *   pageOf(id), viaOf(id)   where it is; what to press first when it is not shown
+ *   findLabel(label, doc)   the visible control SCREEN calls label, or null
  *   labelFor(id, el, t)     the pointer's words for el: t(key, English) translates
  *   find(id, doc, ok)       the shown element for id, or null (unknown id, not there, hidden); with
  *                           ok(el), the first shown one ok accepts (the first resume clear of Maud's chat)
@@ -40,6 +46,12 @@
     if (!el || !el.isConnected) return false;
     if (!el.getClientRects || el.getClientRects().length === 0) return false;
     if (el.closest && el.closest("[hidden], .view:not(.is-active)")) return false;
+    // inside a shut menu (a closed <details>, out of its summary): the browser keeps its box, the
+    // person sees nothing (a filter inside Filters): what opens it is pointed at instead (via)
+    for (let d = el.closest ? el.closest("details:not([open])") : null; d; d = d.parentElement && d.parentElement.closest("details:not([open])")) {
+      const sum = Array.from(d.children || []).find((k) => k.tagName === "SUMMARY");
+      if (!sum || !sum.contains(el)) return false;
+    }
     try {
       const w = el.ownerDocument && el.ownerDocument.defaultView;
       const cs = w && w.getComputedStyle ? w.getComputedStyle(el) : null;
@@ -80,7 +92,70 @@
     settings_plan: { page: "menu", label: ["acct.upgradePlan", "Upgrade plan"], ownLabel: true, find: (d) => q(d, "#menuUpgrade") },
     settings_autofill: { page: "settings", label: ["setup.title", "Apply setup"], find: (d) => q(d, "#setSetupOpen") },
     browser_autofill: { page: "", label: ["bb.fillHere", "Autofill this page"], find: (d) => q(d, "#bbFillHere") },
+    // the first few of a list, to open one (the next step's control is inside it)
+    jobs_first: { page: "jobs", label: ["orb.ptr.pickJob", "Click a job"],
+                  all: (d) => qa(d, "#feedList .feed-row[data-sid]").filter(shown).slice(0, 5) },
+    resumes_open: { page: "cvs", label: ["orb.ptr.openResume", "Open a resume"],
+                    all: (d) => qa(d, "#cvManager .cv-row").filter(shown).slice(0, 5) },
+    tracker_card: { page: "tracker", label: ["orb.ptr.pickCard", "Click a job's card"],
+                    all: (d) => qa(d, "#trkBoard .trk-card[data-sid], #trkTable [data-sid]").filter(shown).slice(0, 5) },
+    // a card's side panel, once a card is open (else its card, via)
+    tracker_status: { page: "tracker", label: ["tracker.statusCol", "Status"], find: (d) => q(d, "#trkPanel #trkPanelStage") },
+    tracker_draft: { page: "tracker", label: ["tracker.emailDraft", "Draft an email"], ownLabel: true, find: (d) => q(d, "#trkPanel #trkMailGo") },
+    tracker_remove: { page: "tracker", label: ["tracker.removeFromTracker", "Remove from tracker"], ownLabel: true,
+                      find: (d) => first(d, "#trkPanel [data-trk-remove]") },
+    settings_signout: { page: "settings:applying", label: ["set.signoutTitle", "Sign out of all job sites"],
+                        find: (d) => first(d, "#setSignoutActs button") || q(d, "#setSignoutActs") },
   };
+  /* Every other control in the app (2026-12-25, the owner: "no limit to what she can point at"):
+   * scripts/build_app_map.py writes ui/static/maud_controls.generated.js from the app's own markup,
+   * id -> {sel, page, via, key, label, box, kind}; the same ids as orb/help.py POINTS. sel is the
+   * builder's own selector for that one control (an id, a data-maud, a data-* value), never the
+   * model's. page: where it is ("rail" the left bar, a view, "menu", "settings:<section>",
+   * "popup:<id>", "" wherever it shows); via: the control to press first when it is not shown (a
+   * filter's menu, a resume to open). box "label": a tick box or a choice is pointed at by its label. */
+  let CONTROLS = (root && root.MaudControls) || null;
+  if (!CONTROLS && typeof require === "function") {
+    try { CONTROLS = require("./maud_controls.generated.js"); } catch (e) { CONTROLS = null; }
+  }
+  CONTROLS = CONTROLS || {};
+  const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const squash = (s) => String(s || "").replace(/[\u2192\u2197\u2190]/g, " ").replace(/\s+/g, " ").trim();
+  const generic = {};
+  // the target for id: a hand-made one (TARGETS), else one built from its generated entry
+  function target(id) {
+    if (own(TARGETS, id)) return TARGETS[id];
+    if (!own(CONTROLS, id) || !CONTROLS[id].sel) return null;
+    if (generic[id]) return generic[id];
+    const c = CONTROLS[id];
+    const pick = (el) => (c.box === "label" && el.closest ? (el.closest("label") || el) : el);
+    generic[id] = { page: c.page || "", label: [c.key || "", c.label || ""], ownLabel: true, generic: true,
+                    find: (d) => { const all = qa(d, c.sel).map(pick); return all.find(shown) || all[0] || null; } };
+    return generic[id];
+  }
+  // where id is ("" wherever it shows) and what to press first when it is not shown
+  const pageOf = (id) => (own(CONTROLS, id) && CONTROLS[id].page != null ? CONTROLS[id].page : ((target(id) || {}).page || ""));
+  const viaOf = (id) => (own(CONTROLS, id) && CONTROLS[id].via && CONTROLS[id].via !== id ? CONTROLS[id].via : "");
+  const known = (id) => !!target(String(id || ""));
+
+  /* A control on SCREEN the list does not hold (a job's own "View posting"), by its exact label as
+   * SCREEN wrote it: the first visible control with that label, read the way maud_screen.js reads
+   * it (the same controls, the same skips, the open dialog alone when one is open). */
+  const normLabel = (t) => squash(t).replace(/[\u2018\u2019]/g, "'").replace(/"/g, "'").replace(/\s*\(off\)\s*$/, "")
+    .replace(/\s+\d+$/, "").replace(/^[\s.,:;!?]+|[\s.,:;!?]+$/g, "").toLowerCase();
+  function findLabel(label, doc, win) {
+    const S = (root && root.MaudScreen) || (typeof require === "function" ? (() => { try { return require("./maud_screen.js"); } catch (e) { return null; } })() : null);
+    const want = normLabel(label);
+    if (!S || !want || !doc || !doc.querySelectorAll) return null;
+    const w = win || doc.defaultView;
+    const modal = Array.from(doc.querySelectorAll("[role=dialog][aria-modal=true], [role=alertdialog]")).reverse().find((m) => S.shown(m, w));
+    const scope = modal || doc.body || doc;
+    for (const el of Array.from(scope.querySelectorAll(S.PICK))) {
+      if ((el.closest && el.closest(S.SKIP)) || !S.shown(el, w) || !shown(el)) continue;
+      if (normLabel(S.labelOf(el)) === want) return el;
+    }
+    return null;
+  }
 
   // the target's elements, first choice first: its own (all: several of a kind), then its alt's
   function choices(t, doc) {
@@ -89,7 +164,7 @@
   // the element to point at for id, or null; a target's alt stands in when it is not there.
   // ok(el): only an element it accepts (it may scroll the page to make it so)
   function find(id, doc, ok) {
-    const t = Object.prototype.hasOwnProperty.call(TARGETS, id) ? TARGETS[id] : null;
+    const t = target(id);
     if (!t) return null;
     const list = choices(t, doc);
     if (!list.some(shown) && t.alt && TARGETS[t.alt]) list.push(...choices(TARGETS[t.alt], doc));
@@ -173,7 +248,7 @@
 
   // the id whose element find gave (the alt's own when it stood in), for its label
   function idOf(id, el, doc) {
-    const t = TARGETS[id];
+    const t = target(id);
     if (!t || !t.alt) return id;
     return choices(t, doc).includes(el) ? id : t.alt;
   }
@@ -219,7 +294,7 @@
     function show(id, el, label, opts) {
       clear("replaced");
       if (!el) return false;
-      const t = TARGETS[id] || {};
+      const t = target(id) || {};
       const row = t.row && el.closest ? el.closest(t.row) : null;
       if (row && row.classList) row.classList.add("is-maud-pointed");
       cur = { id, el, row, page: (opts && opts.page) || "" };
@@ -247,9 +322,21 @@
   // plan); a card or a long text keeps the target's label
   function labelFor(id, el, t) {
     const tr = typeof t === "function" ? t : (k, e) => e;
-    const tg = TARGETS[id];
+    const tg = target(id);
     if (!tg) return "";
-    const fixed = tr(tg.label[0], tg.label[1]);
+    const fixed = tg.label[0] ? tr(tg.label[0], tg.label[1]) : tg.label[1];
+    // a Settings or Connections row's one-word button ("Open", "Edit"): the row's own name
+    if (tg.generic && el && el.closest) {
+      const row = el.closest(".set-row, .conn-row");
+      const nm = row && row.querySelector(".set-row-n, .conn-name");
+      // (a one-word button, "Open" or "Edit"; "Set passcode" says enough itself)
+      const one = row && row.querySelectorAll ? row.querySelectorAll("button, a[href], input, select").length === 1 : false;
+      const word = squash(el.textContent).split(" ").filter(Boolean).length <= 1;
+      if (nm && one && word && squash(nm.textContent)) return squash(nm.textContent).slice(0, 40);
+      if (el.matches && el.matches("input, select, textarea")) return fixed;
+      const lab = squash(el.textContent) || squash(el.getAttribute && el.getAttribute("aria-label"));
+      return lab && lab.length <= 40 ? lab : fixed;
+    }
     // one tile of a pair: its own name ("Recorded interview")
     const nm = tg.nameSel && el && el.matches && el.matches("button") && el.querySelector ? el.querySelector(tg.nameSel) : null;
     if (nm && nm.textContent.trim()) return nm.textContent.trim();
@@ -258,7 +345,9 @@
     return own && own.length <= 40 ? own : fixed;
   }
 
-  const api = { TARGETS, IDLE_MS, ARROW_ROOM, find, idOf, labelFor, shown, under, clearOf, settle, create };
+  // a label a point_label names, found on the page: shown as a point of its own (its words)
+  const api = { TARGETS, CONTROLS, IDLE_MS, ARROW_ROOM, target, known, pageOf, viaOf, find, findLabel, normLabel, idOf,
+                labelFor, shown, under, clearOf, settle, create };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.MaudPoint = api;
 })(typeof window !== "undefined" ? window : null);

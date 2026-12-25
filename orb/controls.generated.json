@@ -1,0 +1,2331 @@
+{
+ "_generated": "scripts/build_app_map.py; do not edit",
+ "controls": [
+  {
+   "id": "nav-dashboard",
+   "sel": "[data-nav=\"dashboard\"]",
+   "label": "Home",
+   "key": "orb.tour.homeN",
+   "page": "rail",
+   "kind": "button"
+  },
+  {
+   "id": "nav-cvs",
+   "sel": "[data-nav=\"cvs\"]",
+   "label": "Resumes",
+   "key": "nav.cvs",
+   "page": "rail",
+   "kind": "button"
+  },
+  {
+   "id": "nav-jobs",
+   "sel": "[data-nav=\"jobs\"]",
+   "label": "Jobs",
+   "key": "nav.jobs",
+   "page": "rail",
+   "kind": "button"
+  },
+  {
+   "id": "nav-tracker",
+   "sel": "[data-nav=\"tracker\"]",
+   "label": "Tracker",
+   "key": "nav.tracker",
+   "page": "rail",
+   "kind": "button"
+  },
+  {
+   "id": "nav-projects",
+   "sel": "[data-nav=\"projects\"]",
+   "label": "Projects",
+   "key": "nav.projects",
+   "page": "rail",
+   "kind": "button"
+  },
+  {
+   "id": "nav-prep",
+   "sel": "[data-nav=\"prep\"]",
+   "label": "Interview",
+   "key": "prep.pastRole",
+   "page": "rail",
+   "kind": "button"
+  },
+  {
+   "id": "acctBtn",
+   "sel": "#acctBtn",
+   "label": "Account",
+   "key": "acct.account",
+   "page": "rail",
+   "kind": "button"
+  },
+  {
+   "id": "homeUpgrade",
+   "sel": "#homeUpgrade",
+   "label": "Upgrade",
+   "key": "home.upgrade",
+   "page": "dashboard",
+   "kind": "button"
+  },
+  {
+   "id": "newCvBtn",
+   "sel": "#newCvBtn",
+   "label": "New Resume",
+   "key": "",
+   "page": "dashboard",
+   "kind": "button"
+  },
+  {
+   "id": "homeContinue",
+   "sel": "#homeContinue",
+   "label": "Continue tailoring",
+   "key": "tracker.continueTailoring",
+   "page": "dashboard",
+   "kind": "button"
+  },
+  {
+   "id": "home-seeall",
+   "sel": "[data-maud=\"home-seeall\"]",
+   "label": "See all jobs",
+   "key": "home.seeall",
+   "page": "dashboard",
+   "kind": "button"
+  },
+  {
+   "id": "home-seeall-foot",
+   "sel": "[data-maud=\"home-seeall-foot\"]",
+   "label": "See all jobs",
+   "key": "home.seeall",
+   "page": "dashboard",
+   "kind": "button"
+  },
+  {
+   "id": "cvsSearch",
+   "sel": "#cvsSearch",
+   "label": "Search your resumes",
+   "key": "",
+   "page": "cvs",
+   "kind": "box"
+  },
+  {
+   "id": "cvsMoreTpl",
+   "sel": "#cvsMoreTpl",
+   "label": "More templates",
+   "key": "cvs.moreTemplates",
+   "page": "cvs",
+   "kind": "button"
+  },
+  {
+   "id": "cvs-recents",
+   "sel": "[data-maud=\"cvs-recents\"]",
+   "label": "Recents",
+   "key": "",
+   "page": "cvs",
+   "kind": "tab"
+  },
+  {
+   "id": "newFolderBtn",
+   "sel": "#newFolderBtn",
+   "label": "New folder",
+   "key": "",
+   "page": "cvs",
+   "kind": "button"
+  },
+  {
+   "id": "cvsMoreCvs",
+   "sel": "#cvsMoreCvs",
+   "label": "More Resumes",
+   "key": "",
+   "page": "cvs",
+   "kind": "button"
+  },
+  {
+   "id": "jobs-ask-yes",
+   "sel": "[data-maud=\"jobs-ask-yes\"]",
+   "label": "Yes",
+   "key": "jobs.askYes",
+   "page": "jobs",
+   "kind": "button"
+  },
+  {
+   "id": "jobs-ask-no",
+   "sel": "[data-maud=\"jobs-ask-no\"]",
+   "label": "No",
+   "key": "jobs.askNo",
+   "page": "jobs",
+   "kind": "button"
+  },
+  {
+   "id": "jobs-ask-unsure",
+   "sel": "[data-maud=\"jobs-ask-unsure\"]",
+   "label": "Not sure",
+   "key": "jobs.askUnsure",
+   "page": "jobs",
+   "kind": "button"
+  },
+  {
+   "id": "sponsorAskLater",
+   "sel": "#sponsorAskLater",
+   "label": "Not now",
+   "key": "jobs.askLater",
+   "page": "jobs",
+   "kind": "button"
+  },
+  {
+   "id": "jfLocation",
+   "sel": "#jfLocation",
+   "label": "Location",
+   "key": "",
+   "page": "jobs",
+   "kind": "box"
+  },
+  {
+   "id": "scope-sponsors",
+   "sel": "[data-scope=\"sponsors\"]",
+   "label": "Sponsors only",
+   "key": "",
+   "page": "jobs",
+   "kind": "choice",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "scope-all",
+   "sel": "[data-scope=\"all\"]",
+   "label": "All jobs",
+   "key": "",
+   "page": "jobs",
+   "kind": "choice",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "visa-SPONSORED",
+   "sel": "[data-visa=\"SPONSORED\"]",
+   "label": "Sponsors a visa",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "visa-H-1B",
+   "sel": "[data-visa=\"H-1B\"]",
+   "label": "H-1B",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "visa-GREEN-CARD",
+   "sel": "[data-visa=\"GREEN-CARD\"]",
+   "label": "Green Card",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "visa-STEM-OPT",
+   "sel": "[data-visa=\"STEM-OPT\"]",
+   "label": "STEM OPT",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "visa-E-3",
+   "sel": "[data-visa=\"E-3\"]",
+   "label": "E-3 (Australia)",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "visa-H-1B1",
+   "sel": "[data-visa=\"H-1B1\"]",
+   "label": "H-1B1 (Chile / Singapore)",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "visa-TN",
+   "sel": "[data-visa=\"TN\"]",
+   "label": "TN (Canada / Mexico)",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jobs_sponsorship",
+   "box": "label"
+  },
+  {
+   "id": "jfDate",
+   "sel": "#jfDate",
+   "label": "Date posted",
+   "key": "",
+   "page": "jobs",
+   "kind": "list"
+  },
+  {
+   "id": "jfMoreSummary",
+   "sel": "#jfMoreSummary",
+   "label": "Filters",
+   "key": "",
+   "page": "jobs",
+   "kind": "menu"
+  },
+  {
+   "id": "jfRemote",
+   "sel": "#jfRemote",
+   "label": "Work type",
+   "key": "jobs.workType",
+   "page": "jobs",
+   "kind": "list",
+   "via": "jfMoreSummary"
+  },
+  {
+   "id": "jfPay",
+   "sel": "#jfPay",
+   "label": "Minimum pay",
+   "key": "jobs.minPay",
+   "page": "jobs",
+   "kind": "list",
+   "via": "jfMoreSummary"
+  },
+  {
+   "id": "jfEntry",
+   "sel": "#jfEntry",
+   "label": "Entry-level",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jfMoreSummary",
+   "box": "label"
+  },
+  {
+   "id": "jfSponsored",
+   "sel": "#jfSponsored",
+   "label": "Ad offers sponsorship",
+   "key": "",
+   "page": "jobs",
+   "kind": "tick box",
+   "via": "jfMoreSummary",
+   "box": "label"
+  },
+  {
+   "id": "jfSavesSummary",
+   "sel": "#jfSavesSummary",
+   "label": "Save search",
+   "key": "",
+   "page": "jobs",
+   "kind": "menu"
+  },
+  {
+   "id": "stratSaveBtn",
+   "sel": "#stratSaveBtn",
+   "label": "Save this search",
+   "key": "",
+   "page": "jobs",
+   "kind": "button",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratName",
+   "sel": "#stratName",
+   "label": "Name this search",
+   "key": "strat.namePh",
+   "page": "jobs",
+   "kind": "box",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratFormOk",
+   "sel": "#stratFormOk",
+   "label": "Save",
+   "key": "strat.saveOk",
+   "page": "jobs",
+   "kind": "button",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratFormCancel",
+   "sel": "#stratFormCancel",
+   "label": "Cancel",
+   "key": "strat.cancel",
+   "page": "jobs",
+   "kind": "button",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratUpdate",
+   "sel": "#stratUpdate",
+   "label": "Update with current filters",
+   "key": "strat.update",
+   "page": "jobs",
+   "kind": "button",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratRename",
+   "sel": "#stratRename",
+   "label": "Rename",
+   "key": "strat.rename",
+   "page": "jobs",
+   "kind": "button",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratDefault",
+   "sel": "#stratDefault",
+   "label": "Set as default",
+   "key": "strat.default",
+   "page": "jobs",
+   "kind": "button",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratOpenBoards",
+   "sel": "#stratOpenBoards",
+   "label": "Open on other boards",
+   "key": "strat.openBoards",
+   "page": "jobs",
+   "kind": "button",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratClear",
+   "sel": "#stratClear",
+   "label": "Clear",
+   "key": "strat.clear",
+   "page": "jobs",
+   "kind": "button",
+   "via": "jfSavesSummary"
+  },
+  {
+   "id": "stratNewDismiss",
+   "sel": "#stratNewDismiss",
+   "label": "Mark all as seen",
+   "key": "strat.markSeen",
+   "page": "jobs",
+   "kind": "button"
+  },
+  {
+   "id": "jfAll",
+   "sel": "#jfAll",
+   "label": "All",
+   "key": "jobs.tabAll",
+   "page": "jobs",
+   "kind": "tab"
+  },
+  {
+   "id": "jfSaved",
+   "sel": "#jfSaved",
+   "label": "Saved",
+   "key": "jobs.tabSaved",
+   "page": "jobs",
+   "kind": "tab"
+  },
+  {
+   "id": "jfSort",
+   "sel": "#jfSort",
+   "label": "Sort by",
+   "key": "jobs.sortBy",
+   "page": "jobs",
+   "kind": "list"
+  },
+  {
+   "id": "glanceTab",
+   "sel": "#glanceTab",
+   "label": "At a glance",
+   "key": "",
+   "page": "jobs",
+   "kind": "button"
+  },
+  {
+   "id": "backBtn",
+   "sel": "#backBtn",
+   "label": "Home",
+   "key": "",
+   "page": "builder",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "builderTplChange",
+   "sel": "#builderTplChange",
+   "label": "change",
+   "key": "",
+   "page": "builder",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "uploadBtn",
+   "sel": "#uploadBtn",
+   "label": "Attach a file",
+   "key": "",
+   "page": "builder",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "composerInput",
+   "sel": "#composerInput",
+   "label": "Your answer",
+   "key": "",
+   "page": "builder",
+   "kind": "box",
+   "via": "resumes_open"
+  },
+  {
+   "id": "chat-send",
+   "sel": "[data-maud=\"chat-send\"]",
+   "label": "Send",
+   "key": "",
+   "page": "builder",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwBack",
+   "sel": "#rwBack",
+   "label": "Back",
+   "key": "",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwVersions",
+   "sel": "#rwVersions",
+   "label": "Versions",
+   "key": "",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwDownload",
+   "sel": "#rwDownload",
+   "label": "Download PDF",
+   "key": "",
+   "page": "resume",
+   "kind": "link",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwMore",
+   "sel": "#rwMore",
+   "label": "More",
+   "key": "ws.more",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwApply",
+   "sel": "#rwApply",
+   "label": "Apply",
+   "key": "",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwBuildAnswer",
+   "sel": "#rwBuildAnswer",
+   "label": "Answer",
+   "key": "",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwBuildUpload",
+   "sel": "#rwBuildUpload",
+   "label": "Upload a file",
+   "key": "",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwZoomOut",
+   "sel": "#rwZoomOut",
+   "label": "Zoom out",
+   "key": "ws.zoomOut",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwZoomPct",
+   "sel": "#rwZoomPct",
+   "label": "Fit page",
+   "key": "ws.fitPage",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "rwZoomIn",
+   "sel": "#rwZoomIn",
+   "label": "Zoom in",
+   "key": "ws.zoomIn",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "jdInput",
+   "sel": "#jdInput",
+   "label": "Paste the full posting here…",
+   "key": "",
+   "page": "resume",
+   "kind": "box",
+   "via": "resumes_open"
+  },
+  {
+   "id": "jdCancel",
+   "sel": "#jdCancel",
+   "label": "Cancel",
+   "key": "",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "jdStart",
+   "sel": "#jdStart",
+   "label": "Start tailoring",
+   "key": "",
+   "page": "resume",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgBack",
+   "sel": "#pkgBack",
+   "label": "Home",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgDownload",
+   "sel": "#pkgDownload",
+   "label": "Download PDF",
+   "key": "",
+   "page": "package",
+   "kind": "link",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgDownloadDocx",
+   "sel": "#pkgDownloadDocx",
+   "label": "Download .docx",
+   "key": "",
+   "page": "package",
+   "kind": "link",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgAssistUrl",
+   "sel": "#pkgAssistUrl",
+   "label": "Application link",
+   "key": "",
+   "page": "package",
+   "kind": "box",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgFillBtn",
+   "sel": "#pkgFillBtn",
+   "label": "Autofill application",
+   "key": "pkg.fill",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgFillHereBtn",
+   "sel": "#pkgFillHereBtn",
+   "label": "Autofill this page again",
+   "key": "pkg.fillAgain",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgSubmitBtn",
+   "sel": "#pkgSubmitBtn",
+   "label": "Submit",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgVarTpl",
+   "sel": "#pkgVarTpl",
+   "label": "Template for the variant",
+   "key": "",
+   "page": "package",
+   "kind": "list",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgVarBtn",
+   "sel": "#pkgVarBtn",
+   "label": "Build variant",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgClGen",
+   "sel": "#pkgClGen",
+   "label": "Draft",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgClCopy",
+   "sel": "#pkgClCopy",
+   "label": "Copy",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgClPdf",
+   "sel": "#pkgClPdf",
+   "label": "PDF",
+   "key": "",
+   "page": "package",
+   "kind": "link",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgClDocx",
+   "sel": "#pkgClDocx",
+   "label": ".docx",
+   "key": "",
+   "page": "package",
+   "kind": "link",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgCl",
+   "sel": "#pkgCl",
+   "label": "No cover letter yet",
+   "key": "",
+   "page": "package",
+   "kind": "box",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgClSave",
+   "sel": "#pkgClSave",
+   "label": "Save",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgAnsOpen",
+   "sel": "#pkgAnsOpen",
+   "label": "Your answers",
+   "key": "ans.title",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgDelete",
+   "sel": "#pkgDelete",
+   "label": "Delete",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgExport",
+   "sel": "#pkgExport",
+   "label": "Export package (.zip)",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "pkgApplied",
+   "sel": "#pkgApplied",
+   "label": "Mark as applied",
+   "key": "",
+   "page": "package",
+   "kind": "button",
+   "via": "resumes_open"
+  },
+  {
+   "id": "memBack",
+   "sel": "#memBack",
+   "label": "Back",
+   "key": "setup.back",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memPhoto",
+   "sel": "#memPhoto",
+   "label": "Change photo",
+   "key": "",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memSetup",
+   "sel": "#memSetup",
+   "label": "Apply setup",
+   "key": "setup.title",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "profCvFile",
+   "sel": "#profCvFile",
+   "label": "Read another resume",
+   "key": "",
+   "page": "profile",
+   "kind": "file picker",
+   "box": "label"
+  },
+  {
+   "id": "profCvFile0",
+   "sel": "#profCvFile0",
+   "label": "Upload resume PDF, Word, or an image",
+   "key": "",
+   "page": "profile",
+   "kind": "file picker",
+   "box": "label"
+  },
+  {
+   "id": "memAboutAdd",
+   "sel": "#memAboutAdd",
+   "label": "Add a detail",
+   "key": "mem.addDetail",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memWaEdit",
+   "sel": "#memWaEdit",
+   "label": "Edit work authorization",
+   "key": "mem.editWa",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "profile-sponsor-yes",
+   "sel": "[data-maud=\"profile-sponsor-yes\"]",
+   "label": "Yes",
+   "key": "jobs.askYes",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "profile-sponsor-no",
+   "sel": "[data-maud=\"profile-sponsor-no\"]",
+   "label": "No",
+   "key": "jobs.askNo",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "profile-sponsor-unsure",
+   "sel": "[data-maud=\"profile-sponsor-unsure\"]",
+   "label": "Not sure",
+   "key": "jobs.askUnsure",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "ansStatus",
+   "sel": "#ansStatus",
+   "label": "Current status",
+   "key": "",
+   "page": "profile",
+   "kind": "list"
+  },
+  {
+   "id": "ansAuthEnd",
+   "sel": "#ansAuthEnd",
+   "label": "Work permit ends",
+   "key": "",
+   "page": "profile",
+   "kind": "box"
+  },
+  {
+   "id": "ansWaSave",
+   "sel": "#ansWaSave",
+   "label": "Save",
+   "key": "ans.save",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memOpenBtn",
+   "sel": "#memOpenBtn",
+   "label": "Answer them",
+   "key": "mem.answerThem",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "ansCit",
+   "sel": "#ansCit",
+   "label": "Country of citizenship",
+   "key": "",
+   "page": "profile",
+   "kind": "list"
+  },
+  {
+   "id": "ansCit2",
+   "sel": "#ansCit2",
+   "label": "Second country of citizenship",
+   "key": "ans.citizenship2",
+   "page": "profile",
+   "kind": "list"
+  },
+  {
+   "id": "ansCitAdd",
+   "sel": "#ansCitAdd",
+   "label": "Add another",
+   "key": "ans.addAnother",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "ansSalary",
+   "sel": "#ansSalary",
+   "label": "Desired annual salary (USD)",
+   "key": "",
+   "page": "profile",
+   "kind": "box"
+  },
+  {
+   "id": "ansEeo",
+   "sel": "#ansEeo",
+   "label": "On EEO and demographic questions",
+   "key": "",
+   "page": "profile",
+   "kind": "tick box",
+   "box": "label"
+  },
+  {
+   "id": "ansRace",
+   "sel": "#ansRace",
+   "label": "Race",
+   "key": "",
+   "page": "profile",
+   "kind": "list"
+  },
+  {
+   "id": "ansVet",
+   "sel": "#ansVet",
+   "label": "Veteran status",
+   "key": "",
+   "page": "profile",
+   "kind": "list"
+  },
+  {
+   "id": "ansBasicsSave",
+   "sel": "#ansBasicsSave",
+   "label": "Save",
+   "key": "ans.save",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "ansAdd",
+   "sel": "#ansAdd",
+   "label": "Add answer",
+   "key": "ans.add",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "ansQ",
+   "sel": "#ansQ",
+   "label": "Search your answers",
+   "key": "",
+   "page": "profile",
+   "kind": "box"
+  },
+  {
+   "id": "memEeoShow",
+   "sel": "#memEeoShow",
+   "label": "Show",
+   "key": "mem.show",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memEeoDecline",
+   "sel": "#memEeoDecline",
+   "label": "On EEO and demographic questions",
+   "key": "",
+   "page": "profile",
+   "kind": "tick box",
+   "box": "label"
+  },
+  {
+   "id": "memBgAsk",
+   "sel": "#memBgAsk",
+   "label": "Always ask me about background questions",
+   "key": "",
+   "page": "profile",
+   "kind": "tick box",
+   "box": "label"
+  },
+  {
+   "id": "chcAdd",
+   "sel": "#chcAdd",
+   "label": "Add a choice",
+   "key": "choice.add",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "liRescore",
+   "sel": "#liRescore",
+   "label": "Re-score",
+   "key": "li.rescore",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "copy-liHeadline",
+   "sel": "[data-copy=\"liHeadline\"]",
+   "label": "Copy",
+   "key": "li.copy",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "copy-liAbout",
+   "sel": "[data-copy=\"liAbout\"]",
+   "label": "Copy",
+   "key": "li.copy",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memAddText",
+   "sel": "#memAddText",
+   "label": "A win",
+   "key": "",
+   "page": "profile",
+   "kind": "box"
+  },
+  {
+   "id": "memAddBtn",
+   "sel": "#memAddBtn",
+   "label": "Remember this",
+   "key": "mem.rememberBtn",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memAssessBtn",
+   "sel": "#memAssessBtn",
+   "label": "Is this resume-worthy?",
+   "key": "mem.assess",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memExportFiles",
+   "sel": "#memExportFiles",
+   "label": "Include my files",
+   "key": "",
+   "page": "profile",
+   "kind": "tick box",
+   "box": "label"
+  },
+  {
+   "id": "memExport",
+   "sel": "#memExport",
+   "label": "Export",
+   "key": "mem.exportBtn",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memErase",
+   "sel": "#memErase",
+   "label": "Erase everything",
+   "key": "mem.eraseBtn",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memEraseResumes",
+   "sel": "#memEraseResumes",
+   "label": "And my resumes and applications",
+   "key": "",
+   "page": "profile",
+   "kind": "tick box",
+   "box": "label"
+  },
+  {
+   "id": "memEraseYes",
+   "sel": "#memEraseYes",
+   "label": "Erase it all",
+   "key": "mem.eraseYes",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "memEraseNo",
+   "sel": "#memEraseNo",
+   "label": "Cancel",
+   "key": "ans.cancel",
+   "page": "profile",
+   "kind": "button"
+  },
+  {
+   "id": "tplBack",
+   "sel": "#tplBack",
+   "label": "Resumes",
+   "key": "",
+   "page": "templates",
+   "kind": "button",
+   "via": "cvsMoreTpl"
+  },
+  {
+   "id": "suBack",
+   "sel": "#suBack",
+   "label": "Back",
+   "key": "setup.back",
+   "page": "setup",
+   "kind": "button",
+   "via": "settings_autofill"
+  },
+  {
+   "id": "suPrev",
+   "sel": "#suPrev",
+   "label": "Back",
+   "key": "setup.back",
+   "page": "setup",
+   "kind": "button",
+   "via": "settings_autofill"
+  },
+  {
+   "id": "suSkip",
+   "sel": "#suSkip",
+   "label": "Skip this step",
+   "key": "setup.skip",
+   "page": "setup",
+   "kind": "button",
+   "via": "settings_autofill"
+  },
+  {
+   "id": "suNext",
+   "sel": "#suNext",
+   "label": "Save and continue",
+   "key": "setup.next",
+   "page": "setup",
+   "kind": "button",
+   "via": "settings_autofill"
+  },
+  {
+   "id": "trkSearch",
+   "sel": "#trkSearch",
+   "label": "Search company or job title",
+   "key": "tracker.searchPh",
+   "page": "tracker",
+   "kind": "box"
+  },
+  {
+   "id": "trkDueChip",
+   "sel": "#trkDueChip",
+   "label": "Follow-ups due",
+   "key": "",
+   "page": "tracker",
+   "kind": "button"
+  },
+  {
+   "id": "trkReadyChip",
+   "sel": "#trkReadyChip",
+   "label": "Resume ready",
+   "key": "",
+   "page": "tracker",
+   "kind": "button"
+  },
+  {
+   "id": "trkViewBoard",
+   "sel": "#trkViewBoard",
+   "label": "Board",
+   "key": "tracker.board",
+   "page": "tracker",
+   "kind": "button"
+  },
+  {
+   "id": "trkViewTable",
+   "sel": "#trkViewTable",
+   "label": "Table",
+   "key": "tracker.table",
+   "page": "tracker",
+   "kind": "button"
+  },
+  {
+   "id": "trkMoreBtn",
+   "sel": "#trkMoreBtn",
+   "label": "More",
+   "key": "tracker.more",
+   "page": "tracker",
+   "kind": "button"
+  },
+  {
+   "id": "trkExport",
+   "sel": "#trkExport",
+   "label": "Download applications (CSV)",
+   "key": "",
+   "page": "tracker",
+   "kind": "menu item",
+   "via": "trkMoreBtn"
+  },
+  {
+   "id": "projIdeasBack",
+   "sel": "#projIdeasBack",
+   "label": "Projects",
+   "key": "",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "projMine",
+   "sel": "#projMine",
+   "label": "Your projects",
+   "key": "",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "projSuggestBtn",
+   "sel": "#projSuggestBtn",
+   "label": "Suggest a project",
+   "key": "",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "projNew",
+   "sel": "#projNew",
+   "label": "New project",
+   "key": "",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "projTitle",
+   "sel": "#projTitle",
+   "label": "Title",
+   "key": "",
+   "page": "projects",
+   "kind": "box",
+   "via": "projNew"
+  },
+  {
+   "id": "projSummary",
+   "sel": "#projSummary",
+   "label": "What it does, and how you built it",
+   "key": "",
+   "page": "projects",
+   "kind": "box",
+   "via": "projNew"
+  },
+  {
+   "id": "projTech",
+   "sel": "#projTech",
+   "label": "Tech",
+   "key": "",
+   "page": "projects",
+   "kind": "box",
+   "via": "projNew"
+  },
+  {
+   "id": "projSave",
+   "sel": "#projSave",
+   "label": "Add project",
+   "key": "",
+   "page": "projects",
+   "kind": "button",
+   "via": "projNew"
+  },
+  {
+   "id": "projCancel",
+   "sel": "#projCancel",
+   "label": "Cancel",
+   "key": "",
+   "page": "projects",
+   "kind": "button",
+   "via": "projNew"
+  },
+  {
+   "id": "projIdeasQ",
+   "sel": "#projIdeasQ",
+   "label": "Search ideas",
+   "key": "projects.searchLabel",
+   "page": "projects",
+   "kind": "box"
+  },
+  {
+   "id": "projIdeasCat",
+   "sel": "#projIdeasCat",
+   "label": "Category",
+   "key": "projects.filterCat",
+   "page": "projects",
+   "kind": "list"
+  },
+  {
+   "id": "projIdeasMore",
+   "sel": "#projIdeasMore",
+   "label": "More ideas",
+   "key": "projects.moreIdeas",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "projTestBack",
+   "sel": "#projTestBack",
+   "label": "Back",
+   "key": "",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "projSubmit",
+   "sel": "#projSubmit",
+   "label": "Submit for review",
+   "key": "",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "projBuildBack",
+   "sel": "#projBuildBack",
+   "label": "Back",
+   "key": "",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "projBuildDefend",
+   "sel": "#projBuildDefend",
+   "label": "I've built it, prove I understand it",
+   "key": "",
+   "page": "projects",
+   "kind": "button"
+  },
+  {
+   "id": "prepBack",
+   "sel": "#prepBack",
+   "label": "Interview prep",
+   "key": "",
+   "page": "prep",
+   "kind": "button"
+  },
+  {
+   "id": "prepPastLink",
+   "sel": "#prepPastLink",
+   "label": "Past interviews",
+   "key": "",
+   "page": "prep",
+   "kind": "button"
+  },
+  {
+   "id": "prepFullMock",
+   "sel": "#prepFullMock",
+   "label": "Full mock interview",
+   "key": "prep.fullMock",
+   "page": "prep",
+   "kind": "button"
+  },
+  {
+   "id": "tileRound1",
+   "sel": "#tileRound1",
+   "label": "Round 1 only",
+   "key": "prep.tile1Status",
+   "page": "prep",
+   "kind": "button"
+  },
+  {
+   "id": "tileRound2",
+   "sel": "#tileRound2",
+   "label": "Round 2 only",
+   "key": "prep.tile2Status",
+   "page": "prep",
+   "kind": "button"
+  },
+  {
+   "id": "scrQuit",
+   "sel": "#scrQuit",
+   "label": "Quit",
+   "key": "",
+   "page": "prep",
+   "kind": "button"
+  },
+  {
+   "id": "topupBuy",
+   "sel": "#topupBuy",
+   "label": "Buy",
+   "key": "",
+   "page": "popup:topupModal",
+   "kind": "button",
+   "via": "settings_plan"
+  },
+  {
+   "id": "topupPlans",
+   "sel": "#topupPlans",
+   "label": "See plans",
+   "key": "outage.upgrade.btn",
+   "page": "popup:topupModal",
+   "kind": "button",
+   "via": "settings_plan"
+  },
+  {
+   "id": "topupClose",
+   "sel": "#topupClose",
+   "label": "Close",
+   "key": "",
+   "page": "popup:topupModal",
+   "kind": "button",
+   "via": "settings_plan"
+  },
+  {
+   "id": "menuProfile",
+   "sel": "#menuProfile",
+   "label": "My profile",
+   "key": "",
+   "page": "menu",
+   "kind": "menu item"
+  },
+  {
+   "id": "menuSettings",
+   "sel": "#menuSettings",
+   "label": "Settings",
+   "key": "",
+   "page": "menu",
+   "kind": "menu item"
+  },
+  {
+   "id": "menuLanguage",
+   "sel": "#menuLanguage",
+   "label": "Language",
+   "key": "",
+   "page": "menu",
+   "kind": "menu item"
+  },
+  {
+   "id": "menuHelp",
+   "sel": "#menuHelp",
+   "label": "Help",
+   "key": "",
+   "page": "menu",
+   "kind": "menu item"
+  },
+  {
+   "id": "menuSignin",
+   "sel": "#menuSignin",
+   "label": "Sign in",
+   "key": "",
+   "page": "menu",
+   "kind": "menu item"
+  },
+  {
+   "id": "menuLock",
+   "sel": "#menuLock",
+   "label": "Lock app",
+   "key": "",
+   "page": "menu",
+   "kind": "menu item"
+  },
+  {
+   "id": "menuSignout",
+   "sel": "#menuSignout",
+   "label": "Sign out",
+   "key": "",
+   "page": "menu",
+   "kind": "menu item"
+  },
+  {
+   "id": "upgClose",
+   "sel": "#upgClose",
+   "label": "Close",
+   "key": "",
+   "page": "popup:upgModal",
+   "kind": "button",
+   "via": "settings_plan"
+  },
+  {
+   "id": "interval-monthly",
+   "sel": "[data-interval=\"monthly\"]",
+   "label": "Monthly",
+   "key": "upg.monthly",
+   "page": "popup:upgModal",
+   "kind": "button",
+   "via": "settings_plan"
+  },
+  {
+   "id": "interval-quarterly",
+   "sel": "[data-interval=\"quarterly\"]",
+   "label": "Every 3 months",
+   "key": "upg.quarterly",
+   "page": "popup:upgModal",
+   "kind": "button",
+   "via": "settings_plan"
+  },
+  {
+   "id": "set-general",
+   "sel": "[data-set=\"general\"]",
+   "label": "Appearance",
+   "key": "settings.appearance",
+   "page": "settings",
+   "kind": "button"
+  },
+  {
+   "id": "set-lock",
+   "sel": "[data-set=\"lock\"]",
+   "label": "App lock",
+   "key": "settings.appLock",
+   "page": "settings",
+   "kind": "button"
+  },
+  {
+   "id": "set-connections",
+   "sel": "[data-set=\"connections\"]",
+   "label": "Connections",
+   "key": "settings.connections",
+   "page": "settings",
+   "kind": "button"
+  },
+  {
+   "id": "set-applying",
+   "sel": "[data-set=\"applying\"]",
+   "label": "Applying",
+   "key": "settings.applying",
+   "page": "settings",
+   "kind": "button"
+  },
+  {
+   "id": "set-data",
+   "sel": "[data-set=\"data\"]",
+   "label": "Data & privacy",
+   "key": "settings.dataPrivacy",
+   "page": "settings",
+   "kind": "button"
+  },
+  {
+   "id": "setClose",
+   "sel": "#setClose",
+   "label": "Close settings",
+   "key": "",
+   "page": "settings",
+   "kind": "button"
+  },
+  {
+   "id": "theme-opt-system",
+   "sel": "[data-theme-opt=\"system\"]",
+   "label": "System",
+   "key": "settings.system",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Theme"
+  },
+  {
+   "id": "theme-opt-light",
+   "sel": "[data-theme-opt=\"light\"]",
+   "label": "Light",
+   "key": "settings.light",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Theme"
+  },
+  {
+   "id": "theme-opt-dark",
+   "sel": "[data-theme-opt=\"dark\"]",
+   "label": "Dark",
+   "key": "settings.dark",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Theme"
+  },
+  {
+   "id": "orb-opt-on",
+   "sel": "[data-orb-opt=\"on\"]",
+   "label": "On",
+   "key": "orb.on",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Maud"
+  },
+  {
+   "id": "orb-opt-off",
+   "sel": "[data-orb-opt=\"off\"]",
+   "label": "Off",
+   "key": "orb.offShort",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Maud"
+  },
+  {
+   "id": "celebrate-on",
+   "sel": "[data-celebrate=\"on\"]",
+   "label": "On",
+   "key": "orb.on",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Celebrations"
+  },
+  {
+   "id": "celebrate-off",
+   "sel": "[data-celebrate=\"off\"]",
+   "label": "Off",
+   "key": "orb.offShort",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Celebrations"
+  },
+  {
+   "id": "daily-on",
+   "sel": "[data-daily=\"on\"]",
+   "label": "On",
+   "key": "orb.on",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Daily message"
+  },
+  {
+   "id": "daily-off",
+   "sel": "[data-daily=\"off\"]",
+   "label": "Off",
+   "key": "orb.offShort",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Daily message"
+  },
+  {
+   "id": "orb-sound-on",
+   "sel": "[data-orb-sound=\"on\"]",
+   "label": "On",
+   "key": "orb.on",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Maud's sounds"
+  },
+  {
+   "id": "orb-sound-off",
+   "sel": "[data-orb-sound=\"off\"]",
+   "label": "Off",
+   "key": "orb.offShort",
+   "page": "settings:general",
+   "kind": "button",
+   "row": "Maud's sounds"
+  },
+  {
+   "id": "setLockBtn",
+   "sel": "#setLockBtn",
+   "label": "Set passcode",
+   "key": "",
+   "page": "settings:lock",
+   "kind": "button",
+   "row": "Passcode"
+  },
+  {
+   "id": "lockCurrent",
+   "sel": "#lockCurrent",
+   "label": "Current passcode",
+   "key": "",
+   "page": "settings:lock",
+   "kind": "box",
+   "via": "setLockBtn"
+  },
+  {
+   "id": "lockNew",
+   "sel": "#lockNew",
+   "label": "New passcode",
+   "key": "",
+   "page": "settings:lock",
+   "kind": "box",
+   "via": "setLockBtn"
+  },
+  {
+   "id": "lockConfirm",
+   "sel": "#lockConfirm",
+   "label": "Confirm passcode",
+   "key": "",
+   "page": "settings:lock",
+   "kind": "box",
+   "via": "setLockBtn"
+  },
+  {
+   "id": "lockSave",
+   "sel": "#lockSave",
+   "label": "Turn on",
+   "key": "",
+   "page": "settings:lock",
+   "kind": "button",
+   "via": "setLockBtn"
+  },
+  {
+   "id": "lockRemove",
+   "sel": "#lockRemove",
+   "label": "Turn off",
+   "key": "",
+   "page": "settings:lock",
+   "kind": "button",
+   "via": "setLockBtn"
+  },
+  {
+   "id": "lockCancel",
+   "sel": "#lockCancel",
+   "label": "Cancel",
+   "key": "",
+   "page": "settings:lock",
+   "kind": "button",
+   "via": "setLockBtn"
+  },
+  {
+   "id": "extHelp",
+   "sel": "#extHelp",
+   "label": "How to load",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button",
+   "row": "Browser extension"
+  },
+  {
+   "id": "extKeyCopy",
+   "sel": "#extKeyCopy",
+   "label": "Copy",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button"
+  },
+  {
+   "id": "ghAppCancel",
+   "sel": "#ghAppCancel",
+   "label": "Cancel",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button",
+   "row": "GitHub"
+  },
+  {
+   "id": "ghToggle",
+   "sel": "#ghToggle",
+   "label": "Connect",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button",
+   "row": "GitHub"
+  },
+  {
+   "id": "ghManage",
+   "sel": "#ghManage",
+   "label": "remove the app on GitHub",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "link"
+  },
+  {
+   "id": "ghCopy",
+   "sel": "#ghCopy",
+   "label": "Copy",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button"
+  },
+  {
+   "id": "ghOpen",
+   "sel": "#ghOpen",
+   "label": "Open GitHub",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "link"
+  },
+  {
+   "id": "ghRetry",
+   "sel": "#ghRetry",
+   "label": "Try again",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button"
+  },
+  {
+   "id": "ghDevCancel",
+   "sel": "#ghDevCancel",
+   "label": "Cancel",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button"
+  },
+  {
+   "id": "ghAdvanced",
+   "sel": "#ghAdvanced",
+   "label": "Advanced: use a token instead",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "link"
+  },
+  {
+   "id": "ghToken",
+   "sel": "#ghToken",
+   "label": "GitHub access code",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "box",
+   "via": "ghAdvanced"
+  },
+  {
+   "id": "ghSave",
+   "sel": "#ghSave",
+   "label": "Connect",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button",
+   "via": "ghAdvanced"
+  },
+  {
+   "id": "ghDisconnect",
+   "sel": "#ghDisconnect",
+   "label": "Disconnect",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button",
+   "via": "ghAdvanced"
+  },
+  {
+   "id": "ghCancel",
+   "sel": "#ghCancel",
+   "label": "Cancel",
+   "key": "",
+   "page": "settings:connections",
+   "kind": "button",
+   "via": "ghAdvanced"
+  },
+  {
+   "id": "setAnswersOpen",
+   "sel": "#setAnswersOpen",
+   "label": "Open",
+   "key": "aa.open",
+   "page": "settings:applying",
+   "kind": "button",
+   "row": "Your answers"
+  },
+  {
+   "id": "setTerms",
+   "sel": "#setTerms",
+   "label": "Accept the privacy notices and terms a site requires to apply",
+   "key": "",
+   "page": "settings:applying",
+   "kind": "switch",
+   "box": "label"
+  },
+  {
+   "id": "memOpenSettings",
+   "sel": "#memOpenSettings",
+   "label": "Open",
+   "key": "aa.open",
+   "page": "settings:data",
+   "kind": "button",
+   "row": "Your memory"
+  },
+  {
+   "id": "setDeleteBtn",
+   "sel": "#setDeleteBtn",
+   "label": "Delete account",
+   "key": "del.title",
+   "page": "settings:data",
+   "kind": "button"
+  },
+  {
+   "id": "wizCvFile",
+   "sel": "#wizCvFile",
+   "label": "Upload resume",
+   "key": "",
+   "page": "popup:wizard",
+   "kind": "file picker",
+   "box": "label"
+  },
+  {
+   "id": "wiz-later",
+   "sel": "[data-maud=\"wiz-later\"]",
+   "label": "Not now",
+   "key": "",
+   "page": "popup:wizard",
+   "kind": "button"
+  },
+  {
+   "id": "wiz-details-later",
+   "sel": "[data-maud=\"wiz-details-later\"]",
+   "label": "Not now",
+   "key": "wiz.details.later",
+   "page": "popup:wizard",
+   "kind": "button"
+  },
+  {
+   "id": "wizDetSave",
+   "sel": "#wizDetSave",
+   "label": "Save",
+   "key": "wiz.details.save",
+   "page": "popup:wizard",
+   "kind": "button"
+  },
+  {
+   "id": "wizBasSkip",
+   "sel": "#wizBasSkip",
+   "label": "Skip",
+   "key": "wiz.basics.skip",
+   "page": "popup:wizard",
+   "kind": "button"
+  },
+  {
+   "id": "wizBasSave",
+   "sel": "#wizBasSave",
+   "label": "Save",
+   "key": "wiz.basics.save",
+   "page": "popup:wizard",
+   "kind": "button"
+  },
+  {
+   "id": "tplModalX",
+   "sel": "#tplModalX",
+   "label": "Close preview",
+   "key": "",
+   "page": "popup:tplModal",
+   "kind": "button",
+   "via": "resumes_new"
+  },
+  {
+   "id": "tplPrev",
+   "sel": "#tplPrev",
+   "label": "Previous template",
+   "key": "",
+   "page": "popup:tplModal",
+   "kind": "button",
+   "via": "resumes_new"
+  },
+  {
+   "id": "tplNext",
+   "sel": "#tplNext",
+   "label": "Next template",
+   "key": "",
+   "page": "popup:tplModal",
+   "kind": "button",
+   "via": "resumes_new"
+  },
+  {
+   "id": "tplModalUse",
+   "sel": "#tplModalUse",
+   "label": "Use this template",
+   "key": "",
+   "page": "popup:tplModal",
+   "kind": "button",
+   "via": "resumes_new"
+  },
+  {
+   "id": "railCvBtn",
+   "sel": "#railCvBtn",
+   "label": "Toggle Resume panel",
+   "key": "",
+   "page": "",
+   "kind": "button"
+  },
+  {
+   "id": "railBrowserBtn",
+   "sel": "#railBrowserBtn",
+   "label": "Toggle browser panel",
+   "key": "",
+   "page": "",
+   "kind": "button"
+  },
+  {
+   "id": "spTabCv",
+   "sel": "#spTabCv",
+   "label": "Resume",
+   "key": "",
+   "page": "",
+   "kind": "tab"
+  },
+  {
+   "id": "spTabBrowser",
+   "sel": "#spTabBrowser",
+   "label": "Browser",
+   "key": "",
+   "page": "",
+   "kind": "tab"
+  },
+  {
+   "id": "spDownload",
+   "sel": "#spDownload",
+   "label": "Download",
+   "key": "",
+   "page": "",
+   "kind": "link"
+  },
+  {
+   "id": "spClose",
+   "sel": "#spClose",
+   "label": "Close panel",
+   "key": "",
+   "page": "",
+   "kind": "button"
+  },
+  {
+   "id": "editToggle",
+   "sel": "#editToggle",
+   "label": "Edit",
+   "key": "choice.edit",
+   "page": "",
+   "kind": "button",
+   "via": "railCvBtn"
+  },
+  {
+   "id": "downloadBtn",
+   "sel": "#downloadBtn",
+   "label": "Download PDF",
+   "key": "",
+   "page": "",
+   "kind": "link",
+   "via": "railCvBtn"
+  },
+  {
+   "id": "acceptBtn",
+   "sel": "#acceptBtn",
+   "label": "Accept & Save",
+   "key": "",
+   "page": "",
+   "kind": "button",
+   "via": "railCvBtn"
+  },
+  {
+   "id": "applyBtn",
+   "sel": "#applyBtn",
+   "label": "Apply",
+   "key": "",
+   "page": "",
+   "kind": "button",
+   "via": "railCvBtn"
+  },
+  {
+   "id": "bbLeave",
+   "sel": "#bbLeave",
+   "label": "Back to my resume",
+   "key": "",
+   "page": "",
+   "kind": "button",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "bbBack",
+   "sel": "#bbBack",
+   "label": "Back",
+   "key": "",
+   "page": "",
+   "kind": "button",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "bbFwd",
+   "sel": "#bbFwd",
+   "label": "Forward",
+   "key": "",
+   "page": "",
+   "kind": "button",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "bbReload",
+   "sel": "#bbReload",
+   "label": "Reload",
+   "key": "",
+   "page": "",
+   "kind": "button",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "bbUrl",
+   "sel": "#bbUrl",
+   "label": "Website",
+   "key": "",
+   "page": "",
+   "kind": "box",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "bbResume",
+   "sel": "#bbResume",
+   "label": "Resume",
+   "key": "applyMode.resume",
+   "page": "",
+   "kind": "button",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "bbExternal",
+   "sel": "#bbExternal",
+   "label": "Open in browser",
+   "key": "",
+   "page": "",
+   "kind": "button",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "bbExpand",
+   "sel": "#bbExpand",
+   "label": "Use the whole screen",
+   "key": "applyMode.expand",
+   "page": "",
+   "kind": "button",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "amDrawerDl",
+   "sel": "#amDrawerDl",
+   "label": "Download",
+   "key": "applyMode.download",
+   "page": "popup:amDrawer",
+   "kind": "link",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "amDrawerClose",
+   "sel": "#amDrawerClose",
+   "label": "Close",
+   "key": "applyMode.close",
+   "page": "popup:amDrawer",
+   "kind": "button",
+   "via": "railBrowserBtn"
+  },
+  {
+   "id": "home_paste",
+   "sel": "",
+   "label": "Paste a job description or a link",
+   "key": "orb.tour.ptr.paste",
+   "page": "dashboard",
+   "kind": "curated",
+   "what": "Home's box for a job description or a link"
+  },
+  {
+   "id": "home_start",
+   "sel": "",
+   "label": "Start tailoring",
+   "key": "home.start",
+   "page": "dashboard",
+   "kind": "curated",
+   "what": "\"Start tailoring\" under Home's box"
+  },
+  {
+   "id": "jobs_sponsorship",
+   "sel": "",
+   "label": "Sponsorship filter",
+   "key": "orb.ptr.sponsor",
+   "page": "jobs",
+   "kind": "curated",
+   "what": "the Sponsorship filter on Jobs"
+  },
+  {
+   "id": "jobs_search",
+   "sel": "",
+   "label": "Search job title or company",
+   "key": "orb.ptr.search",
+   "page": "jobs",
+   "kind": "curated",
+   "what": "the search bar on Jobs (job title or company)"
+  },
+  {
+   "id": "jobs_tailor",
+   "sel": "",
+   "label": "Tailor & apply",
+   "key": "orb.ptr.tailor",
+   "page": "jobs",
+   "kind": "curated",
+   "what": "\"Tailor & apply\" (or \"Open resume\") on the job open on Jobs"
+  },
+  {
+   "id": "jobs_first",
+   "sel": "",
+   "label": "Click a job",
+   "key": "orb.ptr.pickJob",
+   "page": "jobs",
+   "kind": "curated",
+   "what": "the first job in the Jobs list, to open it"
+  },
+  {
+   "id": "resumes_new",
+   "sel": "",
+   "label": "Start from a template",
+   "key": "orb.ptr.template",
+   "page": "cvs",
+   "kind": "curated",
+   "what": "the templates on Resumes, to start a new resume"
+  },
+  {
+   "id": "resumes_download",
+   "sel": "",
+   "label": "Download",
+   "key": "cvs.download",
+   "page": "cvs",
+   "kind": "curated",
+   "what": "\"Download\" on the first resume in the list on Resumes"
+  },
+  {
+   "id": "resumes_open",
+   "sel": "",
+   "label": "Open a resume",
+   "key": "orb.ptr.openResume",
+   "page": "cvs",
+   "kind": "curated",
+   "what": "the first resume on Resumes, to open it on its own page"
+  },
+  {
+   "id": "tracker_add",
+   "sel": "",
+   "label": "Add a job by hand",
+   "key": "tracker.emptyAdd",
+   "page": "tracker",
+   "kind": "curated",
+   "what": "\"Add a job by hand\" on an empty Tracker (it opens Home's box)"
+  },
+  {
+   "id": "tracker_card",
+   "sel": "",
+   "label": "Click a job's card",
+   "key": "orb.ptr.pickCard",
+   "page": "tracker",
+   "kind": "curated",
+   "what": "the first card on the Tracker, to open its side panel"
+  },
+  {
+   "id": "tracker_status",
+   "sel": "",
+   "label": "Status",
+   "key": "tracker.statusCol",
+   "page": "tracker",
+   "kind": "curated",
+   "what": "the Status list in a card's side panel (moves the job)",
+   "via": "tracker_card"
+  },
+  {
+   "id": "tracker_draft",
+   "sel": "",
+   "label": "Draft an email",
+   "key": "tracker.emailDraft",
+   "page": "tracker",
+   "kind": "curated",
+   "what": "\"Draft an email\" in a card's side panel",
+   "via": "tracker_card"
+  },
+  {
+   "id": "tracker_remove",
+   "sel": "",
+   "label": "Remove from tracker",
+   "key": "tracker.removeFromTracker",
+   "page": "tracker",
+   "kind": "curated",
+   "what": "\"Remove from tracker\" in a card's side panel",
+   "via": "tracker_card"
+  },
+  {
+   "id": "interview_choice",
+   "sel": "",
+   "label": "Recorded or live",
+   "key": "orb.ptr.prepChoice",
+   "page": "prep",
+   "kind": "curated",
+   "what": "the choice of a recorded or a live interview on Interview prep"
+  },
+  {
+   "id": "interview_start",
+   "sel": "",
+   "label": "Start interview",
+   "key": "prep.startInterview",
+   "page": "prep",
+   "kind": "curated",
+   "what": "\"Start interview\" on an interview's setup page"
+  },
+  {
+   "id": "projects_ideas",
+   "sel": "",
+   "label": "Project ideas",
+   "key": "projects.ideasPageTitle",
+   "page": "projects",
+   "kind": "curated",
+   "what": "the project ideas on Projects"
+  },
+  {
+   "id": "projects_github",
+   "sel": "",
+   "label": "Connect GitHub",
+   "key": "projects.ghConnect",
+   "page": "projects",
+   "kind": "curated",
+   "what": "\"Connect GitHub\" on Projects"
+  },
+  {
+   "id": "settings_plan",
+   "sel": "",
+   "label": "Upgrade plan",
+   "key": "acct.upgradePlan",
+   "page": "menu",
+   "kind": "curated",
+   "what": "\"Upgrade plan\" (\"Manage plan\" on a plan) in the account menu"
+  },
+  {
+   "id": "settings_autofill",
+   "sel": "",
+   "label": "Apply setup",
+   "key": "setup.title",
+   "page": "settings:applying",
+   "kind": "curated",
+   "what": "\"Apply setup\" in Settings, Applying (the answers Autofill uses)"
+  },
+  {
+   "id": "settings_signout",
+   "sel": "",
+   "label": "Sign out of all job sites",
+   "key": "set.signoutTitle",
+   "page": "settings:applying",
+   "kind": "curated",
+   "what": "\"Sign out of all job sites\" in Settings, Applying"
+  },
+  {
+   "id": "browser_autofill",
+   "sel": "",
+   "label": "Autofill this page",
+   "key": "bb.fillHere",
+   "page": "",
+   "kind": "curated",
+   "what": "\"Autofill this page\" over a job's application in the app's browser (only when SCREEN shows it)"
+  }
+ ]
+}
