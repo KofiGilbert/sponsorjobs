@@ -3522,11 +3522,11 @@ function qsaSafe(sel, root) {
   // The choices to try for a how-did-you-hear answer, best first ([] = none: the person is asked).
   function heardChoices(answer, options) {
     if (!gn(answer)) return [];                // (2026-12-11) nothing saved: no choice is anyone's guess
+    if (HEARD_OTHER_RE.test(answer)) return otherSources(options);
     const same = sameSource(answer, options);
     if (same) return [same];
     // (2026-12-12, the owner) the SponsorJobs answer (planner.heard_other): no list names
     // SponsorJobs, so "Other", else the job-board or online choice (a category opens its own list)
-    if (HEARD_OTHER_RE.test(answer)) return otherSources(options);
     return genericSources(answer, options);
   }
   const HEARD_OTHER_RE = /^\W*(others?\b|sponsor ?jobs\b)/i;
@@ -3534,11 +3534,18 @@ function qsaSafe(sel, root) {
   // Board", "Other (please specify)", and a category's "Job Board - Other" / "Job Board: Other"
   const OTHER_ROW_RE = /^\W*others?\b|[-\u2013\u2014:/(]\s*others?\W*$/i;
   const otherRows = (options) => (options || []).filter((o) => gn(o) && OTHER_ROW_RE.test(String(o)));
+  // (2026-12-24, the owner) the choice that says SponsorJobs first; then "Other"; then a job board or
+  // online choice; a site-kind choice never names a site, a person or the employer (planner._NAMED_SOURCE)
+  const NAMED_SOURCE_RE = /indeed|linked ?in|glassdoor|zip ?recruiter|monster|handshake|\bdice\b|careerbuilder|simply ?hired|\bbuilt ?in\b|wellfound|angel ?list|google|facebook|twitter|instagram|tiktok|refer|recruiter|employee|friend|company|career (site|page)/i;
   function otherSources(options) {
     const opts = (options || []).filter((o) => gn(o));
-    const other = otherRows(opts);
-    const online = opts.filter((o) => !other.includes(o) && /\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b/i.test(String(o)));
-    return other.concat(online);
+    const sj = opts.filter((o) => /\bsponsor ?jobs\b/i.test(String(o)));
+    const other = otherRows(opts).filter((o) => !sj.includes(o));
+    const rest = opts.filter((o) => !sj.includes(o) && !other.includes(o));
+    const online = rest.filter((o) => /\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b/i.test(String(o)));
+    const kind = rest.filter((o) => !online.includes(o) && !NAMED_SOURCE_RE.test(String(o)) &&
+      /\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b/i.test(String(o)));
+    return sj.concat(other, online, kind);
   }
   const isHeardLabel = (label) => answerKeyForLabel(label) === "hear_about_us";
 

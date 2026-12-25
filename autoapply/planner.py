@@ -1073,6 +1073,11 @@ HEARD_TEXT = "SponsorJobs"
 # OTHER_ROW_RE (extension/autofill_core.js) is the same
 _OTHER_CHOICE = re.compile(r"^\W*others?\b|[-\u2013\u2014:/(]\s*others?\W*$", re.I)
 _ONLINE_CHOICE = re.compile(r"\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b", re.I)
+# a named site, a person or the employer's own: never the general choice
+_NAMED_SOURCE = re.compile(r"indeed|linked ?in|glassdoor|zip ?recruiter|monster|handshake|\bdice\b|careerbuilder|simply ?hired|"
+                           r"\bbuilt ?in\b|wellfound|angel ?list|google|facebook|twitter|instagram|tiktok|refer|recruiter|"
+                           r"employee|friend|company|career (site|page)", re.I)
+_SPONSORJOBS = re.compile(r"\bsponsor ?jobs\b", re.I)
 _BOARD_KIND = re.compile(r"\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b", re.I)
 
 
@@ -1087,6 +1092,10 @@ def heard_other(options) -> str | None:
     top = [o for o in opts if PATH_SEP not in o]
     if not top:
         return None
+    # (2026-12-24, the owner) the choice that says SponsorJobs, when a list has one, comes first
+    sj = next((o for o in opts if _SPONSORJOBS.search(o)), None)
+    if sj:
+        return sj
 
     def leaves(cat: str) -> list:
         return [o.split(PATH_SEP, 1)[1].strip() for o in opts if o.startswith(cat + PATH_SEP)]
@@ -1105,7 +1114,12 @@ def heard_other(options) -> str | None:
         pick = next((x for x in sub if _OTHER_CHOICE.search(x)), None) or next((x for x in sub if _ONLINE_CHOICE.search(x)), None)
         return other + PATH_SEP + pick if pick else other
     if not cat:
-        return None
+        # (2026-12-24, the owner) never the person's question: with no "Other", a general job board
+        # or online choice the list words its own way ("Online Job Posting", "Job search website")
+        general = [o for o in top if not _NAMED_SOURCE.search(o)]
+        cat = next((o for o in general if _ONLINE_CHOICE.search(o)), None) or next((o for o in general if _BOARD_KIND.search(o)), None)
+        if not cat:
+            return None
     pick = next((x for x in leaves(cat) if _ONLINE_CHOICE.search(x)), None)
     return cat + PATH_SEP + pick if pick else cat
 

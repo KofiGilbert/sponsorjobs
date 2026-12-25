@@ -25,14 +25,15 @@ const HOST = "jobs.brightwater.example";
 
 function setup(o) {
   o = o || {};
+  const Q = o.q || LEGAL_Q, OPTS = o.opts || ["Yes", "No"], ORIGIN = o.origin || "best_guess";
   const P = { url: "", vals: {}, clicks: [], sent: new Set(), acts: [] };
   const form = () => (/\/ssn\//.test(P.url)
     ? [`[5]<input type=text label="${SSN_Q}" value="${P.vals[5] ? "(filled)" : ""}" required>`]
     : /\/plain\//.test(P.url) ? []
-    : [`[3]<radio label="${LEGAL_Q}" option="Yes" checked=${P.vals[3] === "Yes"} required>`,
-       `[4]<radio label="${LEGAL_Q}" option="No" checked=${P.vals[3] === "No"} required>`]);
+    : [`[3]<radio label="${Q}" option="${OPTS[0]}" checked=${P.vals[3] === OPTS[0]} required>`,
+       `[4]<radio label="${Q}" option="${OPTS[1]}" checked=${P.vals[3] === OPTS[1]} required>`]);
   const view = () => ["URL: " + P.url, ...form(), "[9]<button>Submit application</button>"].join("\n");
-  const left = () => (/\/ssn\//.test(P.url) ? (P.vals[5] ? [] : [SSN_Q]) : /\/plain\//.test(P.url) ? [] : (P.vals[3] ? [] : [LEGAL_Q]));
+  const left = () => (/\/ssn\//.test(P.url) ? (P.vals[5] ? [] : [SSN_Q]) : /\/plain\//.test(P.url) ? [] : (P.vals[3] ? [] : [Q]));
   const wc = {
     getURL: () => P.url, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null, reload: () => {}, getZoomFactor: () => 1,
     navigationHistory: { canGoBack: () => false, goBack: () => {}, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: P.url }) },
@@ -56,7 +57,7 @@ function setup(o) {
       if (expr.includes("TailorAgent.act(")) {
         const a = JSON.parse(expr.slice(expr.indexOf("(") + 1, expr.lastIndexOf(")")));
         P.acts.push(Object.assign({ url: P.url }, a));
-        if (a.op === "click" && (a.index === 3 || a.index === 4)) P.vals[3] = a.index === 3 ? "Yes" : "No";
+        if (a.op === "click" && (a.index === 3 || a.index === 4)) P.vals[3] = a.index === 3 ? OPTS[0] : OPTS[1];
         if (a.op === "type") P.vals[a.index] = a.text;
         return { ok: true, note: "", changed: false };
       }
@@ -90,8 +91,8 @@ function setup(o) {
           const out = { ok: false, known: true, answers: {}, select: {}, origins: {}, reasons: {}, classes: {}, never: [], open: [] };
           for (const q of (b.questions || []).map((x) => x.question)) {
             if (q === SSN_Q) { if (b.auto_guess) out.never.push(q); else out.open.push(q); }
-            else if (q === LEGAL_Q && b.auto_guess) {
-              out.answers[q] = "No"; out.select[q] = "No"; out.origins[q] = "best_guess"; out.classes[q] = "legal";
+            else if (q === Q && (b.auto_guess || o.q)) {
+              out.answers[q] = OPTS[1]; out.select[q] = OPTS[1]; out.origins[q] = ORIGIN; out.classes[q] = o.q ? "common_sense" : "legal";
               out.reasons[q] = "most applicants are under no such agreement";
             } else out.open.push(q);
           }
@@ -99,7 +100,7 @@ function setup(o) {
         }
         if (b.no_wait) return { ok: false, id: b.id, reason: "parked" };
         const got = {};
-        for (const it of b.questions || []) got[it.question] = "No";
+        for (const it of b.questions || []) got[it.question] = OPTS[1];
         return { ok: true, id: b.id, answers: got, onPage: [] };
       }
       if (p === "/api/autoapply/agent/critic") return { ok: true, issues: [] };
@@ -162,6 +163,17 @@ const of = (posts, p) => posts.filter(([q]) => q === p).map(([, b]) => b);
     const real = asks.filter((b) => !b.known_only);
     assert(real.length >= 1 && real[0].questions.some((q) => q.question === LEGAL_Q), "Assisted asks the person " + JSON.stringify({ r, real }));
     assert(!s.progress.some((x) => x.answers && x.answers.rows.some((row) => row.from === "best_guess")), "and records no guess");
+  }
+  // ---- 5. (2026-12-24, the owner) how the person heard is never theirs: the engine's pick by its
+  //         rule goes on the page whatever its origin, and the person is never asked
+  {
+    const HEAR_Q = "How did you hear about this job?";
+    for (const origin of ["common_sense", "neutral", "best_guess"]) {
+      const s = setup({ mode: "assisted", q: HEAR_Q, opts: ["Employee referral", "Other"], origin });
+      const r = await s.agent.run(21, { url: `https://${HOST}/legal/21`, lane: "assisted", company: "Brightwater Freight" });
+      assert(s.P.acts.some((a) => a.op === "click" && a.index === 4), origin + ": the engine's Other went on the page " + JSON.stringify(s.P.acts));
+      assert(!of(s.posts, "/api/autoapply/agent/ask").some((b) => !b.known_only), origin + ": the person is never asked " + JSON.stringify(r));
+    }
   }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
