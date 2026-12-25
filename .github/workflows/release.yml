@@ -137,6 +137,14 @@ jobs:
           exe=dist/SponsorJobs/SponsorJobs; [ -f "$exe.exe" ] && exe="$exe.exe"
           "$exe" --selftest-https
 
+      # Every one of our own modules must load inside the frozen engine: v0.1.11 and v0.1.12 shipped
+      # without html.parser, and every message to Maud failed. Exit 1 = a module that cannot load.
+      - name: Check every part of the engine loads
+        shell: bash
+        run: |
+          exe=dist/SponsorJobs/SponsorJobs; [ -f "$exe.exe" ] && exe="$exe.exe"
+          "$exe" --selftest-imports
+
       # The frozen engine starts with no window and serves: started the way the desktop shell
       # starts it (TAILOR_SERVER_ONLY, a session token), it must answer /api/health and prove it
       # holds that token (/api/session/proof, the shell's own check). A throwaway data folder and
