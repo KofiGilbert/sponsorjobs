@@ -126,7 +126,9 @@ function sentVerdict(p, o) {
   const now = Number(o.now) || Date.now();
   const since = Number(o.since) || 0;
   const readyHost = String(o.host || "").toLowerCase().replace(/^www\./, "");
-  const pressed = !!at && at >= since - 1000 && now - at <= PAGE_AFTER_SUBMIT_MS;
+  // (2026-12-25) a press made while the app itself was at work on the page is never the person's
+  const appPress = typeof o.appPress === "function" && o.appPress(at);
+  const pressed = !!at && !appPress && at >= since - 1000 && now - at <= PAGE_AFTER_SUBMIT_MS;
   const ownSite = !readyHost || !host || siteOf(host) === siteOf(readyHost);
   if (!pressed || !ownSite) return null;
   if (p.success) return { how: "marker", phrase };
@@ -137,7 +139,7 @@ function sentVerdict(p, o) {
   // whatever was pressed before (2026-12-01).
   const active = p.active == null ? -1 : Number(p.active);
   if (p.home && !p.submitShown && active !== 0 && host && host === readyHost
-      && at && at >= since - 1000 && now - at <= HOME_AFTER_SUBMIT_MS) {
+      && at && !appPress && at >= since - 1000 && now - at <= HOME_AFTER_SUBMIT_MS) {
     return { how: "home", phrase };
   }
   return null;

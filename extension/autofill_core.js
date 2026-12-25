@@ -2062,7 +2062,11 @@ function qsaSafe(sel, root) {
         const cands = qsaSafe("label, legend, [class*='label'], [class*='question'], [class*='prompt']", grp)
           .filter((x) => !x.contains(el) && !qsaSafe("input, select, textarea", x).length
                          && precedes(x, el));
-        const l = cands[cands.length - 1];
+        // (2026-12-25, OpenArt on Ashby) the question's own <label>, never the help line under it
+        // ("ashby-application-form-question-description": "If you do not provide the city ...")
+        const real = cands.filter((x) => /^(LABEL|LEGEND)$/.test(tagOf(x)) && !HELP_CLASS.test(String(x.className || "")));
+        const plain = cands.filter((x) => !HELP_CLASS.test(String(x.className || "")));
+        const l = real[real.length - 1] || plain[plain.length - 1] || cands[cands.length - 1];
         if (l) out = labelText(l, el);
       }
     }
@@ -2073,6 +2077,7 @@ function qsaSafe(sel, root) {
     return out;
   }
   const GENERIC_FILE_RE = /^(attach|upload|browse|choose|select|add|drop|drag)\b[\w\s]{0,12}$/i;
+  const HELP_CLASS = /description|hint|help|instruction|sub-?text|caption/i;
   // The text a person SEES in a label: its label-ish heading when it wraps the control (Lever:
   // <label><div class="application-label">Full name</div><div><input></div></label>), else its
   // visible text without a wrapped <select>'s options or hidden status messages.
@@ -2589,6 +2594,11 @@ function qsaSafe(sel, root) {
   // each with a stable ref the executor targets. This is exactly what goes to the brain.
   // With {onlyEmpty: true} it lists just what is still blank after the recipe + label passes,
   // which is all the model-plan fallback should be asked about.
+  function yesNoMirror(el, rect) {
+    if (rect && rect.width > 0 && rect.height > 0 && shown(el)) return false;
+    const p = el.parentElement;
+    return !!p && qsaSafe(":scope > button[aria-pressed], :scope > [role='radio']", p).length >= 2;
+  }
   function extractForm(opts) {
     const onlyEmpty = !!(opts && opts.onlyEmpty);
     const fields = [];
@@ -2610,6 +2620,9 @@ function qsaSafe(sel, root) {
       // A box a person cannot see or reach: react-select's hidden "required" mirror input
       // (aria-hidden, opacity 0), and the classic honeypot. Never offered to the plan.
       if (raw !== "file" && raw !== "checkbox" && (el.getAttribute("aria-hidden") === "true" || !shown(el))) return;
+      // (2026-12-25, WHOOP / OpenAI on Ashby) a Yes/No question drawn as two pressed buttons keeps a
+      // hidden checkbox beside them: the buttons are the field (listed below as a widget), never the mirror
+      if (raw === "checkbox" && yesNoMirror(el, rect)) return;
       if (honeypot(el) || codeBox(el)) return;                              // a one-time code: the person's
       let label = rawLabel(el);
       if (!label && raw !== "file") return;                                  // need a question to answer
@@ -2734,6 +2747,35 @@ function qsaSafe(sel, root) {
       if (REQUIRED_CLASS.test(String(n.className || ""))) return true;
       if ([...n.children].some((c) => /^(LABEL|LEGEND)$/.test(c.tagName) && REQUIRED_CLASS.test(String(c.className || "")))) return true;
     }
+    return false;
+  }
+  // (2026-12-25) Required the way a WIDGET's page says it, where the attribute is not on the
+  // control itself: Ashby's Yes/No buttons and its city autocomplete (the question's <label> carries
+  // a CSS-module class "_required_f7cvd_91"), Workable's dropdowns (a "*" in its own span before the
+  // question, and the value kept in a hidden <input required> beside the box), "(MANDATORY)" at the
+  // end of the question. Only within the box that holds this one question (no other shown control).
+  const REQUIRED_CLASS_ANY = /(^|\s)_?(required|is-required|required-field|field-required|mandatory)(_[A-Za-z0-9_-]+)?(\s|$)/i;
+  const REQUIRED_WORDS = /\((required|mandatory)\)\s*[*\u2731]?\s*$/i;
+  function widgetRequired(el, label) {
+    try {
+      if (el.getAttribute("aria-required") === "true" || REQUIRED_MARK.test(label || "") || REQUIRED_WORDS.test(label || "")) return true;
+      const companion = (c) => c.getAttribute("aria-hidden") === "true" || c.getAttribute("tabindex") === "-1" || !boxShown(c);
+      for (let n = el, i = 0; n && n.nodeType === 1 && i < 5; n = n.parentElement, i++) {
+        if (n !== el) {
+          const other = qsaSafe("input:not([type=hidden]), select, textarea, [role='combobox'], [role='radiogroup'], [role='group']", n)
+            .some((c) => c !== el && !el.contains(c) && !c.contains(el) && !companion(c));
+          if (other) break;
+        }
+        if (n !== el && n.getAttribute("aria-required") === "true") return true;
+        if (REQUIRED_CLASS_ANY.test(String(n.className || ""))) return true;
+        for (const c of n.children) {
+          if (/^(LABEL|LEGEND)$/.test(c.tagName) && REQUIRED_CLASS_ANY.test(String(c.className || ""))) return true;
+          if (/^(LABEL|LEGEND)$/.test(c.tagName) && (REQUIRED_MARK.test(cleanText(c.textContent)) || REQUIRED_WORDS.test(cleanText(c.textContent)))) return true;
+        }
+        if (n !== el && qsaSafe("input[required]", n).some((c) => c !== el && companion(c))) return true;
+        if (n !== el && qsaSafe("span, strong, abbr, sup, b", n).some((x) => !x.children.length && /^\s*[*\u2731]\s*$/.test(x.textContent || ""))) return true;
+      }
+    } catch (e) { /* not required then */ }
     return false;
   }
   // The other checkboxes answering the same question (same name, or the same fieldset).
@@ -3692,12 +3734,43 @@ function qsaSafe(sel, root) {
     const a = canon(v), b = canon(label);
     return !!a && !!b && (a === b || a.includes(b) || b.includes(a));
   }
-  function typeQueries(text) {
+  function typeQueries(text, place) {
     const out = [];
-    for (const q of [String(text || "").trim(), String(text || "").split(",")[0].trim()]) {
+    const all = String(text || "").trim();
+    // (2026-12-25) a place: the whole address, then street and city, then city and state; never the
+    // street alone (LiveRamp's "5035 S East End Ave" brought up "East End, Cayman Islands")
+    const qs = place ? [all, place.street && place.cityRaw ? place.street + ", " + place.cityRaw : "",
+                        place.cityRaw ? [place.cityRaw, place.regionRaw].filter(Boolean).join(", ") : ""]
+                     : [all, all.split(",")[0].trim()];
+    for (const q of qs) {
       if (q && !out.includes(q)) out.push(q);
     }
     return out;
+  }
+  // (2026-12-25, LiveRamp on Ashby: "East End, Cayman Islands" for 5035 S East End Ave, Chicago) an
+  // address or location list's choice must name the person's own city: a choice that only shares a
+  // street word is another place. {street, city, region, cityRaw, regionRaw} for a place answer
+  // (a street address, or a "City, State" answer in an address / location / city box), else null.
+  const PLACE_LABEL = /\b(address|location|city|town|residence|reside|located|based|where (do )?you live)\b/i;
+  function placeWant(el, want) {
+    const text = String((want && want.text) || "").trim();
+    if (!text || !want || typeof want.score !== "function") return null;
+    const parts = text.split(",").map((x) => x.trim()).filter(Boolean);
+    if (parts.length < 2) return null;
+    const street = /^\d+[a-z]?\s+\S/i.test(parts[0]);
+    if (!street) {
+      let lab = "";
+      try { lab = rawLabel(el) || el.getAttribute("aria-label") || el.getAttribute("placeholder") || ""; } catch (e) { lab = ""; }
+      if (!PLACE_LABEL.test(lab)) return null;
+    }
+    const cityRaw = street ? parts[1] : parts[0];
+    const regionRaw = String((street ? parts[2] : parts[1]) || "").replace(/\b\d{5}(-\d{4})?\b/, "").trim();
+    if (!canon(cityRaw) || /\d/.test(cityRaw)) return null;
+    return { street: street ? parts[0] : "", city: canon(cityRaw), region: canon(regionRaw), cityRaw, regionRaw };
+  }
+  function placeOk(optText, place) {
+    const c = " " + canon(optText) + " ";
+    return c.includes(" " + place.city + " ");
   }
 
   // Open a combobox, find the best option (typing to filter when the list is long or loads as
@@ -3709,6 +3782,8 @@ function qsaSafe(sel, root) {
     if (over()) return { ok: false, why: "over-budget" };
     tick();
     const isInput = tagOf(el) === "INPUT";
+    const place = placeWant(el, want);
+    if (place) { const base = want.score; want = Object.assign({}, want, { score: (t) => (placeOk(t, place) ? base(t) : 0) }); }
     await openCombo(el);
     let best = await waitBest(el, want.score, isInput && want.text ? 400 : WIDGET_WAIT_MS, SETTLE_MS);
     // What the list showed before any typing: kept so the form read does not open it again, and
@@ -3719,7 +3794,7 @@ function qsaSafe(sel, root) {
       _comboOptions.set(el, first.map((o) => (o.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, MAX_CHOICES));
     }
     if (!best && isInput && want.text) {
-      for (const q of typeQueries(want.text)) {
+      for (const q of typeQueries(want.text, place)) {
         if (over()) break;
         const pop = ourPopupFor(el);
         setNativeValue((pop && popupSearchBox(pop)) || el, q);     // a popup has its own search box
@@ -4458,6 +4533,12 @@ function qsaSafe(sel, root) {
       const digits = (t) => String(t).replace(/\D+/g, "");
       ok = (digits(want).length >= 7 && digits(actual) === digits(want)) || gn(actual) === gn(want);
     }
+    // (2026-12-25, LiveRamp) a place that is not the person's city is never their answer, whatever
+    // words it shares with the street ("East End, Cayman Islands" for 5035 S East End Ave, Chicago)
+    if (ok && el) {
+      const pl = placeWant(el, { text: want, score: () => 0 });
+      if (pl && !placeOk(actual, pl)) ok = false;
+    }
     return { ok, actual };
   }
   // (2026-12-02: "63020511" passed for 6302051184) A TEXT box holds the answer only when it holds
@@ -5153,9 +5234,15 @@ function qsaSafe(sel, root) {
     if (!opts.length) return { list: false, waited: hints ? "suggests" : "plain" };
     // (2026-12-24, Smarsh on Lever) a remote list first shows what an earlier key found, or a
     // "Searching" row: the one that says the answer is waited for, a moment longer, never guessed
+    // (2026-12-25) a place suggestion must name the person's own city (placeWant)
+    const pl = placeWant(el, { text, score: () => 0 });
     const bestOf = (list) => {
       let b = null, top = 0;
-      for (const x of list) { const sc = suggestScore(cleanText(x.textContent || ""), text); if (sc > top) { top = sc; b = x; } }
+      for (const x of list) {
+        const t = cleanText(x.textContent || "");
+        if (pl && !placeOk(t, pl)) continue;
+        const sc = suggestScore(t, text); if (sc > top) { top = sc; b = x; }
+      }
       return b;
     };
     await sleep(150);                                // the list settles on the last key
@@ -5505,7 +5592,7 @@ function qsaSafe(sel, root) {
       el.setAttribute("data-tailor-widget", "combobox");
       fields.push({ ref, label: label.slice(0, 200), type: "select", widget: "combobox",
                     options: (_comboOptions.get(el) || []).slice(0, MAX_CHOICES),
-                    required: el.getAttribute("aria-required") === "true" || REQUIRED_MARK.test(rawLabel(el)) });
+                    required: widgetRequired(el, rawLabel(el)) });
     }
     for (const g of ariaRadioGroups()) {
       const q = widgetQuestion(g.box);
@@ -5516,7 +5603,7 @@ function qsaSafe(sel, root) {
       g.radios.forEach((r) => r.setAttribute("data-tailor-group", ref));
       fields.push({ ref, label: q.slice(0, 200), type: "radio", widget: "radio",
                     options: g.radios.map(rawText).filter(Boolean).slice(0, MAX_CHOICES),
-                    required: g.box.getAttribute("aria-required") === "true" });
+                    required: widgetRequired(g.box, q) });
     }
     for (const c of ariaCheckboxes()) {
       const label = cleanLabel(ariaLabelledText(c) || c.getAttribute("aria-label") || c.textContent || rawLabel(c));
@@ -8188,6 +8275,8 @@ function qsaSafe(sel, root) {
     if (t === "TEXTAREA") return "multi";
     if (t === "INPUT" && /^file$/i.test(el.type || "")) return "file";
     if (t === "SELECT" || isWidgetInput(el) || el.getAttribute("role") === "combobox" || /^(checkbox|radio)$/i.test(el.type || "")) return "choice";
+    // (2026-12-25, Ashby's Yes/No buttons) a group of pressed buttons, an ARIA checkbox: choices
+    if (/^(radio|checkbox)$/.test((el.getAttribute && el.getAttribute("data-tailor-widget")) || "")) return "choice";
     // (2026-12-03, Gartner: "Fill this, then press Enter" beside a Workday Yes/No select) a select
     // button is a choice
     if (listButton(el)) return "choice";
@@ -8398,6 +8487,10 @@ function qsaSafe(sel, root) {
     else if (tagOf(el) === "INPUT" && /^(checkbox|radio)$/i.test(el.type || "")) value = el.checked ? (cleanText(rawLabel(el) || "") || "checked") : "";
     else if (isWidgetInput(el) || el.getAttribute("role") === "combobox") value = shownChoice(el) || comboValue(el) || chosenPills(el).join(", ");
     else if (listButton(el)) value = buttonChoice(el);
+    else if (el.getAttribute("data-tailor-widget") === "radio") {
+      const on = qsaSafe("[role='radio'], button[aria-pressed]", el).find(isOn);
+      value = on ? cleanText(rawText(on) || "") : "";
+    } else if (el.getAttribute("data-tailor-widget") === "checkbox") value = el.getAttribute("aria-checked") === "true" ? "checked" : "";
     else value = String(el.value || "").trim();
     return { value: String(value || "").slice(0, 300), kind };
   }

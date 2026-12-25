@@ -1,0 +1,62 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply (Ashby application fixture)</title>
+<link rel="stylesheet" href="style.css">
+<style>._input_1svni_78 { display: none; }
+button[aria-pressed="true"] { background: #6059b2; color: #fff; }</style>
+</head>
+<body>
+<!-- Markup read from jobs.ashbyhq.com application forms on 2026-12-25 (WHOOP, OpenArt, LiveRamp):
+     each question in an "ashby-application-form-field-entry", its <label> marked required only by a
+     CSS-module class ("_required_f7cvd_91"), Yes/No questions as two aria-pressed buttons with a
+     hidden checkbox, the question's help line in a description box under the label. Field labels
+     only; no page text. -->
+<h1>Senior Analyst</h1>
+<form id="application-form" onsubmit="return false">
+  <div class="_fieldEntry_1jxsh_28 ashby-application-form-field-entry">
+    <label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1jxsh_42 ashby-application-form-question-title" for="_systemfield_name">Name</label>
+    <input id="_systemfield_name" name="_systemfield_name" required type="text" placeholder="Type here...">
+  </div>
+  <div class="_fieldEntry_1jxsh_28 ashby-application-form-field-entry">
+    <label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1jxsh_42 ashby-application-form-question-title" for="_systemfield_email">Email</label>
+    <input id="_systemfield_email" name="_systemfield_email" required type="email" placeholder="hello@example.com...">
+  </div>
+  <div class="_fieldEntry_1jxsh_28 ashby-application-form-field-entry">
+    <label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1jxsh_42 ashby-application-form-question-title" for="q-spons">Will you now or in the future require visa sponsorship for employment?</label>
+    <div role="group" id="spons" class="_container_1svni_28 _yesno_1jxsh_149 ashby-application-form-input-yesno">
+      <button class="_option_1svni_32 ashby-application-form-input-yesno-option" type="button" aria-pressed="false" data-option="yes">Yes</button>
+      <button class="_option_1svni_32 ashby-application-form-input-yesno-option" type="button" aria-pressed="false" data-option="no">No</button>
+      <input type="checkbox" class="_input_1svni_78" tabindex="-1" name="q-spons"></div>
+  </div>
+  <div class="_fieldEntry_1jxsh_28 ashby-application-form-field-entry">
+    <label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1jxsh_42 ashby-application-form-question-title" for="q-office">4 days in office expectation</label>
+    <div class="_description_1jxsh_48 ashby-application-form-question-description"><p>This is a hybrid role, working out of our Boston, MA office 4 days per week. Does this setup align to the working environment you are seeking?</p></div>
+    <div role="group" id="office" class="_container_1svni_28 _yesno_1jxsh_149 ashby-application-form-input-yesno">
+      <button class="_option_1svni_32 ashby-application-form-input-yesno-option" type="button" aria-pressed="false" data-option="yes">Yes</button>
+      <button class="_option_1svni_32 ashby-application-form-input-yesno-option" type="button" aria-pressed="false" data-option="no">No</button>
+      <input type="checkbox" class="_input_1svni_78" tabindex="-1" name="q-office"></div>
+  </div>
+  <div class="_fieldEntry_1jxsh_28 ashby-application-form-field-entry">
+    <label class="_heading_f7cvd_52 _label_1jxsh_42 ashby-application-form-question-title" for="q-ref">Were you referred by a current employee?</label>
+    <div role="group" id="referred" class="_container_1svni_28 _yesno_1jxsh_149 ashby-application-form-input-yesno">
+      <button class="_option_1svni_32 ashby-application-form-input-yesno-option" type="button" aria-pressed="false" data-option="yes">Yes</button>
+      <button class="_option_1svni_32 ashby-application-form-input-yesno-option" type="button" aria-pressed="false" data-option="no">No</button>
+      <input type="checkbox" class="_input_1svni_78" tabindex="-1" name="q-ref"></div>
+  </div>
+  <button type="submit" class="ashby-application-form-submit-button">Submit Application</button>
+</form>
+<script>
+  // Ashby's Yes/No: a press sets aria-pressed on that button (and clears its partner) a tick later
+  for (const g of document.querySelectorAll(".ashby-application-form-input-yesno")) {
+    for (const b of g.querySelectorAll("button")) {
+      b.addEventListener("click", () => setTimeout(() => {
+        for (const o of g.querySelectorAll("button")) o.setAttribute("aria-pressed", o === b ? "true" : "false");
+        g.querySelector("input").checked = b.dataset.option === "yes";
+      }, 20));
+    }
+  }
+  window.fxState = () => {
+    const pick = (id) => { const b = document.querySelector("#" + id + " button[aria-pressed='true']"); return b ? b.textContent.trim() : ""; };
+    return { spons: pick("spons"), office: pick("office"), referred: pick("referred") };
+  };
+</script>
+</body></html>

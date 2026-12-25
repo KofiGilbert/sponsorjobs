@@ -207,6 +207,52 @@ const CLICK_PROBE_JS = `(() => {
            filledNow: c.filled, fieldsNow: c.fields };
 })()`;
 
+// ------------------------------------------------------------------ the app's own presses
+// (2026-12-25, Outreach on Lever and BioMarin on Jobvite marked Applied with nothing sent) The
+// press notes count a trusted press on a Submit-like control, and the app's OWN presses are
+// trusted too: the walk and the finish press "Apply for this job", "Continue to apply", "Confirm"
+// through the DevTools protocol, and the engine clicks buttons in the page. A press made while the
+// app was at work on the page (``driving``) is never the person's Submit, in any watch: only the
+// person's own press, with the app idle, can make a send. Kept as time spans, because the page's
+// note of a press is read seconds after it happened. The page stamps a press when it is
+// dispatched, before the app's own await returns, so a span needs no margin after its end (the
+// person may press the site's Submit the moment the bar says Ready to send).
+const DRIVE_BEFORE_MS = 200;
+const DRIVE_AFTER_MS = 0;
+const _drive = [];                    // [{from, to}] newest last; to = 0 while it lasts
+const _driveBy = new Set();           // who is at work now ("fill", "agent")
+const _turnBy = new Set();            // who is waiting on the person now (the on-page questions)
+const _busy = () => _driveBy.size > 0 && _turnBy.size === 0;
+function _set(t, fn) {
+  const was = _busy();
+  fn();
+  const now = _busy();
+  if (now && !was) { _drive.push({ from: t, to: 0 }); if (_drive.length > 200) _drive.splice(0, _drive.length - 200); }
+  else if (!now && was && _drive.length) _drive[_drive.length - 1].to = t;
+  return now;
+}
+function driving(who, on, at) {
+  const k = String(who || "app");
+  return _set(Number(at) || Date.now(), () => { if (on) _driveBy.add(k); else _driveBy.delete(k); });
+}
+// The app stops and waits for the person (its questions answered on the page itself): their own
+// Submit there is theirs, even inside a run.
+function personTurn(who, on, at) {
+  const k = String(who || "person");
+  return _set(Number(at) || Date.now(), () => { if (on) _turnBy.add(k); else _turnBy.delete(k); });
+}
+// Was the app at work on the page at this moment (ms)?
+function drivenAt(ms) {
+  const t = Number(ms) || 0;
+  if (!t) return false;
+  for (let i = _drive.length - 1; i >= 0; i--) {
+    const d = _drive[i];
+    if (t >= d.from - DRIVE_BEFORE_MS && (!d.to || t <= d.to + DRIVE_AFTER_MS)) return true;
+  }
+  return false;
+}
+function resetDriving() { _drive.length = 0; _driveBy.clear(); _turnBy.clear(); }
+
 // ---------------------------------------------------------------------------- the detector
 
 // o: {now() -> ms, onFire(result), onAsk(ask), onProblem(problem)}.
@@ -219,6 +265,8 @@ const CLICK_PROBE_JS = `(() => {
 function createDetector(o) {
   o = o || {};
   const now = o.now || (() => Date.now());
+  // a press made while the app itself was at work on the page is never the person's (drivenAt)
+  const appPress = typeof o.appPress === "function" ? o.appPress : drivenAt;
   const fired = new Set();          // record keys announced this session
   let cur = null;
 
@@ -274,6 +322,7 @@ function createDetector(o) {
   // to have come first (the replay suite caught the Instacart post being dropped this way).
   function onClick(st, at, filled, where) {
     if (!at || at <= st.clickAt) return;
+    if (appPress(at)) return;
     if (st.armedAt && at < st.armedAt - PRE_ARM_MS) return;
     st.clickAt = at;
     st.clickFilled = Number(filled) || 0;
@@ -329,7 +378,7 @@ function createDetector(o) {
       case "probe": {
         // a page or frame's CLICK_PROBE_JS answer: a new click, and whether the form went blank
         if (s.clickAt) onClick(st, Number(s.clickAt), s.filledAtClick, where);
-        if (!afterClick(st) || !s.clickAt || Number(s.clickAt) < st.clickAt) break;
+        if (!afterClick(st) || !s.clickAt || Number(s.clickAt) !== st.clickAt) break;
         const before = Number(s.filledAtClick) || 0;
         const gone = Number(s.fieldsNow) === 0;
         if (before >= MIN_FILLED && (gone || Number(s.filledNow) === 0)) add(st, { kind: "form-reset", gone, where: site });
@@ -435,5 +484,5 @@ function onSignal(cb) { _watchers.add(cb); return () => _watchers.delete(cb); }
 module.exports = {
   WEIGHT, FIRE_AT, CLICK_WINDOW_MS, MIN_FILLED, CLICK_PROBE_JS,
   siteOf, pathShape, classifyRequest, classifyAny, labelOf, combine, createDetector,
-  configure, signal, onSignal, shared,
+  configure, signal, onSignal, shared, driving, personTurn, drivenAt, resetDriving,
 };

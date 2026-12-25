@@ -47,7 +47,11 @@ _OPTIN = re.compile(
     r"|\btalent (community|network|pool)\b|\btext me\b|\bsms (policy|messages?|updates?|notifications?|alerts?)\b"
     r"|\bsubscribe\b|\bopt[- ]?in to (receive|text|sms|marketing|communications?|e-?mails?)\b"
     r"|\b(texts?|text messages?|sms) (about|regarding|for) (my |this |your )?(application|candidacy|interview)"
-    r"|\b(can|may) we (text|sms) you\b|\b(can|may) we send you (texts?|text messages?|sms|marketing|newsletters?)\b", re.I)
+    r"|\b(can|may) we (text|sms) you\b|\b(can|may) we send you (texts?|text messages?|sms|marketing|newsletters?)\b"
+    # (2026-12-25, BioMarin on Jobvite) a consent named by its channel alone: "SMS Text Message
+    # Consent", "Text message opt-in", "Consent to receive SMS"
+    r"|\b(sms|text|texting|text messag(e|es|ing)|mobile messag(e|es|ing)|whats ?app)( text)?( messag(e|es|ing))? (consent|opt[- ]?in|permission|authori[sz]ation)\b"
+    r"|\bconsent to (receiv\w* )?(sms|texts?|text messages?)\b", re.I)
 # A question that only mentions a channel but asks something else ("Phone number (we may text you)",
 # "Preferred method of contact").
 _NOT_OPTIN = re.compile(r"\b(phone|mobile|cell) (number|no\.?)\b|preferred (method|way|mode) of contact"

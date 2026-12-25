@@ -707,6 +707,9 @@ function createAgent(deps) {
   const parked = new Map();
   let paneEpoch = 0;
   let batchOn = null;                 // { stop } while a batch runs: resumes wait behind it
+  // (2026-12-25) the agent's own work on the page, for the sent detector: a press the page noted
+  // while it ran is the agent's, never the person's Submit (sent_detect.js drivenAt)
+  const driveNote = () => { try { require("./sent_detect").driving("agent", !!current || !!batchOn); } catch (e) { /* fine */ } };
 
   // The live activity feed of each record's latest run (createFeed), sent with every progress
   // line so the bar can show the step and the timeline. ``lastMsg``: a feed-only update repeats
@@ -958,13 +961,17 @@ function createAgent(deps) {
   // (2026-12-24) When the person last pressed a send-type button on this page or an earlier
   // page of the same site (ms, 0 for none), from both press notes: the site-watch's
   // (sent_watch.js) and the sent detector's (sent_detect.js). Reading them arms them.
+  // (2026-12-25, Outreach on Lever) a press noted while the app itself was at work on the page (its
+  // own "Apply for this job", "Confirm") is never the person's: only their own press counts.
   async function pressNote(wc) {
     const real = (wc && wc.__real) || wc;
+    const sd = require("./sent_detect");
+    const own = (t) => { const n = Number(t) || 0; return n && !sd.drivenAt(n) ? n : 0; };
     let at = 0;
-    try { const p = await sentProbe(wc); at = Math.max(at, Number(p && p.clickedAt) || 0); } catch (e) { /* the page is changing */ }
+    try { const p = await sentProbe(wc); at = Math.max(at, own(p && p.clickedAt)); } catch (e) { /* the page is changing */ }
     try {
-      const q = await guard(real.executeJavaScript(require("./sent_detect").CLICK_PROBE_JS, true), 6000, "press note");
-      at = Math.max(at, Number(q && q.clickAt) || 0);
+      const q = await guard(real.executeJavaScript(sd.CLICK_PROBE_JS, true), 6000, "press note");
+      at = Math.max(at, own(q && q.clickAt));
     } catch (e) { /* the page is changing */ }
     return at;
   }
@@ -997,7 +1004,8 @@ function createAgent(deps) {
       if (!live() || Date.now() - w.since > READY_WATCH_MS) { if (readyWatch === w) disarmReadyWatch(); return false; }
       w.busy = true;
       try {
-        const seen = sentVerdict(await sentProbe(wc), { host: w.host, since: w.since, now: Date.now() });
+        const seen = sentVerdict(await sentProbe(wc), { host: w.host, since: w.since, now: Date.now(),
+                                                         appPress: require("./sent_detect").drivenAt });
         if (!seen || !live()) return false;
         await sentByPerson(recordId, wc, w.url, seen);
         return true;
@@ -1889,6 +1897,7 @@ function createAgent(deps) {
   async function handleTerms(wc, run, loose) {
     let items = [];
     try { items = (await wc.executeJavaScript(`window.TailorAgent.termsItems(${loose ? "true" : "false"})`, true)) || []; } catch (e) { items = []; }
+    if (!Array.isArray(items)) items = [];
     let accepted = 0;
     // (2026-12-10, Walmart's email page) the saved "always accept" counts on application form pages
     // only: never on an email-first, sign-in or create-account page, whose box is the person's
@@ -1917,6 +1926,7 @@ function createAgent(deps) {
         const body = { record_id: run.recordId, title, url, kind: it.kind, company: run.company };
         const first = await deps.postApp("/api/autoapply/agent/terms", Object.assign({ check_only: true }, body)).catch(() => null);
         if (first && first.decision === "accept") via = first.via || "always";
+        else if (run.standingOnly) return { accepted, notStanding: true };   // Autofill never asks here
         else {
           const id = Math.random().toString(16).slice(2, 10);
           const question = (first && first.question) || termsQuestion(run.company, title);
@@ -2054,6 +2064,20 @@ function createAgent(deps) {
     }
     return { accepted };
   }
+  // (2026-12-25, PayPal on Eightfold) Autofill's own walk stopped at the site's terms window (its
+  // "Data Privacy Agreement" with I Agree, before a single box was filled): under the person's
+  // standing yes to a site's required terms (the memory page's "What I may do for you", on by
+  // default, PR #533) the window's own agree button is pressed in sight, exactly as the agent's
+  // run does, and the walk carries on. Without that standing yes nothing is pressed and nothing is
+  // asked here: the stop stays the person's. Never a cookie banner or a marketing box (termsItems).
+  async function acceptStandingTerms(wc0, recordId, company) {
+    const wc = (wc0 && wc0.__real) || wc0;
+    if (!wc || (wc.isDestroyed && wc.isDestroyed()) || current) return { accepted: 0 };
+    try { await ensureScripts(wc); } catch (e) { return { accepted: 0 }; }
+    const run = { recordId, company: String(company || ""), termsTries: new Map(), termsOk: new Map(), accepted: [],
+                  st: { stop: false }, batch: true, standingOnly: true, parkInfo: () => null };
+    try { return await handleTerms(wc, run); } catch (e) { dlog("terms", "standing accept failed: " + String(e && e.message || e)); return { accepted: 0 }; }
+  }
   async function pressEscape(wc) {
     const release = deps.acquireDebugger(wc);
     if (!release) return false;
@@ -2119,7 +2143,7 @@ function createAgent(deps) {
     if (!decision.fill) { deps.openInPane(applyUrl); return { ok: false, reason: "fill-by-hand" }; }
 
     const st = { recordId, stop: false, disarmSigning: () => {}, finish: !!opts.finish };
-    current = st;
+    current = st; driveNote();
     disarmReadyWatch();                       // the pane is this run's now
     // The live feed: a fresh one per run; a parked job carrying on keeps its timeline.
     const fkey = String(recordId);
@@ -2421,6 +2445,9 @@ function createAgent(deps) {
           }
         }
       };
+      // (2026-12-25) while the person answers on the page the app waits: their own Submit press
+      // there is theirs (sent_detect.js drivenAt)
+      try { require("./sent_detect").personTurn("guide", true); } catch (e) { /* fine */ }
       try {
         for (let i = 0; i < n && !(r && r.ok); i++) {
           const d = open[i];
@@ -2513,6 +2540,7 @@ function createAgent(deps) {
         }
       } finally {
         st.guide = null;
+        try { require("./sent_detect").personTurn("guide", false); } catch (e) { /* fine */ }
         await unlight();
       }
       // (2026-11-26, the owner) the person answered every field on the page: the pointer goes to
@@ -2616,7 +2644,7 @@ function createAgent(deps) {
     const finish = (res, keepPointer) => {
       if (res && typeof res === "object") { res.did = did.slice(); res.replies = replies.slice(); }
       if (fr) { fr.close(); fr = null; }
-      disarmSigning(); current = null;
+      disarmSigning(); current = null; driveNote();
       // the drawn pointer goes with the run (``keepPointer``: it stays on the form the person fills)
       if (!keepPointer && wcNow && !wcNow.isDestroyed()) wcNow.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null);
       return res;
@@ -4155,6 +4183,13 @@ function createAgent(deps) {
 
         // 4. done?
         const done = reply.done;
+        // (2026-12-25) the model's word alone never makes a send: only the person's own Submit press
+        // this run (the app never presses Submit on an Autofill finish, and a press made while the
+        // app was at work is not theirs). Without it the page is treated as ready; nothing is marked
+        if (done && done.outcome === "submitted" && !((await pressNote(wc)) >= startedAt * 1000 - 1000)) {
+          dlog("not-sent", "the model said submitted with no Submit press by the person: " + String(url).slice(0, 120));
+          done.outcome = "ready_to_submit";
+        }
         if (done && done.outcome === "ready_to_submit") {
           // (Section 14) Deterministic first: a sign-in page, a password box or a page with no
           // Submit control is never the review page, whatever the model said.
@@ -5237,7 +5272,7 @@ function createAgent(deps) {
     const list = (jobs || []).filter((j) => j && j.recordId != null && /^https?:/i.test(j.url || ""));
     if (!list.length) return { ok: false, reason: "empty" };
     const quiet = !!(o && o.quiet);
-    const b = batchOn = { stop: false, quiet };
+    const b = batchOn = { stop: false, quiet }; driveNote();
     if (quiet && deps.setQuiet) deps.setQuiet(true);
     const results = [];
     for (let i = 0; i < list.length; i++) {
@@ -5264,7 +5299,7 @@ function createAgent(deps) {
       + (b.fatal ? " " + b.fatal : "")
       + (parkedN ? " Answer them in Auto-apply, Needs you, and I carry on with each one." : "");
     progress(null, "batch-done", msg, { batch: { results: results.length, ready: readyN, sent: sentN, parked: parkedN, closed: closedN, aside: asideN, stopped: stoppedN, fatal: b.fatal || "" } });
-    batchOn = null;
+    batchOn = null; driveNote();
     endQuiet();
     if (parkedN) startPolling();
     setTimeout(() => { pollParked().catch(() => {}); }, 50);
@@ -5385,7 +5420,7 @@ function createAgent(deps) {
       if (chosen.length) deps.postApp("/api/autoapply/agent/ready", { record_id: recordId, answers_only: true, agent_answers: chosen, guessed, guessed_legal: guessedLegal }).catch(() => null);
       if (fd) fd.push("send", "Sending", "your application", { detail: said });
       progress(recordId, "running", "Sending" + (said ? ". " + said : ""), { step });
-      current = null;
+      current = null; driveNote();
       // ``by``: the shell pressed Submit with nobody there (the verified allowlist, Auto mode);
       // the person's own Send on a re-filled job stays theirs.
       return send(recordId, undefined, auto && opts.mode !== "resend" ? "auto" : "");
@@ -5415,7 +5450,7 @@ function createAgent(deps) {
              + "Ready to send. " + (said ? said + " " : "") + (notedLine ? notedLine + " " : "")
              + (opts.finish ? "Check it, then click Submit on the site." : "Check it, then press Send."),
              { step, ready: true, accepted: (accepted || []).slice(), noted: notes, letter: !!(wrote && wrote.letter), answers, finish: !!opts.finish });
-    current = null;
+    current = null; driveNote();
     armReadyWatch(recordId, wc);
     setTimeout(() => { pollParked().catch(() => {}); }, 50);     // a parked job may be waiting its turn
     return { ok: true, ready: true, steps: step };
@@ -5457,7 +5492,7 @@ function createAgent(deps) {
     if (current || batchOn) return { ok: false, reason: "busy" };
     const list = (jobs || []).filter((j) => j && j.recordId != null && /^https?:/i.test(j.url || ""));
     if (!list.length) return { ok: false, reason: "empty" };
-    const b = batchOn = { stop: false, sendAll: true };
+    const b = batchOn = { stop: false, sendAll: true }; driveNote();
     const results = [];
     let captcha = null;
     try {
@@ -5475,7 +5510,7 @@ function createAgent(deps) {
         if (r.reason === "captcha" || r.kind === "captcha" || r.blocker === "captcha") { captcha = j; break; }
       }
     } finally {
-      batchOn = null;
+      batchOn = null; driveNote();
     }
     const sent = results.filter((r) => r.submitted).length;
     const left = list.length - sent;
@@ -5555,7 +5590,7 @@ function createAgent(deps) {
   const readyList = (recordId) => { const r = ready.get(recordId) || ready.get(Number(recordId)) || ready.get(String(recordId)); return (r && r.answers) || null; };
   const busy = () => !!(current || batchOn);
 
-  return { run, batch, send, sendAll, stop, guideNext, isReady, readyList, busy, pollParked, continueParked, startPolling, sentSeen, MAX_STEPS,
+  return { run, batch, send, sendAll, stop, guideNext, isReady, readyList, busy, pollParked, continueParked, startPolling, sentSeen, acceptStandingTerms, MAX_STEPS,
            quiet: () => !!(batchOn && batchOn.quiet),
            _test: { askLong, parked, epoch: () => paneEpoch, feeds, guard, readyWatch: () => readyWatch, handleTerms } };
 }

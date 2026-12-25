@@ -4,6 +4,9 @@
 "use strict";
 const path = require("path");
 const { createAgent, reviewSig } = require(path.join(__dirname, "..", "..", "shell-electron", "agent.js"));
+// (2026-12-25) a press made while the app is at work is never the person's (sent_detect.js
+// drivenAt): the fake Submit press below stands for the person's own, made in their turn
+require(path.join(__dirname, "..", "..", "shell-electron", "sent_detect.js")).personTurn("test-person", true);
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
 function fakeWc(url) {

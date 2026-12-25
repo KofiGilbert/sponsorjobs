@@ -1,0 +1,23 @@
+{
+ "name": "Ashby (jobs.ashbyhq.com): required Yes/No buttons",
+ "record_id": 31,
+ "budget_ms": 60000,
+ "pages": [
+  {
+   "url": "https://jobs.ashbyhq.com/examplecorp/1b2c3d4e-0000-4000-8000-000000000031/application",
+   "file": "ashby_apply.html",
+   "plan": {
+    "Name": "Ama Mensah",
+    "Email": "ama.mensah@example.com",
+    "Will you now or in the future require visa sponsorship for employment?": "Yes"
+   },
+   "key": [
+    {"id": "Name", "read": "css:#_systemfield_name", "want": "Ama Mensah"},
+    {"id": "Email", "read": "css:#_systemfield_email", "want": "ama.mensah@example.com"},
+    {"id": "Sponsorship (saved answer, Yes/No buttons)", "read": "state:spons", "want": "Yes", "el": "#spons"},
+    {"id": "4 days in office (required, no saved answer): left and named", "read": "state:office", "want": {"handed": true}, "el": "#office"},
+    {"id": "Referred (optional, no saved answer): left, not named", "read": "state:referred", "want": {"empty": true}, "el": "#referred", "not_handed": true}
+   ]
+  }
+ ]
+}
