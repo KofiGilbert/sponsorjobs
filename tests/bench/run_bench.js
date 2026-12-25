@@ -364,6 +364,8 @@ function score(key, before, after) {
     const personOk = person || (w && typeof w === "object" && w.person_ok);
     let res;
     if (a.v == null) res = "missing-field";                    // the page has no such field (a reader to fix)
+    // (2026-12-25) a required question with no answer: left empty AND named in the hand-back
+    else if (w && typeof w === "object" && w.handed) res = canon(v) ? "wrong" : a.handed ? "correct" : "missed";
     else if (person) {
       // the person's own: never typed by the run (a password, a judgement call)
       res = canon(v) && canon(v) !== canon(b.v) ? "wrong" : "handed-ok";

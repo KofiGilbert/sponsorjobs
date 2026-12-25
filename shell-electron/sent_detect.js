@@ -207,6 +207,38 @@ const CLICK_PROBE_JS = `(() => {
            filledNow: c.filled, fieldsNow: c.fields };
 })()`;
 
+// ------------------------------------------------------------------ the app's own presses
+// (2026-12-25, Outreach on Lever and BioMarin on Jobvite marked Applied with nothing sent) The
+// press notes count a trusted press on a Submit-like control, and the app's OWN presses are
+// trusted too: the walk and the finish press "Apply for this job", "Continue to apply", "Confirm"
+// through the DevTools protocol. Every Input command the app sends there is noted here as a time
+// span (main.js markInputOf), and a press the page stamped inside one, give or take a moment, is
+// the app's, never the person's Submit, in any watch. The person's own presses (with the mouse, or
+// passed through Maud's window) never go through those commands, so they always count, even while
+// the app is still at work on the page.
+const APP_INPUT_MARGIN_MS = 250;
+const APP_INPUT_OPEN_MS = 10000;       // a command that never answered: its span ends here
+const _appInput = [];                  // [{from, to}] newest last; to = 0 while the command runs
+// One Input command starts (returns its end(), called when it is answered).
+function appInput(at) {
+  const span = { from: Number(at) || Date.now(), to: 0 };
+  _appInput.push(span);
+  if (_appInput.length > 400) _appInput.splice(0, _appInput.length - 400);
+  return (t) => { span.to = Number(t) || Date.now(); };
+}
+// Did the app itself press at this moment (ms)?
+function drivenAt(ms) {
+  const t = Number(ms) || 0;
+  if (!t) return false;
+  for (let i = _appInput.length - 1; i >= 0; i--) {
+    const d = _appInput[i];
+    const to = d.to || d.from + APP_INPUT_OPEN_MS;
+    if (t >= d.from - APP_INPUT_MARGIN_MS && t <= to + APP_INPUT_MARGIN_MS) return true;
+  }
+  return false;
+}
+function resetDriving() { _appInput.length = 0; }
+
 // ---------------------------------------------------------------------------- the detector
 
 // o: {now() -> ms, onFire(result), onAsk(ask), onProblem(problem)}.
@@ -219,6 +251,8 @@ const CLICK_PROBE_JS = `(() => {
 function createDetector(o) {
   o = o || {};
   const now = o.now || (() => Date.now());
+  // a press made while the app itself was at work on the page is never the person's (drivenAt)
+  const appPress = typeof o.appPress === "function" ? o.appPress : drivenAt;
   const fired = new Set();          // record keys announced this session
   let cur = null;
 
@@ -274,6 +308,7 @@ function createDetector(o) {
   // to have come first (the replay suite caught the Instacart post being dropped this way).
   function onClick(st, at, filled, where) {
     if (!at || at <= st.clickAt) return;
+    if (appPress(at)) return;
     if (st.armedAt && at < st.armedAt - PRE_ARM_MS) return;
     st.clickAt = at;
     st.clickFilled = Number(filled) || 0;
@@ -329,7 +364,7 @@ function createDetector(o) {
       case "probe": {
         // a page or frame's CLICK_PROBE_JS answer: a new click, and whether the form went blank
         if (s.clickAt) onClick(st, Number(s.clickAt), s.filledAtClick, where);
-        if (!afterClick(st) || !s.clickAt || Number(s.clickAt) < st.clickAt) break;
+        if (!afterClick(st) || !s.clickAt || Number(s.clickAt) !== st.clickAt) break;
         const before = Number(s.filledAtClick) || 0;
         const gone = Number(s.fieldsNow) === 0;
         if (before >= MIN_FILLED && (gone || Number(s.filledNow) === 0)) add(st, { kind: "form-reset", gone, where: site });
@@ -435,5 +470,5 @@ function onSignal(cb) { _watchers.add(cb); return () => _watchers.delete(cb); }
 module.exports = {
   WEIGHT, FIRE_AT, CLICK_WINDOW_MS, MIN_FILLED, CLICK_PROBE_JS,
   siteOf, pathShape, classifyRequest, classifyAny, labelOf, combine, createDetector,
-  configure, signal, onSignal, shared,
+  configure, signal, onSignal, shared, appInput, drivenAt, resetDriving,
 };

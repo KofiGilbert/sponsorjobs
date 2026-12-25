@@ -1267,7 +1267,10 @@ function markInputOf(dbg) {
   owner.sendCommand = function (method, params, ...rest) {
     if (!/^Input\./.test(String(method || ""))) return send.call(this, method, params, ...rest);
     markAppInput();
-    return Promise.resolve(send.call(this, method, params, ...rest)).finally(markAppInput);
+    // (2026-12-25) the app's own press is never the person's Submit (sent_detect.js drivenAt)
+    let done = null;
+    try { done = sentDetect.appInput(); } catch (e) { done = null; }
+    return Promise.resolve(send.call(this, method, params, ...rest)).finally(() => { markAppInput(); if (done) done(); });
   };
 }
 // {active, why}: the person is working on the pane's page (keys or presses of their own in the last
@@ -1683,16 +1686,10 @@ async function attachViaChooser(wc, filePath, label) {
   return ok;
 }
 
-// A wall we are NOT allowed to walk through (CLAUDE.md 7): a captcha or a sign-in gate is
-// the site saying it does not want an automated submission. Detected so the apply path can
-// stop and hand back to the person, never so it can try to get around it.
-const WALL_JS = `(() => {
-  const captcha = document.querySelector(
-    'iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="turnstile"],[data-sitekey]');
-  const login = /sign in|log in|create an account/i.test(document.body.innerText || '')
-    && !!document.querySelector('input[type=password]');
-  return captcha ? 'captcha' : (login ? 'login' : '');
-})()`;
+// A wall we are NOT allowed to walk through (CLAUDE.md 7): a VISIBLE captcha or a sign-in gate
+// (wall_check.js; an invisible reCAPTCHA is no wall, 2026-12-25 PayPal). Detected so the apply
+// path can stop and hand back to the person, never so it can try to get around it.
+const { WALL_JS } = require("./wall_check");
 
 // Find the site's own final submit control. With click=false (every site NOT on the verified
 // AUTO allowlist) it only scrolls to the button and outlines it so the person sees where THEIR
@@ -3122,7 +3119,8 @@ function armPageWatch(wc, recordId, page, sig) {
         // (2026-12-07) the same guard as the person's Autofill: their Stop ends it, a page that
         // stops answering ends it, and the end line says so (fill_run.js)
         const out = await fillRun.run(async () => {
-          res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
+          const fillHere = () => runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
+          res = await walkPastTerms(await fillHere(), recordId, null, fillHere);
           if (!(res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed())) return null;
           let ended = null;
           // (2026-12-02, Tyson Foods' My Experience was left half empty) a page filled after the
@@ -3640,6 +3638,22 @@ let _tourRun = false;
 function isTourForm(url) {
   try { const u = new URL(url); return originGuard.sameOrigin(url, SERVER) && u.pathname === TOUR_FORM; } catch (e) { return false; }
 }
+// The walk stopped at a site window (report.modal): when it is the site's required terms and the
+// person's standing yes covers them, the window's own agree button is pressed in sight and the walk
+// runs again (at most twice). Anything else leaves the report as it was: the person's stop.
+async function walkPastTerms(report, recordId, company, again) {
+  if (!company && recordId != null) company = (_assistOpts.get(String(recordId)) || {}).company;
+  for (let k = 0; k < 2 && report && report.modal && pane && !pane.webContents.isDestroyed(); k++) {
+    const tm = await agent.acceptStandingTerms(pane.webContents, recordId == null ? null : recordId, company || "").catch(() => null);
+    if (!tm || !tm.accepted) { console.log("[fill] the site's window (" + JSON.stringify(String(report.modal).slice(0, 60)) + ") stays the person's" + (tm ? ": " + JSON.stringify(Object.keys(tm).filter((k) => k !== "accepted")) : "")); break; }
+    console.log("[fill] accepted the site's " + JSON.stringify(String(report.modal).slice(0, 60)) + " (standing yes): walking on");
+    const more = await again();
+    if (!more) break;
+    report = Object.assign({}, more, { filled: (Number(report.filled) || 0) + (Number(more.filled) || 0),
+                                       uploaded: (report.uploaded || 0) + (more.uploaded || 0) });
+  }
+  return report;
+}
 async function assistApply(opts) {
   // an Autofill the agent may finish never clicks the site's Submit, whatever else it says
   if (opts && opts.finish) opts = Object.assign({}, opts, { submit: false });
@@ -3693,7 +3707,11 @@ async function assistApply(opts) {
   if (opts && opts.again && recordId != null) sentDetect.shared().forget(recordId);
   // quiet: the bar's line for this page comes at the end (guideEnd, live from the page), never a
   // count from the moment the fill finished
-  const report = await runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true });
+  let report = await runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true });
+  // (2026-12-25, PayPal) the site's terms window stopped the walk: accepted under the standing yes
+  // (agent.js acceptStandingTerms), then the walk carries on from where it stopped
+  report = await walkPastTerms(report, recordId, opts && opts.company,
+                               () => runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true }));
   const filledOk = !!(report && report.ok !== false);
   if (report && report.reason === "stopped") return report;   // cut (Stop, no sign of life): nothing more on the page
   if (report && report.reason === "blocked") return report;   // never fight an auth wall
