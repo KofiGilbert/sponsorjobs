@@ -2878,7 +2878,7 @@ body.cv-dragging * { cursor: grabbing !important; }
 .cv-followup { color: var(--flag); font-weight: 600; margin-left: 8px; }
 
 .cv-row .cv-actions { position: static; top: auto; right: auto; opacity: 0; }
-.cv-row:hover .cv-actions, .cv-row:focus-within .cv-actions { opacity: 1; }
+.cv-row:hover .cv-actions, .cv-row:focus-within .cv-actions, .cv-row.is-maud-pointed .cv-actions { opacity: 1; }
 .cv-row .cv-rename { font-size: 13.5px; font-weight: 600; }
 /* the drag preview of a row keeps a card look */
 .cv-row.cv-drag-preview { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 9px 10px; }

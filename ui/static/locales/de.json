@@ -2890,6 +2890,8 @@
   "orb.ptr.template": "Mit einer Vorlage starten",
   "orb.ptr.apply": "Bewerben",
   "orb.ptr.drag": "Karte weiterziehen",
+  "orb.ptr.search": "Jobtitel oder Firma suchen",
+  "orb.ptr.prepChoice": "Aufgezeichnet oder live",
   "crash.h": "SponsorJobs wurde unerwartet beendet",
   "crash.p": "Einen Bericht senden, damit wir es beheben können?",
   "crash.send": "Bericht senden",

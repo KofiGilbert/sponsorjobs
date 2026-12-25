@@ -16,9 +16,9 @@ Students get Standard for $29 a month with a confirmed school email.
 
 Plans and credit are bought inside the app. To buy a plan:
 
-1. Click Upgrade on Home, or open your account menu and choose Upgrade plan.
+1. Click Upgrade on Home, or open your account menu and choose Upgrade plan (Manage plan if you have one).
 2. Click Get Standard or Get Pro.
-3. Finish paying on the payment page that opens.
+3. Pay on the page that opens.
 
 How can I pay? With a credit or debit card. A phone or browser wallet also works when your device supports it.
 

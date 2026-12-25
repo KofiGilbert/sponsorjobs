@@ -143,6 +143,7 @@ function createOrb(deps) {
   let idle = null;                    // the person's activity (setIdle), replayed when the page (re)loads
   let cursorKey = "";                 // the pointer's place last sent to the page (setCursor)
   let viewKey = "";                   // the view's bounds last sent to the page (orb:view)
+  let appKey = "";                    // the same, last sent to the app page (orb:event kind "view")
   // the mini chat (2026-12-02): open, shrunk to one line, the full panel's last size, the focus asked for
   let chat = { open: false, compact: false, full: null, focus: 0, fitAt: 0, timer: null };
   const focusBack = deps.focusBack || (() => {});   // the window or the site, where the keys were before
@@ -195,9 +196,21 @@ function createOrb(deps) {
     try { view.webContents.send("orb:idle", idle); } catch (e) { /* gone */ }
   }
 
+  // (2026-12-25) the app page hears where Maud and her chat sit (its CSS pixels; null: not shown), so
+  // a pointer Maud asks for never lands on something her own panel covers (ui/static/maud_point.js)
+  function tellApp(vi) {
+    const msg = vi ? { kind: "view", x: vi.x, y: vi.y, w: vi.w, h: vi.h } : { kind: "view", w: 0, h: 0 };
+    const k = JSON.stringify(msg);
+    if (k === appKey) return;
+    appKey = k;
+    try { if (win && !win.isDestroyed()) win.webContents.send("orb:event", msg); } catch (e) { /* gone */ }
+  }
+  // a reloaded app page has forgotten it: the next layout tells it again
+  try { win.webContents.on("did-finish-load", () => { appKey = ""; }); } catch (e) { /* no page yet */ }
+
   function layout() {
     if (!view) return;
-    if (!state.visible) { view.setVisible(false); return; }
+    if (!state.visible) { view.setVisible(false); tellApp(null); return; }
     let size = { width: 0, height: 0 };
     try { const b = win.getContentBounds(); size = { width: b.width, height: b.height }; } catch (e) { return; }
     const z = zoom();
@@ -239,6 +252,7 @@ function createOrb(deps) {
     // the page hears the view's new bounds right after they are set: the mini chat's zoom waits on them
     const vi = viewInfo(out, z), vk = JSON.stringify(vi);
     if (ready && vk !== viewKey) { viewKey = vk; try { view.webContents.send("orb:view", vi); } catch (e) { /* gone */ } }
+    tellApp(ready ? vi : null);
     if (out.side !== place.side || out.vert !== place.vert) { place = { side: out.side, vert: out.vert }; send(); }
   }
 

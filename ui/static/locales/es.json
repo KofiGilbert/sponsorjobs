@@ -2890,6 +2890,8 @@
   "orb.ptr.template": "Empieza con una plantilla",
   "orb.ptr.apply": "Postular",
   "orb.ptr.drag": "Arrastra la tarjeta",
+  "orb.ptr.search": "Busca puesto o empresa",
+  "orb.ptr.prepChoice": "Grabada o en vivo",
   "crash.h": "SponsorJobs se cerró de forma inesperada",
   "crash.p": "¿Enviar un informe para que podamos arreglarlo?",
   "crash.send": "Enviar informe",

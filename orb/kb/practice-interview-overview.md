@@ -3,7 +3,7 @@ id: practice-interview-overview
 title: Practice interviews: what they are and what they use
 section: Interview practice
 sources: [site/help.html#what-is-a-practice-interview, site/help.html#what-do-practice-interviews-use, ui/static/locales/en.json]
-updated: 2026-12-17
+updated: 2026-12-25
 ---
 What is a practice interview? There are two kinds, both built from the job you are interviewing for:
 
@@ -14,7 +14,7 @@ What do practice interviews use? Your camera and microphone. Both rounds work wi
 
 To set one up:
 
-1. Click Interview prep in the left bar.
+1. Click Interview in the left bar.
 2. Choose Full mock interview (Round 1, then Round 2). Pass the recorded round to unlock the live one. Or, under Or run one round, pick Recorded interview or Live interview.
 3. Type the Role, paste the Job description, and attach the resume you used if you like (PDF, DOCX or an image).
 4. Click Start interview.

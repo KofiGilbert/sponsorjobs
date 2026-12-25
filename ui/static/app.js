@@ -415,6 +415,7 @@
     if (typeof orbPush === "function") orbPush();      // her questions' bubble too ("Add to your resume")
     if (typeof orbTourFollow === "function") orbTourFollow(name);   // the tour, if it runs, follows the page
     if (typeof orbPageIntro === "function") orbPageIntro(name);   // a page's first visit: Maud says what it is for
+    if (window.__sjMaudPt) window.__sjMaudPt.page(name);        // Maud's pointer stays with its own page only
     if (name === "dashboard" && typeof orbDaily === "function") orbDaily();   // her daily message, on Home
   }
 
@@ -23414,10 +23415,93 @@ async function tourPrep(d) {
       }
       return;
     }
+    if (act.point) { await maudPointGo(act); return; }           // "where is ...": the page, and the pointer on it
     if (act.nav === "profile") { openMemory({}); return; }
     if (act.nav === "jobs" && act.visa) { jobsShowVisa(act.visa); return; }   // "Show STEM OPT jobs"
     if (act.nav) { navTo(act.nav); return; }
     if (act.chat === "waiting") { orbOpenChat(); agentAsk(OT("orb.q.waiting", "What's waiting on me?")); }
+  }
+  /* (2026-12-25, the owner) Maud shows where: a where or how answer names one control from a fixed
+     list (ui/static/maud_point.js TARGETS, orb/help.py POINTS); its page opens and the tour's blue
+     pointer and ring go on it. Nothing is pressed for the person. Not there when it is time to point
+     (no resume yet): no pointer, the answer says what to do first. On the page but scrolled away:
+     scrolled into view. It goes on the control's press (which goes through), a press elsewhere, Esc,
+     another page, or 10 s. One pointer at a time: never over the tour or a fill. */
+  async function maudPointGo(act) {
+    const M = window.MaudPoint, id = String(act.point || "");
+    const t = M && Object.prototype.hasOwnProperty.call(M.TARGETS, id) ? M.TARGETS[id] : null;
+    if (!t) { if (act.nav && act.nav !== "menu" && act.nav !== "settings") navTo(act.nav); return; }
+    if (t.page === "menu") openAcctMenu();
+    else if (t.page === "settings") {
+      await openSettings();
+      document.querySelector('.set-tab[data-set="applying"]')?.click();
+    } else if (t.page && curViewName() !== t.page) navTo(t.page);
+    await maudPointAt(id);
+  }
+  function maudPt() {
+    if (window.__sjMaudPt || !window.MaudPoint) return window.__sjMaudPt || null;
+    const P = () => window.TailorPointer;
+    window.__sjMaudPt = window.MaudPoint.create({
+      doc: document, win: window,
+      draw: (n, label) => {
+        const b = maudCover();
+        ringOn(n);
+        // a wide box: the tip on it; a button: just right of it, never over its words (as the tour);
+        // the label keeps off Maud's chat and the left bar
+        const avoid = [];
+        if (b) avoid.push({ left: b.x - 8, top: b.y - 8, right: b.x + b.w + 8, bottom: b.y + b.h + 8 });
+        const bar = document.querySelector(".sidebar");
+        const br = bar && bar.getClientRects().length ? bar.getBoundingClientRect() : null;
+        if (br && br.width > 0) avoid.push({ left: br.left, top: br.top, right: br.right + 4, bottom: br.bottom });
+        if (!P() || !P().at(n, label, { on: maudWide(n), own: true, stay: true, now: true, avoid })) throw new Error("not drawn");
+      },
+      erase: (n) => { if (n.classList.contains("tour-ring")) { ringOff(n); try { P()?.hide(); } catch { /* gone */ } } },
+      alive: (n) => n.classList.contains("tour-ring") && !!(P() && P().state()),
+      covered: (n, id) => {
+        const b = maudCover(), M = window.MaudPoint, part = maudPart(id);
+        return !!b && M.under(n, b, maudWide(n), part) && !M.clearOf(n, b, maudWide(n), part);
+      },
+      onClear: (why, id) => { try { console.info("maud point " + id + ": " + why); } catch { /* a note only */ } },
+    });
+    return window.__sjMaudPt;
+  }
+  async function maudPointAt(id) {
+    const M = window.MaudPoint;
+    if (!M || !M.TARGETS[id] || !maudPt()) return false;
+    const skip = (why) => { try { console.info("maud point " + id + ": none, " + why); } catch { /* a note only */ } return false; };
+    if (ORB.tour || orbFillingNow()) return skip("busy");          // one pointer at a time
+    const view = curViewName();
+    // a page still drawing its parts (the job list, the resumes, Connect GitHub once the account is
+    // checked) is asked again for up to 5 s
+    let n = null;
+    for (let i = 0; i < 25 && !(n = M.find(id, document)); i++) await new Promise((r) => setTimeout(r, 200));
+    if (!n) return skip("not on screen");
+    if (curViewName() !== view || ORB.tour || orbFillingNow()) return skip("moved on");
+    const r = n.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) {
+      try { n.scrollIntoView({ block: "center", inline: "nearest" }); } catch { /* old engines */ }
+      await new Promise((res) => requestAnimationFrame(() => res()));
+    }
+    // Maud's own chat never hides it: scrolled clear, or the next of its kind, or no pointer (measured
+    // once it stops moving: Settings opens with a short zoom)
+    await M.settle(n);
+    if (curViewName() !== view || ORB.tour || orbFillingNow()) return skip("moved on");
+    const box = maudCover();
+    if (box && M.under(n, box, maudWide(n), maudPart(id))) {
+      n = M.find(id, document, (el) => M.clearOf(el, box, maudWide(el), maudPart(M.idOf(id, el, document))));
+      if (!n) return skip("under the chat");
+    }
+    const real = M.idOf(id, n, document);
+    return maudPt().show(real, n, M.labelFor(real, n, OT), { page: view });
+  }
+  // a wide box gets the tip on it, a button the arrow beside it (draw)
+  const maudWide = (n) => n.getBoundingClientRect().width > 300;
+  // a long box that may run under the chat at its far end (MaudPoint TARGETS part)
+  const maudPart = (id) => !!(window.MaudPoint && window.MaudPoint.TARGETS[id] && window.MaudPoint.TARGETS[id].part);
+  // where Maud and her chat sit on this page (the shell says, orb_view.js), or null
+  function maudCover() {
+    const c = ORB.cover;
+    return c && c.w > 0 && c.h > 0 ? c : null;
   }
   async function orbApplyRecord(id) {
     let item = null;
@@ -23576,6 +23660,11 @@ async function tourPrep(d) {
         // (2026-12-23) how many buttons Maud's page shows in the bubble: the tour's hold needs them
         ORB.bubbleButtons = Math.max(0, Number(d.buttons) || 0);
         tourLockSync();
+        return;
+      }
+      if (d.kind === "view") {
+        // (2026-12-25) where Maud's view sits, page px: a pointer she asks for keeps off it
+        ORB.cover = Number(d.w) > 0 && Number(d.h) > 0 ? { x: Number(d.x) || 0, y: Number(d.y) || 0, w: Number(d.w), h: Number(d.h) } : null;
         return;
       }
       if (d.kind === "ready") {

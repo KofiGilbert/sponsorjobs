@@ -233,6 +233,38 @@ def _action(v) -> str | None:
     return a if a in ACTIONS else None
 
 
+# (2026-12-25, the owner) Maud shows where: asked WHERE something is or HOW to do something, the
+# answer's "point" names the one control the person needs, from this fixed list, and the app opens
+# its page and points at it with the tour's blue pointer and ring (ui/static/maud_point.js, the same
+# ids). Each id: the page it is on, as the page's own navigation names it ("" stays on the page open:
+# the in-app browser's Autofill this page; "settings" and "menu" open Settings or the account menu).
+# Never a selector from the model: an id outside this list points at nothing.
+POINTS = {
+    "home_paste": "dashboard", "home_start": "dashboard",
+    "jobs_sponsorship": "jobs", "jobs_search": "jobs", "jobs_tailor": "jobs",
+    "resumes_new": "cvs", "resumes_download": "cvs",
+    "tracker_add": "tracker",
+    "interview_start": "prep", "interview_choice": "prep",
+    "projects_ideas": "projects", "projects_github": "projects",
+    "settings_plan": "menu", "settings_autofill": "settings",
+    "browser_autofill": "",
+}
+
+
+_WHERE = re.compile(r"^(?:please |pls |ok |okay |hey |hi |maud,? |so )*(?:where|how)\b", re.I)
+
+
+def asks_where(text: str) -> bool:
+    """A where or how question ("where do I ...", "how do I ..."): Maud shows the control (POINTS)."""
+    t = " ".join(str(text or "").lower().replace("\u2019", "'").split()).strip()
+    return bool(t) and len(t) <= 300 and bool(_WHERE.match(t)) and not asks_to_open(t)
+
+
+def _point(v) -> str | None:
+    p = str(v or "").strip().lower()
+    return p if p in POINTS else None
+
+
 # ----------------------------------------------------------------------------- the app's own words
 
 GLOSSARY_MIN = 3             # shorter strings ("OK", "No") are left out
@@ -378,15 +410,17 @@ def _lenient(raw: str):
     d["language"] = lang.group(1) if lang else None
     act = re.search(r'"action"\s*:\s*"([a-z_]+)"', rest)
     d["action"] = act.group(1) if act else None
+    pt = re.search(r'"point"\s*:\s*"([a-z_]+)"', rest)
+    d["point"] = pt.group(1) if pt else None
     summ = re.search(r'"summary"\s*:\s*"(.*?)"\s*,\s*"sources"', rest, re.S)
     d["summary"] = summ.group(1).replace('\\"', '"') if summ else None
     return d
 
 
 def parse_answer(raw: str) -> dict:
-    """{message, escalate, escalate_reason, summary, sources, language, action} from what the model
-    wrote (language: the code the model says it answered in, None when it says none; action: one of
-    ACTIONS, else None, and never with a hand-off). Never trusts it:
+    """{message, escalate, escalate_reason, summary, sources, language, action, point} from what the
+    model wrote (language: the code the model says it answered in, None when it says none; action: one
+    of ACTIONS, point: one of POINTS, else None, and neither with a hand-off). Never trusts it:
     sources keep only real article ids (in order, once each), a reason outside the list becomes
     "no_answer", and a reply that is not the JSON object becomes a plain line (its words when it is
     plain prose, else the safe fallback)."""
@@ -399,7 +433,7 @@ def parse_answer(raw: str) -> dict:
         plain = text and "{" not in text and "}" not in text and len(text.split()) <= 200
         return {"message": clean_text(text) if plain else FALLBACK_TEXT, "escalate": False,
                 "escalate_reason": None, "summary": None, "sources": [], "language": None, "action": None,
-                "parsed": False}
+                "point": None, "parsed": False}
     escalate = d.get("escalate") is True or str(d.get("escalate")).lower() == "true"
     reason = str(d.get("escalate_reason") or "").strip().lower() if escalate else ""
     if escalate and reason not in REASONS:
@@ -414,7 +448,8 @@ def parse_answer(raw: str) -> dict:
     summary = clean_text(d.get("summary"))[:MAX_SUMMARY] if escalate and isinstance(d.get("summary"), str) else ""
     return {"message": clean_text(d.get("message"), language), "escalate": escalate,
             "escalate_reason": reason or None, "summary": summary or None, "sources": sources,
-            "language": language, "action": None if escalate else _action(d.get("action")), "parsed": True}
+            "language": language, "action": None if escalate else _action(d.get("action")),
+            "point": None if escalate else _point(d.get("point")), "parsed": True}
 
 
 # Maud's fixed lines, by the key the app translates them with (ui/static/locales, "help.fixed.<key>")
@@ -436,10 +471,11 @@ def answer(llm, question: str, *, context: str = "none", history: list | None = 
     broker's reason. ``rateable``: a real answer from an article (not a handoff, not the off-topic
     redirect or a fixed line), which the app asks "Was this helpful?" about. ``fixed``: see FIXED.
     ``screen`` and ``records``: the SCREEN and RECORDS lines (screen_line, the app's records facts).
-    ``action``: what the person asked Maud to open (ACTIONS), else None."""
+    ``action``: what the person asked Maud to open (ACTIONS), else None. ``point``: the control a
+    where or how question needs (POINTS), else None."""
     q = " ".join(str(question or "").split())
     base = {"escalate": False, "escalate_reason": None, "summary": None, "sources": [], "source_titles": [], "model": None,
-            "language": None, "rateable": False, "action": None}
+            "language": None, "rateable": False, "action": None, "point": None}
     if not q:
         return _with_fixed({**base, "ok": False, "message": EMPTY_TEXT, "reason": "empty"})
     call = getattr(llm, "help_complete", None)
@@ -470,6 +506,7 @@ def answer(llm, question: str, *, context: str = "none", history: list | None = 
                         "escalate_reason": got["escalate_reason"], "summary": got.get("summary"), "sources": got["sources"],
                         "source_titles": [names[s] for s in got["sources"]], "model": model, "reason": None,
                         "language": got.get("language"), "rateable": rateable, "action": got.get("action"),
+                        "point": got.get("point"),
                         "stop_reason": out.get("stop_reason"), "parsed": bool(got.get("parsed"))})
 
 
@@ -505,7 +542,7 @@ def fake_answer(system: str, messages: list[dict]) -> str:
     money = bool(re.search(r"\b(refund|charged|charge|payment)\b", q))
     return json.dumps({"message": first, "escalate": money, "escalate_reason": "billing" if money else None,
                        "summary": f"The person asked about a payment: {q.strip()[:200]}" if money else None,
-                       "sources": [best["id"]]})
+                       "sources": [best["id"]], "point": None if money else fake_point(q)})
 
 
 
@@ -532,4 +569,24 @@ def fake_action(q: str) -> str | None:
     for word, act in _FAKE_PAGES:
         if word in t:
             return act
+    return None
+
+
+_FAKE_POINTS = ((r"\b(h-?1b|sponsorship|visa)\b.*\bfilter|\bfilter\b.*\b(h-?1b|sponsorship|visa)\b", "jobs_sponsorship"),
+                (r"\bdownload\b.*\b(pdf|resume)\b", "resumes_download"),
+                (r"\b(practice|mock) interview\b|\binterview practice\b", "interview_choice"),
+                (r"\bby hand\b", "tracker_add"),
+                (r"\b(autofill|apply) setup\b", "settings_autofill"),
+                (r"\bupgrade\b", "settings_plan"),
+                (r"\bgithub\b", "projects_github"))
+
+
+def fake_point(q: str) -> str | None:
+    """FakeLLM's point for a where or how question (tests only), else None."""
+    t = " ".join(str(q or "").lower().split())
+    if asks_to_open(t) or not re.match(r"(where|how)\b", t):
+        return None
+    for pat, pid in _FAKE_POINTS:
+        if re.search(pat, t):
+            return pid
     return None
