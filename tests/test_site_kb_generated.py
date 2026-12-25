@@ -77,3 +77,69 @@ def test_app_help_prompt_is_the_site_prompt_cut_at_the_website_section():
     assert prompt.count(mark) == 1
     assert prompt.split(mark)[0] == h.system_prompt()
     assert f'WEBSITE_MARK = {json.dumps(mark)};' in (ROOT / "worker" / "src" / "help_prompt.ts").read_text(encoding="utf-8")
+
+
+STEPS_3_TO_5 = (
+    "3. Open SponsorJobs and enter your email. Type the 6-digit code we send you. Your 7-day free trial starts, no card needed.",
+    "4. Tell us your visa and the jobs you want, and add your resume.",
+    "5. Follow the short tour. It ends on Home.",
+)
+
+
+def test_website_visitors_get_the_steps_from_download_to_jobs():
+    """Kofi, 12-25: visitors do not have the app yet, so every how-to answer starts with the steps
+    from the download to the job board, worded for their computer, then answers the question."""
+    w = _build().WEBSITE
+    assert "Visitors on the website do not have the app yet" in w
+    assert "Every how-to answer starts with the five steps below" in w
+    for line in ("1. Download SponsorJobs for your Mac with the button below.",
+                 "2. Open the file and drag SponsorJobs to Applications.",
+                 "1. Download SponsorJobs for your Windows PC with the button below.",
+                 "2. Open SponsorJobs-Setup.exe and follow the steps.",
+                 "1. Download SponsorJobs for Linux with the button below.",
+                 "2. Open the .deb file, or run the .AppImage.",
+                 "1. Download SponsorJobs for your computer with the button below.",
+                 "SponsorJobs is an app for your computer. Open sponsorjobs.ai on your laptop to download it.",
+                 *STEPS_3_TO_5):
+        assert line in w, line
+    # the device names in the prompt are the broker's words for PERSON CONTEXT (src/site_chat.ts)
+    ts = (ROOT / "worker" / "src" / "site_chat.ts").read_text(encoding="utf-8")
+    for word in ("Mac", "Windows PC", "Linux computer", "phone or tablet", "unknown"):
+        assert f'"{word}"' in ts, word
+    for heading in ("  Mac:", "  Windows PC:", "  Linux computer:", "  unknown:", "Device phone or tablet"):
+        assert heading in w, heading
+    # the tour ends on Home: each question carries on from there, never Jobs and straight back to Home
+    assert "then click Jobs on the left" not in w
+    assert 'A question about getting started ends with "6. Click Jobs on the left."' in w
+    assert "tailoring a resume goes straight to pasting the job on Home" in w
+    sales = _build().sales_section()
+    assert "5. Follow the short tour. It ends on Home.\n6. Click Jobs on the left." in sales
+    for how in ("finding\n  jobs", "tailoring a resume", "Autofill", "practice interviews", "buying a plan or\n  credit",
+                "the student price", "signing in on another computer", "cancelling a plan"):
+        assert how in w, how
+
+
+def test_website_answers_are_steps_or_short_parts_never_a_wall():
+    """Kofi, 12-25: no lumped paragraphs. Doing more than one thing = numbered steps, one action a
+    line; anything else = a one-line answer, then parts of at most 2 short sentences; plan choice
+    is never steps."""
+    w = _build().WEBSITE
+    assert "numbered steps: one action per step,\n     one line each" in w
+    assert "one line that answers the question first" in w
+    assert "at most 2 short sentences each, with a blank line between them" in w
+    assert "Never one long\n     paragraph" in w
+    assert "Choosing a plan, prices and what a plan or the trial includes are never steps" in w
+    sales = _build().sales_section()
+    assert "four buttons" not in sales and "Open Jobs in the SponsorJobs app" not in sales
+    assert "\n".join(STEPS_3_TO_5) in sales, "the Home questions' examples use the same steps"
+
+
+def test_no_install_warning_talk_for_customers():
+    """Kofi, 12-25: written for a paying customer of a signed app: no unsigned or security-warning
+    wording anywhere Maud or a customer reads it."""
+    prompt = _build().site_prompt()
+    for banned in ("code-signed", "Open Anyway", "SmartScreen", "Run anyway", "not signed", "install-warning"):
+        assert banned not in prompt, banned
+        for page in (ROOT / "site").glob("*.html"):
+            assert banned not in page.read_text(encoding="utf-8"), (banned, page.name)
+    assert not (ROOT / "orb" / "kb" / "install-warning.md").exists()

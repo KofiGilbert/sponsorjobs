@@ -26,7 +26,8 @@ GREETINGS = ("Hi! I'm Maud, your SponsorJobs assistant. How can I help you today
              "Hi! I'm Maud.")   # the pop-out card: the same greeting, split over two lines
 # Starter questions by page (Kofi, 12-22, after Intercom's pricing-page chips).
 PAGE_CHIPS = {
-    "index": ["Find jobs that sponsor visas", "Tailor my resume to a job", "What does the trial include?"],
+    # Kofi, 12-25: testers did not know it is a desktop app, so getting started leads
+    "index": ["How do I get started?", "Find jobs that sponsor visas", "What does the trial include?"],
     "pricing": ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"],
     "download": ["Start my free trial", "Does it work on Mac?", "What happens after I install?"],
     "help": ["Fix my resume layout", "Find STEM OPT jobs", "Talk to the team"],
@@ -55,6 +56,25 @@ def test_copy_rules():
     for words in ('"AI assistant"', '"Waiting for a teammate"', '"SponsorJobs team"', '"Maud, AI assistant"', '" joined the chat"'):
         assert words in JS, words
     assert "You're talking to our team" not in JS and "Answers about SponsorJobs" not in JS
+
+
+def test_device_goes_with_each_question_and_names_the_download_button():
+    """Kofi, 12-25: Maud's steps and the button under her answer fit the visitor's computer; a phone
+    or tablet, which cannot run the app, gets no download button."""
+    assert "function deviceKind()" in JS and "var DEVICE = deviceKind();" in JS
+    body = re.search(r"var body = \{[^}]*\};", JS).group(0)
+    assert "device: DEVICE" in body
+    for kind in ('"mobile"', '"windows"', '"mac"', '"linux"', '"unknown"'):
+        assert f"return {kind};" in JS, kind
+    assert ('var DOWNLOAD_LABEL = { mac: "Download for Mac", windows: "Download for Windows", '
+            'linux: "Download for Linux", unknown: "Download SponsorJobs" };') in JS
+    assert 'a.type === "trial" && DOWNLOAD_LABEL[DEVICE]' in JS, "no button where the label is missing (a phone)"
+    assert "mobile:" not in JS.split("var DOWNLOAD_LABEL")[1].split(";")[0]
+    assert '"Start free trial"' not in JS
+    # the same reading of a phone as the download buttons (site/script.js detectOS)
+    script = (SITE / "script.js").read_text(encoding="utf-8")
+    phone = '/iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)'
+    assert phone in script and phone in JS
 
 
 def test_team_faces_never_use_initials():

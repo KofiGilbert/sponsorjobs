@@ -3,7 +3,8 @@
    Maud's face, name and close; the messages; one input pill at the foot. Website tokens and its one font.
 
    Server contract (worker, /site/*):
-     POST /site/chat     {session, message, turnstile?, lang?, page?}
+     POST /site/chat     {session, message, turnstile?, lang?, page?, device?}
+                         device: "mac" | "windows" | "linux" | "mobile" | "unknown" (deviceKind)
                          200 {reply, actions:[{type:"trial"}|{type:"handoff"}], mode?:"human"}
                          429 {reply, actions?}             too many messages at once
                          403 {reason:"bot_check"}          run the bot check again and retry once
@@ -45,14 +46,14 @@
   var TURNSTILE_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
   var POLL_MS = Number(window.__maudPollMs) > 0 ? Number(window.__maudPollMs) : 30000;   // tests may shorten it
   var MAX_LEN = 1000;
-  var TRIAL_HREF = "/download.html";
+  var TRIAL_HREF = "/download.html";   // it picks the visitor's own computer by itself (script.js detectOS)
 
   // the greeting Kofi chose after research (one for every page); the same words Maud uses when greeted
   var PAGE_GREETING = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
   // the starter questions fit the page (Kofi, 12-22, after Intercom's pricing-page chips; Drift and
   // HubSpot also pick by page). Pages not listed (terms, privacy, notices, accessibility) use Home's.
   var PAGE_CHIPS = {
-    index: ["Find jobs that sponsor visas", "Tailor my resume to a job", "What does the trial include?"],
+    index: ["How do I get started?", "Find jobs that sponsor visas", "What does the trial include?"],
     pricing: ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"],
     download: ["Start my free trial", "Does it work on Mac?", "What happens after I install?"],
     help: ["Fix my resume layout", "Find STEM OPT jobs", "Talk to the team"],
@@ -65,6 +66,23 @@
     return path.slice(path.lastIndexOf("/") + 1).replace(/\.html$/, "") || "index";
   }
   var CHIPS = PAGE_CHIPS[pageKey()] || PAGE_CHIPS.index;
+
+  // The visitor's computer, the way the download buttons read it (script.js detectOS): a phone or a
+  // tablet first (iPhones say "like Mac OS X", iPads ask for the desktop site as a Mac; Client Hints'
+  // userAgentData.mobile where the browser has it). The computer comes from the user agent, which
+  // still names it after Chrome's reduction. It goes with each question, so Maud's steps say "your
+  // Mac" or "your Windows PC" (Kofi, 12-25: testers did not know SponsorJobs is a desktop app), and
+  // it names the download button under her answer.
+  function deviceKind() {
+    var ua = navigator.userAgent || "", uad = navigator.userAgentData;
+    if ((uad && uad.mobile === true) || /iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return "mobile";
+    if (/Windows/i.test(ua)) return "windows";
+    if (/Macintosh|Mac OS X/i.test(ua)) return "mac";
+    if (/Linux|X11|CrOS/i.test(ua)) return "linux";
+    return "unknown";
+  }
+  var DEVICE = deviceKind();
+  var DOWNLOAD_LABEL = { mac: "Download for Mac", windows: "Download for Windows", linux: "Download for Linux", unknown: "Download SponsorJobs" };
   var SUB_AI = "AI assistant";
   var SUB_WAIT = "Waiting for a teammate";
   var SUB_TEAM = "SponsorJobs team";
@@ -467,8 +485,9 @@
     var row = el("div", "mc-acts");
     actions.forEach(function (a) {
       if (!a || typeof a !== "object") return;
-      if (a.type === "trial") {
-        var cta = el("a", "mc-cta", "Start free trial");
+      // the download button Maud's steps point to; none on a phone or tablet, which cannot run the app
+      if (a.type === "trial" && DOWNLOAD_LABEL[DEVICE]) {
+        var cta = el("a", "mc-cta", DOWNLOAD_LABEL[DEVICE]);
         cta.href = TRIAL_HREF;
         cta.addEventListener("click", function () { event("trial_click"); });
         row.appendChild(cta);
@@ -598,7 +617,7 @@
 
   // ---- sending -------------------------------------------------------------------------------------
   function chatOnce(text, token) {
-    var body = { session: session, message: text, lang: navigator.language || "", page: location.pathname };
+    var body = { session: session, message: text, lang: navigator.language || "", page: location.pathname, device: DEVICE };
     if (token) body.turnstile = token;
     return post("/site/chat", body);
   }

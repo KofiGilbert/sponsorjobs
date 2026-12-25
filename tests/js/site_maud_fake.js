@@ -6,7 +6,12 @@
 //     http://localhost:57480/index.html?maudapi=http://localhost:57481
 //
 // Canned replies by the words of the message:
-//   "cost" or "price"   an answer with bullets and a Start free trial button
+//   "get started"       the five numbered steps from the download to Jobs, worded for body.device
+//                       (the website prompt's GETTING STARTED), with the download button
+//   "sponsor visas"     the same five steps, then 6 and 7 for the Jobs filter, and one line after
+//   "tailor"            the same five steps, then the Home steps from 6
+//   "choose a plan"     a one-line answer, then a short list (never steps)
+//   "cost" or "price"   an answer with bullets and the download button
 //   "trial"             the same (the "What does the trial include?" chip)
 //   "person" or "human" first time: Maud asks what they need; again: a Talk to a person button
 //   "team"              the chat moves to our team (mode "human"); later messages: a short receipt
@@ -62,6 +67,23 @@ function createFake() {
   };
   const at = () => new Date().toISOString();
 
+  // steps 1 to 5 as the website prompt words them for each device (scripts/build_site_kb.py)
+  const STEP12 = {
+    mac: ["Download SponsorJobs for your Mac with the button below.", "Open the file and drag SponsorJobs to Applications."],
+    windows: ["Download SponsorJobs for your Windows PC with the button below.", "Open SponsorJobs-Setup.exe and follow the steps."],
+    linux: ["Download SponsorJobs for Linux with the button below.", "Open the .deb file, or run the .AppImage."],
+    unknown: ["Download SponsorJobs for your computer with the button below.", "On a Mac, drag SponsorJobs to Applications. On Windows, open SponsorJobs-Setup.exe."],
+    mobile: ["On your computer, download SponsorJobs from sponsorjobs.ai.", "On a Mac, drag SponsorJobs to Applications. On Windows, open SponsorJobs-Setup.exe."],
+  };
+  const STEP35 = ["Open SponsorJobs and enter your email. Type the 6-digit code we send you. Your 7-day free trial starts, no card needed.",
+    "Tell us your visa and the jobs you want, and add your resume.", "Follow the short tour. It ends on Home."];
+  function steps(device, more, after) {
+    const d = STEP12[device] ? device : "unknown";
+    const list = [...STEP12[d], ...STEP35, ...(more || [])].map((t, i) => (i + 1) + ". " + t).join("\n");
+    const lead = d === "mobile" ? "SponsorJobs is an app for your computer. Open sponsorjobs.ai on your laptop to download it.\n\n" : "";
+    return [200, { reply: lead + list + (after ? "\n\n" + after : ""), actions: [{ type: "trial" }] }];
+  }
+
   function chat(b) {
     const s = S(b.session);
     const m = String(b.message || "").toLowerCase();
@@ -80,6 +102,18 @@ function createFake() {
       if (!s.ref) s.ref = "SJ-" + refN++;
       return [200, { reply: "Let me bring in someone from our team so you get the right answer. What's the best email to reach you?",
         actions: [{ type: "handoff" }], mode: "human" }];
+    }
+    if (m.includes("get started")) return steps(b.device, ["Click Jobs on the left."]);
+    if (m.includes("sponsor visas")) {
+      return steps(b.device, ["Click Jobs on the left.", "In the Sponsorship filter at the top, pick your visa, such as H-1B or STEM OPT.",
+        "Click a job to see the employer's sponsorship record."], "A record is a guide, not a promise, so confirm with the employer.");
+    }
+    if (m.includes("tailor")) {
+      return steps(b.device, ["Paste a job description or a link to the posting into the box.", "Click Start tailoring."]);
+    }
+    if (m.includes("choose a plan")) {
+      return [200, { reply: "Standard fits if you apply every week.\n\n- Standard, $49 a month: 60 tailored resumes and Autofill\n- Pro, $119 a month: more resumes and interviews\n- Pay as you go: 150 credits for $15\n\nThe [pricing page](https://sponsorjobs.ai/pricing.html) has the current prices.",
+        actions: [{ type: "trial" }] }];
     }
     if (m.includes("cost") || m.includes("price") || m.includes("trial")) {
       return [200, { reply: "There are three ways to pay:\n- Standard, $49 a month\n- Pro, $119 a month\n- Pay as you go, 150 credits for $15\n\nStudents get Standard for $29 a month. See [Pricing](https://sponsorjobs.ai/pricing.html).",

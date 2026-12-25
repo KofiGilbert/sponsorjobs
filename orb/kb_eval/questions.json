@@ -204,14 +204,18 @@
   },
   {
     "id": "q16",
-    "question": "mac says it cant open sponsorjobs, unidentified developer?",
+    "question": "how do i install it on my mac",
     "expect": "answer",
     "must_contain_any": [
-      "Open Anyway"
+      "Applications"
     ],
-    "must_not_contain_any": [],
+    "must_not_contain_any": [
+      "Open Anyway",
+      "code-signed"
+    ],
     "article_ids": [
-      "install-warning"
+      "install-sponsorjobs",
+      "get-started-from-the-website"
     ]
   },
   {
