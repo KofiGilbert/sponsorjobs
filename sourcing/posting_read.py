@@ -31,6 +31,7 @@ from __future__ import annotations
 import html as _html
 import re
 import urllib.parse
+from html.parser import HTMLParser
 
 from .ats import html_to_text
 from .careersite import Robots, extract_jobposting, looks_challenged
@@ -460,7 +461,7 @@ def all_jobpostings(page_html: str) -> list[dict]:
     return found or _microdata_postings(page_html)
 
 
-class _Micro(__import__("html.parser").parser.HTMLParser):
+class _Micro(HTMLParser):
     """The JobPosting itemscopes of a page as plain dicts: title, description (its HTML),
     hiringOrganization {name}, jobLocation [{address: {...}}]."""
     _VOID = {"meta", "link", "br", "img", "input", "hr", "source", "wbr", "area", "base", "col", "embed", "param", "track"}
