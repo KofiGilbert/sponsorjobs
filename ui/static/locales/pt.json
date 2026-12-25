@@ -2890,6 +2890,8 @@
   "orb.ptr.template": "Comece de um modelo",
   "orb.ptr.apply": "Candidatar",
   "orb.ptr.drag": "Arraste o cartão",
+  "orb.ptr.search": "Pesquise cargo ou empresa",
+  "orb.ptr.prepChoice": "Gravada ou ao vivo",
   "crash.h": "O SponsorJobs fechou inesperadamente",
   "crash.p": "Enviar um relatório para podermos corrigir?",
   "crash.send": "Enviar relatório",

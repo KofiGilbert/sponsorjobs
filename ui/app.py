@@ -21938,9 +21938,14 @@ def agent_ask():
         question = "" if person or body.get("change") or not body.get("orb") else _orb_rules().orb_question(text)
         # (2026-12-23) "open the interview page and start a recorded interview": Maud does it (help
         # answers can act), not the Orb's canned practice line
-        from orb.help import asks_to_open
+        from orb.help import asks_to_open, asks_where
         opens = not person and not body.get("change") and asks_to_open(text)
         if opens and question == "practice":
+            question = ""
+        # (2026-12-25) "where do I start a practice interview?": Maud shows where (the help answers
+        # can point at the choice), not the Orb's list of interviews to practice for
+        where = not person and not body.get("change") and asks_where(text)
+        if where and question == "practice":
             question = ""
         # (2026-12-16) a question about how the app works: Maud's help answers, free for every
         # account (20 a day, the broker counts them), never counted against the chat's hourly cap
@@ -21971,6 +21976,10 @@ def agent_ask():
             return jsonify({"ok": True, "kind": "agent", "intent": intent, "mode": "help", **out})
     if question:
         out = _orb_answer(question)
+        # (2026-12-25) "where do I filter for H-1B jobs?": the steps as before, and Jobs opens with
+        # the pointer on its Sponsorship filter (app.js orbGo, ui/static/maud_point.js)
+        if question in ("sponsors", "stemopt") and where:
+            out["go"] = {"nav": "jobs", "point": "jobs_sponsorship"}
         orb = _orb_store()
         try:
             orb.log("orb_question", question, now)
@@ -22145,9 +22154,16 @@ _MAUD_PAGES = {"open_home": "dashboard", "open_resumes": "cvs", "open_jobs": "jo
 _MAUD_INTERVIEWS = {"interview_recorded": "rec", "interview_live": "live", "interview_full": "full"}
 
 
-def _maud_go(action: str | None, screen) -> dict | None:
+def _maud_go(action: str | None, screen, point: str | None = None) -> dict | None:
     """The page's action for one of Maud's actions, or None (no action, or nothing to open: a resume
-    asked for with none made yet)."""
+    asked for with none made yet). (2026-12-25) ``point``: the control a where or how question needs
+    (orb.help.POINTS): its page opens and the page points at it ({nav, point}, app.js orbGo and
+    ui/static/maud_point.js). Only an id from that fixed list; any other is no point. A resume or an
+    interview the person asked to open wins over a point."""
+    from orb.help import POINTS
+    pid = point if isinstance(point, str) and point in POINTS else None
+    if pid and (not action or action in _MAUD_PAGES):
+        return {"nav": POINTS[pid], "point": pid} if POINTS[pid] else {"point": pid}
     if not action:
         return None
     if action in _MAUD_PAGES:
@@ -22216,7 +22232,7 @@ def _help_reply(text: str, page: str = "", history: list | None = None, lang: st
     if out.get("escalate"):
         out["handoff"] = {"reason": out.get("escalate_reason") or "no_answer"}
     # (2026-12-23) asked to open something: the page does it as soon as the answer shows
-    go = _maud_go(got.get("action"), screen) if got.get("ok") else None
+    go = _maud_go(got.get("action"), screen, got.get("point")) if got.get("ok") else None
     if go:
         out["go"] = go
     return out
@@ -22315,7 +22331,7 @@ def help_ask():
     history = body.get("history") if isinstance(body.get("history"), list) else None
     screen = body.get("screen") if isinstance(body.get("screen"), dict) else None
     got = _help_ask(question, str(body.get("page") or ""), history, str(body.get("lang") or ""), screen)
-    go = _maud_go(got.get("action"), screen) if got.get("ok") else None
+    go = _maud_go(got.get("action"), screen, got.get("point")) if got.get("ok") else None
     # (2026-12-17) Maud's chat in help mode keeps its questions and answers with her turns, so a case
     # opened next carries the last few, and a real answer gets "Helpful" / "Not helpful"
     rate_id = None
@@ -22329,7 +22345,7 @@ def help_ask():
                     "source_titles": got["source_titles"], "model": got.get("model"),
                     "reason": got.get("reason"), "language": got.get("language"), "fixed": got.get("fixed"),
                     "stop_reason": got.get("stop_reason"), "parsed": got.get("parsed"),
-                    "action": got.get("action"), "go": go})
+                    "action": got.get("action"), "point": got.get("point"), "go": go})
 
 
 # ---------------------------------------------------------------- talk to a person (orb/support.py)

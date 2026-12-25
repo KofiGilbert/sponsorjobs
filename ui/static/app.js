@@ -415,6 +415,7 @@
     if (typeof orbPush === "function") orbPush();      // her questions' bubble too ("Add to your resume")
     if (typeof orbTourFollow === "function") orbTourFollow(name);   // the tour, if it runs, follows the page
     if (typeof orbPageIntro === "function") orbPageIntro(name);   // a page's first visit: Maud says what it is for
+    if (window.__sjMaudPt) window.__sjMaudPt.page(name);        // Maud's pointer stays with its own page only
     if (name === "dashboard" && typeof orbDaily === "function") orbDaily();   // her daily message, on Home
   }
 
@@ -23414,10 +23415,62 @@ async function tourPrep(d) {
       }
       return;
     }
+    if (act.point) { await maudPointGo(act); return; }           // "where is ...": the page, and the pointer on it
     if (act.nav === "profile") { openMemory({}); return; }
     if (act.nav === "jobs" && act.visa) { jobsShowVisa(act.visa); return; }   // "Show STEM OPT jobs"
     if (act.nav) { navTo(act.nav); return; }
     if (act.chat === "waiting") { orbOpenChat(); agentAsk(OT("orb.q.waiting", "What's waiting on me?")); }
+  }
+  /* (2026-12-25, the owner) Maud shows where: a where or how answer names one control from a fixed
+     list (ui/static/maud_point.js TARGETS, orb/help.py POINTS); its page opens and the tour's blue
+     pointer and ring go on it. Nothing is pressed for the person. Not there when it is time to point
+     (no resume yet): no pointer, the answer says what to do first. On the page but scrolled away:
+     scrolled into view. It goes on the control's press (which goes through), a press elsewhere, Esc,
+     another page, or 10 s. One pointer at a time: never over the tour or a fill. */
+  async function maudPointGo(act) {
+    const M = window.MaudPoint, id = String(act.point || "");
+    const t = M && Object.prototype.hasOwnProperty.call(M.TARGETS, id) ? M.TARGETS[id] : null;
+    if (!t) { if (act.nav && act.nav !== "menu" && act.nav !== "settings") navTo(act.nav); return; }
+    if (t.page === "menu") openAcctMenu();
+    else if (t.page === "settings") {
+      await openSettings();
+      document.querySelector('.set-tab[data-set="applying"]')?.click();
+    } else if (t.page && curViewName() !== t.page) navTo(t.page);
+    await maudPointAt(id);
+  }
+  function maudPt() {
+    if (window.__sjMaudPt || !window.MaudPoint) return window.__sjMaudPt || null;
+    const P = () => window.TailorPointer;
+    window.__sjMaudPt = window.MaudPoint.create({
+      doc: document, win: window,
+      draw: (n, label) => {
+        const wide = n.getBoundingClientRect().width > 300;
+        ringOn(n);
+        // a wide box: the tip on it; a button: just right of it, never over its words (as the tour)
+        if (!P() || !P().at(n, label, { on: wide, own: true, stay: true, now: true })) throw new Error("not drawn");
+      },
+      erase: (n) => { if (n.classList.contains("tour-ring")) { ringOff(n); try { P()?.hide(); } catch { /* gone */ } } },
+      alive: (n) => n.classList.contains("tour-ring") && !!(P() && P().state()),
+      onClear: (why, id) => { try { console.info("maud point " + id + ": " + why); } catch { /* a note only */ } },
+    });
+    return window.__sjMaudPt;
+  }
+  async function maudPointAt(id) {
+    const M = window.MaudPoint;
+    if (!M || !M.TARGETS[id] || !maudPt()) return false;
+    if (ORB.tour || orbFillingNow()) return false;               // one pointer at a time
+    const view = curViewName();
+    // a page still drawing its parts (the job list, the resumes) is asked again for up to 3 s
+    let n = null;
+    for (let i = 0; i < 15 && !(n = M.find(id, document)); i++) await new Promise((r) => setTimeout(r, 200));
+    if (!n || curViewName() !== view || ORB.tour || orbFillingNow()) return false;
+    const r = n.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) {
+      try { n.scrollIntoView({ block: "center", inline: "nearest" }); } catch { /* old engines */ }
+      await new Promise((res) => requestAnimationFrame(() => res()));
+    }
+    const real = M.idOf(id, n, document);
+    return maudPt().show(real, n, M.labelFor(real, n, OT), { page: view });
   }
   async function orbApplyRecord(id) {
     let item = null;

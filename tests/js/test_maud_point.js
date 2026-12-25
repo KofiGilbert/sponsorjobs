@@ -1,0 +1,292 @@
+// Maud shows where (2026-12-25, ui/static/maud_point.js). Run directly (node tests/js/test_maud_point.js)
+// or through tests/test_maud_point.py.
+//
+// Part 1, pure (node, a small fake page and a fake clock): only the fixed ids point, a control that is
+// not shown gets no pointer, and the pointer goes on each way it should (the control pressed, a press
+// elsewhere, Esc, another page, 10 s, the control gone, another pointer taking over), one at a time,
+// never on the app's own clicks. Part 2, a real page in a headless Chromium with the real drawn pointer
+// (extension/pointer_overlay.js): the press on the control goes through, the pointer never blocks a
+// click, and a control scrolled away is found. Part 2 is skipped without playwright.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const M = require(path.join(ROOT, "ui", "static", "maud_point.js"));
+
+let passed = 0, failed = 0;
+async function test(name, fn) {
+  try { await fn(); passed++; console.log("ok   " + name); }
+  catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+}
+const assert = (c, m) => { if (!c) throw new Error(m || "assertion failed"); };
+const eq = (a, b, m) => { const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) throw new Error((m || "not equal") + ": " + x + " !== " + y); };
+
+// ------------------------------------------------------------------ a small fake page
+function fakeEl(opts) {
+  const o = Object.assign({ shown: true, connected: true, tag: "button", text: "" }, opts || {});
+  const cls = new Set();
+  const el = {
+    kids: [], parent: null, textContent: o.text,
+    get isConnected() { return o.connected; },
+    set connected(v) { o.connected = v; },
+    set shown(v) { o.shown = v; },
+    getClientRects: () => (o.shown ? [{}] : []),
+    getBoundingClientRect: () => ({ left: 10, top: 10, right: 110, bottom: 40, width: 100, height: 30 }),
+    closest: (sel) => (sel === "[hidden], .view:not(.is-active)" ? (o.hiddenAbove ? {} : null) : (o.closestMap || {})[sel] || null),
+    contains: (x) => x === el || el.kids.includes(x),
+    matches: (sel) => /button/.test(sel) && o.tag === "button",
+    querySelector: () => null,
+    classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) },
+  };
+  return el;
+}
+function fakeDoc(map) {
+  const handlers = {};
+  return {
+    handlers,
+    querySelector: (sel) => map[sel] || null,
+    querySelectorAll: (sel) => (map[sel] ? [].concat(map[sel]) : []),
+    addEventListener: (t, f) => { (handlers[t] = handlers[t] || []).push(f); },
+    removeEventListener: (t, f) => { handlers[t] = (handlers[t] || []).filter((x) => x !== f); },
+    fire: (t, e) => (handlers[t] || []).slice().forEach((f) => f(e)),
+  };
+}
+function fakeClock() {
+  let now = 0, seq = 0;
+  const timers = new Map();
+  return {
+    setTimeout: (f, ms) => { const id = ++seq; timers.set(id, { f, at: now + ms }); return id; },
+    clearTimeout: (id) => timers.delete(id),
+    setInterval: (f, ms) => { const id = ++seq; timers.set(id, { f, at: now + ms, every: ms }); return id; },
+    clearInterval: (id) => timers.delete(id),
+    tick(ms) {
+      const end = now + ms;
+      for (;;) {
+        let next = null;
+        for (const [id, t] of timers) if (t.at <= end && (!next || t.at < next[1].at)) next = [id, t];
+        if (!next) break;
+        const [id, t] = next;
+        now = t.at;
+        if (t.every) t.at = now + t.every; else timers.delete(id);
+        t.f();
+      }
+      now = end;
+    },
+  };
+}
+function rig(map) {
+  const doc = fakeDoc(map), clock = fakeClock(), log = [], drawn = [];
+  let alive = true;
+  const pt = M.create(Object.assign({
+    doc, idleMs: 10000,
+    draw: (el, label) => { el.classList.add("tour-ring"); drawn.push(label); },
+    erase: (el) => { el.classList.remove("tour-ring"); log.push("erase"); },
+    alive: () => alive,
+    onClear: (why) => log.push(why),
+  }, clock));
+  return { doc, clock, log, drawn, pt, take: () => { alive = false; } };
+}
+
+(async () => {
+  // ================================================================== part 1: pure
+  await test("only the fixed ids, the same list as orb/help.py POINTS", () => {
+    const py = fs.readFileSync(path.join(ROOT, "orb", "help.py"), "utf8");
+    const block = py.slice(py.indexOf("POINTS = {"), py.indexOf("}", py.indexOf("POINTS = {")));
+    const ids = [...block.matchAll(/"([a-z_]+)": "([a-z]*)"/g)].map((m) => [m[1], m[2]]);
+    eq(ids.map((x) => x[0]).sort(), Object.keys(M.TARGETS).sort(), "ids");
+    for (const [id, page] of ids) eq(M.TARGETS[id].page, page, id + " page");
+  });
+  await test("an id outside the list, or a selector, points at nothing", () => {
+    const doc = fakeDoc({ "#homeGo": fakeEl() });
+    eq(M.find("nope", doc), null);
+    eq(M.find("#homeGo", doc), null);
+    eq(M.find("constructor", doc), null);
+    eq(M.find("__proto__", doc), null);
+    assert(M.find("home_start", doc), "a real id finds its control");
+  });
+  await test("a control that is not shown gets no pointer (hidden, not drawn, gone, another view)", () => {
+    eq(M.find("tracker_add", fakeDoc({})), null, "not there at all (the Tracker has jobs)");
+    eq(M.find("home_start", fakeDoc({ "#homeGo": fakeEl({ shown: false }) })), null, "not drawn");
+    eq(M.find("home_start", fakeDoc({ "#homeGo": fakeEl({ connected: false }) })), null, "gone");
+    eq(M.find("home_start", fakeDoc({ "#homeGo": fakeEl({ hiddenAbove: true }) })), null, "in a hidden view");
+  });
+  await test("no resume yet: no Download to point at; a resume: the first shown row's", () => {
+    eq(M.find("resumes_download", fakeDoc({})), null);
+    const rowA = fakeEl({ shown: false }), rowB = fakeEl();
+    const a = fakeEl({ tag: "a", closestMap: { ".cv-row": rowA } }), b = fakeEl({ tag: "a", closestMap: { ".cv-row": rowB } });
+    eq(M.find("resumes_download", fakeDoc({ "#cvManager .cv-row [data-act=download]": [a, b] })), b);
+  });
+  await test("Interview: the choice while it shows, its Start interview on a setup page (and back)", () => {
+    const tiles = fakeEl({ tag: "div" }), start = fakeEl({ shown: false });
+    const doc = fakeDoc({ "#prepTiles": tiles, "#prepStart": start });
+    eq(M.find("interview_choice", doc), tiles);
+    eq(M.find("interview_start", doc), tiles, "no setup open: the choice stands in");
+    eq(M.idOf("interview_start", tiles, doc), "interview_choice", "and it is labelled as the choice");
+    tiles.shown = false; start.shown = true;
+    eq(M.find("interview_choice", doc), start);
+    eq(M.idOf("interview_choice", start, doc), "interview_start");
+  });
+  await test("a button's own words label it (Open resume, Manage plan); a card keeps the label", () => {
+    eq(M.labelFor("jobs_tailor", fakeEl({ text: "  Open resume → " })), "Open resume");
+    eq(M.labelFor("settings_plan", fakeEl({ text: "Manage plan" })), "Manage plan");
+    eq(M.labelFor("projects_ideas", fakeEl({ tag: "div", text: "A fraud detection dashboard with alerts and charts" })), "Project ideas");
+    eq(M.labelFor("jobs_sponsorship", fakeEl({ text: "Anything" })), "Sponsorship filter", "fixed labels stay fixed");
+    eq(M.labelFor("home_start", fakeEl(), (k, e) => (k === "home.start" ? "Anpassen starten" : e)), "Anpassen starten", "translated");
+  });
+
+  const trusted = (target) => ({ isTrusted: true, target });
+  await test("pressing the pointed control: the pointer goes, and nothing stops the press", () => {
+    const btn = fakeEl(), inner = fakeEl();
+    btn.kids.push(inner);
+    const r = rig({});
+    r.pt.show("home_start", btn, "Start tailoring", { page: "dashboard" });
+    eq(r.drawn, ["Start tailoring"]);
+    let stopped = false;
+    const e = Object.assign(trusted(inner), { preventDefault: () => { stopped = true; }, stopPropagation: () => { stopped = true; } });
+    r.doc.fire("pointerdown", e);
+    eq(r.log, ["erase", "clicked"]);
+    assert(!stopped, "the press goes on to the control");
+    eq(r.pt.current(), null);
+    eq((r.doc.handlers.pointerdown || []).length, 0, "its listeners are gone");
+  });
+  await test("a press anywhere else, or Esc: the pointer goes", () => {
+    const r = rig({});
+    r.pt.show("home_start", fakeEl(), "x", { page: "dashboard" });
+    r.doc.fire("pointerdown", trusted(fakeEl()));
+    eq(r.log, ["erase", "elsewhere"]);
+    const r2 = rig({});
+    r2.pt.show("home_start", fakeEl(), "x", { page: "dashboard" });
+    r2.doc.fire("keydown", { key: "a" });
+    eq(r2.pt.current() && r2.pt.current().id, "home_start", "another key keeps it");
+    r2.doc.fire("keydown", { key: "Escape" });
+    eq(r2.log, ["erase", "esc"]);
+  });
+  await test("the app's own clicks (navTo's) never take it away", () => {
+    const r = rig({});
+    r.pt.show("home_start", fakeEl(), "x", { page: "dashboard" });
+    r.doc.fire("pointerdown", { isTrusted: false, target: fakeEl() });
+    assert(r.pt.current(), "still there");
+  });
+  await test("another page: the pointer goes; its own page keeps it", () => {
+    const r = rig({});
+    r.pt.show("jobs_search", fakeEl(), "x", { page: "jobs" });
+    r.pt.page("jobs");
+    assert(r.pt.current(), "same page");
+    r.pt.page("tracker");
+    eq(r.log, ["erase", "page"]);
+  });
+  await test("10 seconds with nothing done: the pointer goes", () => {
+    const r = rig({});
+    r.pt.show("home_start", fakeEl(), "x", { page: "dashboard" });
+    r.clock.tick(9900);
+    assert(r.pt.current(), "not yet");
+    r.clock.tick(200);
+    eq(r.log, ["erase", "idle"]);
+  });
+  await test("the control leaves the page: the pointer goes", () => {
+    const r = rig({}), el = fakeEl();
+    r.pt.show("jobs_tailor", el, "x", { page: "jobs" });
+    el.connected = false;
+    r.clock.tick(500);
+    eq(r.log, ["erase", "gone"]);
+  });
+  await test("another pointer took over (the tour, a bubble): it lets go without hiding that one", () => {
+    const r = rig({});
+    r.pt.show("home_start", fakeEl(), "x", { page: "dashboard" });
+    r.take();
+    r.clock.tick(500);
+    eq(r.log, ["taken"], "no erase: the other pointer stays");
+  });
+  await test("one pointer at a time: a new one replaces the last", () => {
+    const r = rig({}), a = fakeEl(), b = fakeEl();
+    r.pt.show("home_start", a, "A", { page: "dashboard" });
+    r.pt.show("home_paste", b, "B", { page: "dashboard" });
+    eq(r.log, ["erase", "replaced"]);
+    assert(!a.classList.contains("tour-ring") && b.classList.contains("tour-ring"), "one ring");
+    eq(r.pt.current().id, "home_paste");
+    eq((r.doc.handlers.pointerdown || []).length, 1, "one set of listeners");
+  });
+  await test("Download shows on its row while pointed, and hides again after", () => {
+    const row = fakeEl(), a = fakeEl({ tag: "a", closestMap: { ".cv-row": row } });
+    const r = rig({});
+    r.pt.show("resumes_download", a, "Download", { page: "cvs" });
+    assert(row.classList.contains("is-maud-pointed"));
+    r.pt.clear("esc");
+    assert(!row.classList.contains("is-maud-pointed"));
+  });
+
+  // ================================================================== part 2: a real page
+  let pw = null;
+  for (const c of [process.env.SJ_PLAYWRIGHT_DIR, path.join(ROOT, "shell-electron", "node_modules", "playwright"),
+                   path.join(process.env.HOME || "", "sponsorjobs", "shell-electron", "node_modules", "playwright")]) {
+    if (c && fs.existsSync(path.join(c, "package.json"))) { pw = require(c); break; }
+  }
+  if (!pw) { console.log("skip the page checks: no playwright"); console.log(`${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0); }
+
+  const SRC = fs.readFileSync(path.join(ROOT, "ui", "static", "maud_point.js"), "utf8");
+  const PTR = fs.readFileSync(path.join(ROOT, "extension", "pointer_overlay.js"), "utf8");
+  const PAGE = `<!doctype html><html><body style="margin:0;font:14px sans-serif">
+    <section class="view is-active" id="view-dashboard">
+      <div class="home-promptbox" style="width:600px;margin:20px"><textarea id="homePrompt"></textarea></div>
+      <button id="homeGo" style="margin:20px">Start tailoring</button>
+      <button id="other" style="margin:20px">Something else</button>
+      <div style="height:2400px"></div>
+      <button id="trkEmptyAdd">Add a job by hand</button>
+    </section>
+    <section class="view" id="view-jobs"><button id="jfVisaSummary">Sponsorship</button></section>
+  </body></html>`;
+  const browser = await pw.chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await page.setContent(PAGE);
+  await page.addScriptTag({ content: PTR });
+  await page.addScriptTag({ content: SRC });
+  await page.evaluate(() => {
+    window.__log = []; window.__clicks = 0;
+    document.getElementById("homeGo").addEventListener("click", () => { window.__clicks++; });
+    window.__pt = MaudPoint.create({
+      doc: document,
+      draw: (n, label) => { n.classList.add("tour-ring"); if (!TailorPointer.at(n, label, { on: false, own: true, stay: true, now: true })) throw new Error("not drawn"); },
+      erase: (n) => { n.classList.remove("tour-ring"); TailorPointer.hide(); },
+      alive: (n) => n.classList.contains("tour-ring") && !!TailorPointer.state(),
+      onClear: (why) => window.__log.push(why),
+    });
+    window.__point = (id) => { const n = MaudPoint.find(id, document); return n ? __pt.show(id, n, MaudPoint.labelFor(id, n), { page: "dashboard" }) : false; };
+  });
+
+  await test("page: the control on another view is not found; one on this view is", async () => {
+    eq(await page.evaluate(() => !!MaudPoint.find("jobs_sponsorship", document)), false);
+    eq(await page.evaluate(() => !!MaudPoint.find("home_start", document)), true);
+  });
+  await test("page: pressing the pointed control goes through, and the pointer goes", async () => {
+    eq(await page.evaluate(() => __point("home_start")), true);
+    eq(await page.evaluate(() => !!TailorPointer.state()), true, "drawn");
+    const pe = await page.evaluate(() => getComputedStyle(document.querySelector("[data-sj-pointer]")).pointerEvents);
+    eq(pe, "none", "the pointer is a picture: no clicks");
+    await page.click("#homeGo");
+    eq(await page.evaluate(() => window.__clicks), 1, "the click reached the button");
+    eq(await page.evaluate(() => window.__log), ["clicked"]);
+    eq(await page.evaluate(() => !!TailorPointer.state()), false, "gone");
+  });
+  await test("page: a press where the arrow is drawn reaches the page, not the pointer", async () => {
+    await page.evaluate(() => __point("home_start"));
+    const st = await page.evaluate(() => TailorPointer.state());
+    // a real press where the drawn arrow sits: the element under it gets it, never the pointer
+    const under = await page.evaluate(([x, y]) => !document.elementFromPoint(x, y).closest("[data-sj-pointer]"), [st.x + 4, st.y + 4]);
+    eq(under, true, "the page is under the arrow, not the pointer");
+    await page.click("#other");
+    eq(await page.evaluate(() => window.__log.slice(-1)), ["elsewhere"]);
+  });
+  await test("page: Esc takes it away", async () => {
+    await page.evaluate(() => __point("home_start"));
+    await page.keyboard.press("Escape");
+    eq(await page.evaluate(() => window.__log.slice(-1)), ["esc"]);
+    eq(await page.evaluate(() => !!TailorPointer.state()), false);
+  });
+  await test("page: a control scrolled away is still found (the app scrolls it into view)", async () => {
+    eq(await page.evaluate(() => !!MaudPoint.find("tracker_add", document)), true);
+  });
+  await browser.close();
+  console.log(`${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})().catch((err) => { console.error(err); process.exit(1); });

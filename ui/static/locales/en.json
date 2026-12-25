@@ -2890,6 +2890,8 @@
   "orb.ptr.template": "Start from a template",
   "orb.ptr.apply": "Apply",
   "orb.ptr.drag": "Drag a card along",
+  "orb.ptr.search": "Search job title or company",
+  "orb.ptr.prepChoice": "Recorded or live",
   "crash.h": "SponsorJobs quit unexpectedly",
   "crash.p": "Send a report so we can fix it?",
   "crash.send": "Send report",
