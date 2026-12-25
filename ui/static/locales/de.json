@@ -1379,6 +1379,8 @@
   "chat.reuse": "Für eine ähnliche Stelle verwenden",
   "chat.download": "Lebenslauf herunterladen",
   "chat.recordNote": "Als Verlauf behalten. Die Stelle ist geschlossen.",
+  "net.off": "Du bist offline. Verbinde dich wieder mit dem Internet, um weiterzumachen.",
+  "net.back": "Du bist wieder online.",
   "outage.offline.h": "Du bist offline",
   "outage.offline.p": "Verbinde dich wieder mit dem Internet und versuche es erneut.",
   "outage.noAccount.h": "Dein Konto konnte nicht eingerichtet werden",

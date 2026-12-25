@@ -292,6 +292,15 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ---------------------------------------------------------------- main */
 .main { overflow: hidden; position: relative; }
+/* No internet: one line that stays until the connection is back. The page moves down for it, so it
+   covers nothing. Over the sign-in and onboarding screens it sits on top of them. */
+.net-bar { position: absolute; top: 0; left: 0; right: 0; z-index: 60; height: 38px; margin: 0; padding: 0 16px;
+  display: flex; align-items: center; justify-content: center; font-size: 13.5px; font-weight: 550;
+  background: var(--ink); color: var(--bg); }
+.net-bar[hidden] { display: none; }
+.net-bar.is-back { background: #2f7d4f; color: #fff; }
+.net-bar:not([hidden]) ~ .view { top: 38px; }
+body:has(.signin:not([hidden]), .ob2:not([hidden]), .ob2-done:not([hidden])) .net-bar { position: fixed; z-index: 170; }
 .view {
   position: absolute; inset: 0;
   overflow-y: auto;

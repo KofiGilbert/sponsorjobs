@@ -1379,6 +1379,8 @@
   "chat.reuse": "Réutiliser pour un poste similaire",
   "chat.download": "Télécharger le CV",
   "chat.recordNote": "Conservé comme archive. Le poste est fermé.",
+  "net.off": "Vous êtes hors ligne. Reconnectez vous à internet pour continuer.",
+  "net.back": "Vous êtes de nouveau en ligne.",
   "outage.offline.h": "Vous êtes hors ligne",
   "outage.offline.p": "Reconnectez vous à internet et réessayez.",
   "outage.noAccount.h": "Impossible de créer votre compte",

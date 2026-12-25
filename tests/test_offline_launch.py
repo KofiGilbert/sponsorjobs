@@ -55,3 +55,25 @@ def test_the_page_keeps_maud_and_asks_again():
     assert gate.index('up("signinScreen")') < gate.index("SJ_ACCT.linked) return false;") < gate.index("!SJ_ACCT.email")
     assert "SJ_ACCT.reachable === false) acctRetry = setTimeout(loadAccount, 10000);" in JS
     assert 'window.addEventListener("online", () => loadAccount());' in JS
+
+
+# --------------------------------------------------------------------------- the no-internet line
+def test_the_offline_line_is_on_every_page_and_in_every_language():
+    import json
+    ui = Path(__file__).resolve().parents[1] / "ui"
+    html = (ui / "templates" / "index.html").read_text(encoding="utf-8")
+    assert '<p class="net-bar" id="netBar" role="status" hidden></p>' in html
+    # inside the page column and ahead of every view, so the views can move down for it
+    assert html.index('<main class="main">') < html.index('id="netBar"') < html.index('id="view-dashboard"')
+    css = (ui / "static" / "styles.css").read_text(encoding="utf-8")
+    assert ".net-bar:not([hidden]) ~ .view { top: 38px; }" in css
+    for f in (ui / "static" / "locales").glob("*.json"):
+        words = json.loads(f.read_text(encoding="utf-8"))
+        assert words.get("net.off") and words.get("net.back"), f.name
+
+
+def test_the_offline_line_follows_the_connection():
+    paint = JS[JS.index("function netPaint() {"):JS.index("async function loadAccount() {")]
+    assert "navigator.onLine === false || !!(SJ_ACCT && SJ_ACCT.online === false)" in paint
+    load = JS[JS.index("async function loadAccount() {"):]
+    assert load.index("netPaint();") < load.index("paintIdentity();")
