@@ -311,6 +311,8 @@ LABEL_KEYS = {
     "suBack": "setup.back",
     "memBack": "setup.back",
     "acctBtn": "acct.account",
+    "tileRound1": "prep.tile1Name",          # the card's name, not its "Round 1 only" tag
+    "tileRound2": "prep.tile2Name",
 }
 # A page that needs something open first: point at what opens it (a CURATED id or a control id).
 VIEW_VIA = {"builder": "resumes_open", "resume": "resumes_open", "package": "resumes_open",
@@ -333,6 +335,21 @@ SAME_AS = {"homePrompt": "home_paste", "homeGo": "home_start", "jfVisaSummary": 
            "jfSearch": "jobs_search", "prepStart": "interview_start",
            "menuUpgrade": "settings_plan",
            "setSetupOpen": "settings_autofill", "bbFillHere": "browser_autofill"}
+# Controls that do the same job from different places (the same PDF): the pointer goes on the one
+# the person reaches in the fewest presses from the page open (orb/help.py fewest_clicks).
+SAME_JOB = [["resumes_download", "rwDownload", "pkgDownload"]]
+# A control that shows only after one of several presses (each card's Start opens the setup page with
+# Start interview): when the answer names one of them, the pointer goes on that one (orb/help.py).
+OPENED_BY = {"interview_start": ["prepFullMock", "tileRound1", "tileRound2"]}
+# One line for the prompt on a control whose own words do not say what it does (its other names
+# quoted, so a step that uses them finds it).
+WHAT = {
+    "prepFullMock": 'a card on Interview prep: its Start begins the full mock (Round 1, then Round 2)',
+    "tileRound1": 'the "Round 1 only" card on Interview prep: its Start begins a recorded interview',
+    "tileRound2": 'the "Round 2 only" card on Interview prep: its Start begins a live interview',
+    "rwDownload": "the same PDF as resumes_download, which is fewer clicks from any other page",
+    "pkgDownload": "the same PDF as resumes_download, which is fewer clicks from any other page",
+}
 # Controls the app draws while it runs, found by maud_point.js TARGETS (the same ids). page: as the
 # rest; key/en: the pointer's words; what: one line for the prompt.
 CURATED = [
@@ -351,7 +368,7 @@ CURATED = [
     {"id": "tracker_draft", "page": "tracker", "key": "tracker.emailDraft", "en": "Draft an email", "via": "tracker_card", "what": '"Draft an email" in a card\'s side panel'},
     {"id": "tracker_remove", "page": "tracker", "key": "tracker.removeFromTracker", "en": "Remove from tracker", "via": "tracker_card", "what": '"Remove from tracker" in a card\'s side panel'},
     {"id": "interview_choice", "page": "prep", "key": "orb.ptr.prepChoice", "en": "Recorded or live", "what": "the choice of a recorded or a live interview on Interview prep"},
-    {"id": "interview_start", "page": "prep", "key": "prep.startInterview", "en": "Start interview", "what": '"Start interview" on an interview\'s setup page'},
+    {"id": "interview_start", "page": "prep", "key": "prep.startInterview", "en": "Start interview", "what": '"Start interview", the last press on the setup page that a card\'s Start opens (not on the cards; for one interview, point at its card)'},
     {"id": "projects_ideas", "page": "projects", "key": "projects.ideasPageTitle", "en": "Project ideas", "what": "the project ideas on Projects"},
     {"id": "projects_github", "page": "projects", "key": "projects.ghConnect", "en": "Connect GitHub", "what": '"Connect GitHub" on Projects'},
     {"id": "settings_plan", "page": "menu", "key": "acct.upgradePlan", "en": "Upgrade plan", "what": '"Upgrade plan" ("Manage plan" on a plan) in the account menu'},
@@ -713,6 +730,21 @@ def controls(src: str | None = None) -> tuple[list[dict], list[dict]]:
     for e in out:
         if e.get("via") in SAME_AS:
             e["via"] = SAME_AS[e["via"]]
+    by_id = {e["id"]: e for e in out}
+    for cid, what in WHAT.items():
+        if cid not in by_id:
+            raise Missing(f"WHAT {cid!r}: no such control any more")
+        by_id[cid]["what"] = what
+    for group in SAME_JOB:
+        for cid in group:
+            if cid not in by_id:
+                raise Missing(f"SAME_JOB {cid!r}: no such control any more")
+            by_id[cid]["same"] = [x for x in group if x != cid]
+    for cid, openers in OPENED_BY.items():
+        for x in [cid, *openers]:
+            if x not in by_id:
+                raise Missing(f"OPENED_BY {x!r}: no such control any more")
+        by_id[cid]["opened_by"] = list(openers)
     for sid, cid in SAME_AS.items():
         if sid not in seen:
             raise Missing(f"SAME_AS {sid!r}: no such control any more")
@@ -760,7 +792,8 @@ def render_controls_md(items: list[dict]) -> str:
             bits.append(f'in the "{e["row"]}" row')
         if e.get("via"):
             bits.append(f"after {e['via']}")
-        groups[g].append(f'{e["id"]}="{e["label"]}"' + (f" ({', '.join(bits)})" if bits else ""))
+        groups[g].append(f'{e["id"]}="{e["label"]}"' + (f" ({', '.join(bits)})" if bits else "")
+                         + (f": {e['what']}" if e.get("what") else ""))
     out = ["CONTROLS MAUD CAN POINT AT (id=\"label\" as the app shows it; marked after X: it shows once X is pressed)"]
     for g in order:
         out.append(f"[{g}] " + "; ".join(groups[g]) + ".")

@@ -127,6 +127,7 @@ def test_the_engine_gives_the_page_its_nav_from_the_id_never_the_model():
     assert go("open_tracker", None, None) == {"nav": "tracker"}
     # an interview the person asked to start wins over a point
     assert go("interview_recorded", None, "interview_choice")["do"] == "practice"
+    assert go("interview_recorded", None, "interview_choice", asked="start a recorded interview")["do"] == "practice"
 
 
 @pytest.fixture()

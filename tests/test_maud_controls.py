@@ -191,3 +191,68 @@ def test_the_installed_app_ships_the_list_and_the_map():
     assert '(str(ROOT / "orb" / "controls.generated.json"), "orb")' in spec
     assert '(str(ROOT / "orb" / "app_map.generated.md"), "orb")' in spec
     assert '(str(ROOT / "ui" / "static"), "ui/static")' in spec        # maud_controls.generated.js with it
+
+
+# (2026-12-25, the owner: the three misses of the 74-question eval) general rules, each with the
+# model's own answer from that run (the job made up)
+
+
+def test_two_controls_for_the_same_job_point_at_the_one_fewer_clicks_away():
+    go = app._maud_go
+    said = ("You are on Home. To download a resume as a PDF:\n\n1. Click Resumes in the left bar.\n"
+            "2. Click the resume you want.\n3. Click Download PDF at the top.\n\nFrom the Resumes list, you "
+            "can also use Download on the resume's row without opening it.")
+    # from Home: the Resumes list's Download (one page away), not the resume page's (open one first)
+    assert go(None, None, "rwDownload", said=said, asked="How do I download my resume as a PDF?",
+              page="dashboard") == {"nav": "cvs", "point": "resumes_download"}
+    assert H.clicks("resumes_download", "dashboard") < H.clicks("rwDownload", "dashboard")
+    # on a resume's own page its own Download PDF is no clicks away and stays
+    assert H.fewest_clicks("pkgDownload", "package") == "pkgDownload"
+    assert H.fewest_clicks("rwDownload", "dashboard") == "resumes_download"
+    # a control with no twin is left alone
+    assert H.fewest_clicks("jfSaved", "dashboard") == "jfSaved"
+
+
+def test_a_button_every_card_leads_to_points_at_the_card_the_person_named():
+    go = app._maud_go
+    said = ('You are already on Interview prep.\n\n1. Click "Full mock interview".\n2. On the setup page, '
+            'check the Role, Job description and Resume.\n3. Click "Start interview".\n\nRound 1 is recorded '
+            "first. Pass it to unlock Round 2, the live interview.")
+    got = go(None, None, "interview_start", said=said, asked="how do i start the full mock interview", page="prep")
+    assert got == {"nav": "prep", "point": "prepFullMock"}, got
+    assert H.opener_point("interview_start", "how do I start a recorded interview?", "", None, "en") == "tileRound1"
+    # on the setup page itself (SCREEN shows Start interview) it stays
+    setup = {"controls": ["Start interview", "Back"]}
+    assert H.opener_point("interview_start", "how do i start the full mock interview", said, setup, "en") is None
+    # no card named: Start interview (the page shows the cards first)
+    assert H.opener_point("interview_start", "how do I begin?", "Click Start interview.", None, "en") is None
+    ctl = H.system_prompt()
+    assert 'prepFullMock="Full mock interview": a card on Interview prep: its Start begins the full mock' in ctl
+    assert 'tileRound1="Recorded interview"' in ctl
+
+
+def test_a_where_question_in_any_language_points_and_never_acts():
+    go = app._maud_go
+    asked = "Onde começo uma entrevista simulada completa?"
+    assert H.asks_where(asked) and not H.asks_to_open(asked)
+    said = ('Você está em Preparação para entrevistas. Clique em "Simulação completa" para começar a rodada 1 '
+            '(gravada) e, depois, a rodada 2 (ao vivo). Confira a função e clique em "Começar a entrevista".')
+    # the model set an action and a point: the point wins
+    assert go("interview_full", None, "prepFullMock", said=said, asked=asked, lang="pt",
+              page="prep") == {"nav": "prep", "point": "prepFullMock"}
+    # an action and no point: the control the action would have opened
+    assert go("interview_full", None, None, said="", asked=asked, lang="pt", page="prep") == {"nav": "prep", "point": "prepFullMock"}
+    assert go("open_tracker", None, None, said="", asked="¿Dónde está el Tracker?", lang="es") == {"point": "nav-tracker"}
+    # the other languages, both ways
+    for q in ("¿Dónde está el filtro de patrocinio?", "Où est le bouton Télécharger ?", "Wie lade ich das PDF herunter?",
+              "where is apply setup", "Cómo descargo mi currículum"):
+        assert H.asks_where(q), q
+    for q in ("Abre mi currículum", "Ouvre le suivi", "Öffne den Tracker", "Abra o rastreador", "take me to the Tracker"):
+        assert H.asks_to_open(q) and not H.asks_where(q), q
+    assert not H.asks_where("ou bien le suivi")                 # "or", not "where"
+    # a plain request still acts, with no pointer
+    assert go("interview_full", None, "prepFullMock", said="Opened.", asked="Abra a simulação completa",
+              lang="pt", page="prep") == {"do": "practice", "sid": None, "mode": "full"}
+    assert go("open_tracker", None, None, said="", asked="take me to the Tracker") == {"nav": "tracker"}
+    for act, cid in H.ACTION_POINTS.items():
+        assert act in H.ACTIONS and cid in H.POINTS, (act, cid)

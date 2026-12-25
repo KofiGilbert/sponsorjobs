@@ -22171,7 +22171,10 @@ def _maud_go(action: str | None, screen, point: str | None = None, said: str | N
     (2026-12-25, the owner: "the right steps but it forgot to point") ``said``: the answer's words;
     when it gives steps and no usable point, the control its LAST step names is pointed at. Never for
     a plain "take me to X" (an action, or ``asked`` is a request to open something): that opens the
-    page with no pointer. A resume or an interview the person asked to open wins over a point."""
+    page with no pointer. A resume or an interview the person asked to open wins over a point.
+    (2026-12-25, the owner) A where or how question, in any language, always points: an action the
+    model set for one gives way to its point, or to the control it would have opened; of two controls
+    for the same job, the one fewer clicks away; of the cards a shared button follows, the named one."""
     from orb import help as H
     pid, plabel = None, None
     if isinstance(point, str) and point:
@@ -22187,11 +22190,24 @@ def _maud_go(action: str | None, screen, point: str | None = None, said: str | N
             better = H.better_point(pid, said, screen, lang, page)
             if better:
                 pid, plabel = better.get("point"), None
-    if (not pid and not plabel and said and not action and not H.asks_to_open(asked or "")
-            and (H.asks_where(asked or "") or H.has_steps(said))):
+    # (2026-12-25, the owner) a where or how question, in any language, gets a point and never an
+    # action: only a plain request ("take me to X", "open X") opens something
+    opens = H.asks_to_open(asked or "")
+    where = not opens and H.asks_where(asked or "")
+    if (not pid and not plabel and said and (not action or where) and not opens
+            and (where or H.has_steps(said))):
         got = H.last_step_point(said, screen, lang, page)
         pid, plabel = (got or {}).get("point"), (got or {}).get("point_label")
-    if (pid or plabel) and (not action or action in _MAUD_PAGES):
+    if not pid and not plabel and where and action in H.ACTION_POINTS:
+        pid = H.ACTION_POINTS[action]
+    if pid:
+        # a later button several choices share (Start interview): the choice the person named
+        pid = H.opener_point(pid, asked or "", said or "", screen, lang) or pid
+        # two controls that do the same job: the one fewer presses away
+        pid = H.fewest_clicks(pid, page)
+    # a point wins over an action, except a resume or an interview the person asked to open (or one
+    # set with no question to tell)
+    if (pid or plabel) and (not action or action in _MAUD_PAGES or (bool(asked) and not opens)):
         if plabel:
             return {"point_label": plabel}
         nav = H.POINTS.get(pid) or ""

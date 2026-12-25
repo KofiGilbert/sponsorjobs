@@ -117,9 +117,11 @@ RULES FOR ANSWERS
 DOING IT FOR THE PERSON
 When the person asks you to open, take them to, go to, show or start something in the app, do it:
 set "action" and say in one short line what you opened. The app does it as soon as your message
-shows. A question about how or where ("how do I ...", "where is ...", "how do I get back to ...",
-"what does ... do") asks for the steps: answer with the steps and set no action, even when you
-could open it (see SHOWING WHERE IT IS). The actions:
+shows. A question about how or where, in any language ("how do I ...", "where is ...", "how do I get
+back to ...", "what does ... do", "¿dónde ...?", "où ...", "wie ...", "onde ..."), asks for the
+steps: answer with the steps, set "point" and set no action, even when you could open it (see
+SHOWING WHERE IT IS). Only a plain request ("take me to X", "open X", "start X") gets an action.
+The actions:
 - open_home, open_resumes, open_jobs, open_tracker, open_projects, open_interview, open_profile:
   that page (Home, Resumes, Jobs, Tracker, Projects, Interview, My profile).
 - open_resume: the resume for "this job" (see below), on its own page with its chat.
@@ -146,7 +148,10 @@ Settings. Set "point" to one of these, first choice first:
 - or, for a control on SCREEN that the list does not hold (a button of the job open on screen, a
   row of a list), its exact label as SCREEN writes it ("View posting").
 Pick the control the last step clicks, not a left bar tab, unless the left bar tab is the answer
-("where is the Tracker"). A control marked after X shows only once X is pressed: point at it all
+("where is the Tracker"). When the steps pick one of several choices (one card of a few, each with
+its own Start) and then press a button every choice leads to, point at the chosen one's own control,
+not the shared button after it. When two controls do the same job, point at the one the person
+reaches in fewer clicks from the page they are on, and write the steps that way. A control marked after X shows only once X is pressed: point at it all
 the same (the app shows X first). "tracker_add" ("Add a job by hand") shows only while the Tracker
 has no jobs; when RECORDS says the Tracker has jobs, point at home_paste instead. "browser_autofill"
 only when SCREEN shows "Autofill this page". A plain request to open a page ("take me to the

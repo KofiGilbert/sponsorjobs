@@ -520,7 +520,12 @@
    "key": "",
    "page": "resume",
    "kind": "link",
-   "via": "resumes_open"
+   "via": "resumes_open",
+   "what": "the same PDF as resumes_download, which is fewer clicks from any other page",
+   "same": [
+    "resumes_download",
+    "pkgDownload"
+   ]
   },
   {
    "id": "rwMore",
@@ -628,7 +633,12 @@
    "key": "",
    "page": "package",
    "kind": "link",
-   "via": "resumes_open"
+   "via": "resumes_open",
+   "what": "the same PDF as resumes_download, which is fewer clicks from any other page",
+   "same": [
+    "resumes_download",
+    "rwDownload"
+   ]
   },
   {
    "id": "pkgDownloadDocx",
@@ -1367,23 +1377,26 @@
    "label": "Full mock interview",
    "key": "prep.fullMock",
    "page": "prep",
-   "kind": "button"
+   "kind": "button",
+   "what": "a card on Interview prep: its Start begins the full mock (Round 1, then Round 2)"
   },
   {
    "id": "tileRound1",
    "sel": "#tileRound1",
-   "label": "Round 1 only",
-   "key": "prep.tile1Status",
+   "label": "Recorded interview",
+   "key": "prep.tile1Name",
    "page": "prep",
-   "kind": "button"
+   "kind": "button",
+   "what": "the \"Round 1 only\" card on Interview prep: its Start begins a recorded interview"
   },
   {
    "id": "tileRound2",
    "sel": "#tileRound2",
-   "label": "Round 2 only",
-   "key": "prep.tile2Status",
+   "label": "Live interview",
+   "key": "prep.tile2Name",
    "page": "prep",
-   "kind": "button"
+   "kind": "button",
+   "what": "the \"Round 2 only\" card on Interview prep: its Start begins a live interview"
   },
   {
    "id": "scrQuit",
@@ -2196,7 +2209,11 @@
    "key": "cvs.download",
    "page": "cvs",
    "kind": "curated",
-   "what": "\"Download\" on the first resume in the list on Resumes"
+   "what": "\"Download\" on the first resume in the list on Resumes",
+   "same": [
+    "rwDownload",
+    "pkgDownload"
+   ]
   },
   {
    "id": "resumes_open",
@@ -2271,7 +2288,12 @@
    "key": "prep.startInterview",
    "page": "prep",
    "kind": "curated",
-   "what": "\"Start interview\" on an interview's setup page"
+   "what": "\"Start interview\", the last press on the setup page that a card's Start opens (not on the cards; for one interview, point at its card)",
+   "opened_by": [
+    "prepFullMock",
+    "tileRound1",
+    "tileRound2"
+   ]
   },
   {
    "id": "projects_ideas",
