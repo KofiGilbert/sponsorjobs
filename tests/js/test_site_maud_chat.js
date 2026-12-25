@@ -10,7 +10,15 @@ const { createFake, serveSite, TEAM_PHOTO, PHOTO_PATH, teammate } = require("./s
 const API = "https://api.sponsorjobs.ai";
 const GREET_SITE = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
 const GREET_PRICING = GREET_SITE;   // one greeting on every page
-const CHIPS = ["Find jobs that sponsor visas", "Tailor my resume to a job", "What does the trial include?"];
+const CHIPS = ["How do I get started?", "Find jobs that sponsor visas", "What does the trial include?"];
+// user agents for the device checks (site/maud-chat.js deviceKind); the desktop run is a Mac
+const UA = {
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  mobile: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+};
+const DOWNLOAD = { mac: "Download for Mac", windows: "Download for Windows", linux: "Download for Linux" };
 const CHIPS_PRICING = ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"];
 const AMA = teammate(API, "a1b2c3d4e5f6a7b8c9d0e1f2", "Ama");
 const SAM = teammate(API, "f0e1d2c3b4a5968778695a4b", "Sam", false);
@@ -80,7 +88,7 @@ async function sendText(page, text) {
   try {
     // ---- desktop -----------------------------------------------------------------------------------
     const fake = createFake(), seen = {};
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, userAgent: UA.mac });
     await wire(ctx, fake, seen);
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -119,12 +127,13 @@ async function sendText(page, text) {
     await page.waitForSelector(".mc-cta");
     const c1 = chats(fake)[0].body;
     assert(c1.message === "What does the trial include?" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
+    assert(c1.device === "mac", "the device goes with the question: " + c1.device);
     assert(/^[A-Za-z0-9_-]{22,}$/.test(c1.session), "session id shape");
     assert(await page.isHidden(".mc-chips"), "chips go after the first question");
     const ans = lastMsg(page);
     assert(await ans.locator("ul li").count() === 3, "bullets render as a list");
     assert(await ans.locator('a.mc-link[href="https://sponsorjobs.ai/pricing.html"]').count() === 1, "a site link renders as a link");
-    assert((await ans.locator(".mc-cta").textContent()) === "Start free trial", "trial button words");
+    assert((await ans.locator(".mc-cta").textContent()) === "Download for Mac", "the download button names the visitor's computer");
     assert((await ans.locator(".mc-cta").getAttribute("href")) === "/download.html", "trial goes to the download page");
     await page.waitForTimeout(250);
     await shot(page, "03-answer-trial");
@@ -420,6 +429,54 @@ async function sendText(page, text) {
     const csp3 = await p3.evaluate(() => window.__csp);
     assert(!csp3.length, "CSP violations on the phone: " + csp3.join(", "));
     await ctx3.close();
+
+    // ---- each computer: the Home questions pop out, the steps are a real numbered list, and the
+    // download button names the computer (none on a phone) -------------------------------------------
+    for (const dev of ["mac", "windows", "linux", "mobile"]) {
+      const fakeD = createFake(), seenD = {};
+      const phone = dev === "mobile";
+      const ctxD = await browser.newContext(phone
+        ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: UA.mobile }
+        : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, userAgent: UA[dev] });
+      await wire(ctxD, fakeD, seenD);
+      await ctxD.addInitScript(() => { window.__maudPeekMs = 200; });
+      const pd = await ctxD.newPage();
+      pd.on("pageerror", (e) => errors.push(String(e)));
+      await pd.goto(BASE + "/index.html");
+      await pd.waitForSelector(".mc-peek:not([hidden])", { timeout: 4000 });
+      assert(JSON.stringify(await pd.locator(".mc-pq").allTextContents()) === JSON.stringify(CHIPS), dev + ": the Home questions pop out");
+      await pd.waitForTimeout(400);
+      await shot(pd, `10-${dev}-peek`);
+      const qs = dev === "mac" ? ["How do I get started?", "Find jobs that sponsor visas", "How do I tailor my resume to a job?", "Help me choose a plan"]
+        : ["How do I get started?"];
+      for (const [n, q] of qs.entries()) {
+        // a phone's pop-out is the card alone (no room for the questions): it opens the chat, whose chips ask
+        if (n === 0 && phone) { await pd.click(".mc-peek-card"); await pd.click(`.mc-chip >> text=${q}`); }
+        else if (n === 0) await pd.click(`.mc-pq >> text=${q}`);
+        else { await pd.fill("#mc-in", q); await pd.press("#mc-in", "Enter"); }
+        await pd.waitForFunction((k) => document.querySelectorAll(".mc-list .mc-msg.is-maud:not(.is-typing)").length >= k + 2, n);
+        const body = chats(fakeD)[n].body;
+        assert(body.device === dev, `${dev}: device sent as ${body.device}`);
+        const a = lastMsg(pd);
+        const plan = /plan/.test(q);
+        assert(await a.locator("ol li").count() === (plan ? 0 : /sponsor/.test(q) ? 7 : /tailor/.test(q) ? 8 : 5), `${dev} ${q}: numbered steps`);
+        if (plan) assert(await a.locator("ul li").count() === 3, "a plan answer is a short list, not steps");
+        const first = plan ? "" : await a.locator("ol li").first().textContent();
+        if (!plan) assert(phone ? /On your computer/.test(first) : first.includes(dev === "linux" ? "for Linux" : dev === "windows" ? "Windows PC" : "your Mac"), `${dev}: step 1 is ${first}`);
+        if (phone) assert((await a.locator(".mc-text p").first().textContent()).startsWith("SponsorJobs is an app for your computer."), "the phone line first");
+        if (phone) assert(await a.locator(".mc-cta").count() === 0, "no download button on a phone");
+        else {
+          assert((await a.locator(".mc-cta").textContent()) === DOWNLOAD[dev], `${dev}: button words`);
+          assert((await a.locator(".mc-cta").getAttribute("href")) === "/download.html", "the button goes to the download page");
+        }
+        await pd.evaluate(() => { const l = document.querySelector(".mc-list"); const m = [...l.querySelectorAll(".mc-msg.is-user")].pop(); l.scrollTop = m.offsetTop - 8; });
+        await pd.waitForTimeout(250);
+        await shot(pd, `11-${dev}-answer-${n + 1}`);
+      }
+      const cspD = await pd.evaluate(() => window.__csp);
+      assert(!cspD.length, dev + ": CSP violations " + cspD.join(", "));
+      await ctxD.close();
+    }
 
     // ---- the page's questions pop out above the button (Kofi 12-23, after Intercom) --------------------
     const ctxP = await browser.newContext({ viewport: { width: 1440, height: 900 } });

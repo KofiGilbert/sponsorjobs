@@ -5,7 +5,9 @@
 // Routes, on the broker's host, for the website only (CORS: https://sponsorjobs.ai,
 // https://www.sponsorjobs.ai, and http://localhost / http://127.0.0.1 on any port for testing):
 //
-//   POST /site/chat     {session, message, turnstile?, lang?, page?} -> {reply, actions, mode}
+//   POST /site/chat     {session, message, turnstile?, lang?, page?, device?} -> {reply, actions, mode}
+//                       device: "mac" | "windows" | "linux" | "mobile" | "unknown" (anything else is
+//                       unknown); it rides in the user turn, so the cached system prompt stays the same
 //                       mode "ai": Maud answered. mode "human": the message went to the team.
 //                       actions: [{type: "trial"}] and/or [{type: "handoff"}] (ask for an e-mail)
 //   POST /site/handoff  {session, email, message, turnstile?} -> {ok, ref}: makes the session's
@@ -214,13 +216,24 @@ async function openCaseOf(db: D1Database, s: Session): Promise<SupportCase | nul
 const LANGS: Record<string, string> = { en: "English", es: "Spanish", fr: "French", de: "German", pt: "Portuguese", zh: "Chinese",
   hi: "Hindi", ar: "Arabic", ko: "Korean", ja: "Japanese", vi: "Vietnamese", ru: "Russian", it: "Italian", tr: "Turkish" };
 
-/** What rides in the user turn (the cached system prompt never changes): the page and the browser's language. */
-export function personContext(page: unknown, lang: unknown): string {
+/** The visitor's computer as the website read it (site/maud-chat.js deviceKind): a fixed word, never
+ *  the browser's own text. The website prompt words its download steps for each. */
+const DEVICES: Record<string, string> = { mac: "Mac", windows: "Windows PC", linux: "Linux computer",
+  mobile: "phone or tablet", unknown: "unknown" };
+export function deviceOf(device: unknown): string {
+  const d = typeof device === "string" ? device : "";
+  return Object.prototype.hasOwnProperty.call(DEVICES, d) ? DEVICES[d]! : DEVICES.unknown!;
+}
+
+/** What rides in the user turn (the cached system prompt never changes): the page, the browser's
+ *  language and the visitor's device. */
+export function personContext(page: unknown, lang: unknown, device?: unknown): string {
   const bits = ["Website visitor."];
   const p = String(page ?? "").replace(/[^A-Za-z0-9 /._-]/g, "").slice(0, 60).trim();
   if (p) bits.push(`Page open: ${p}.`);
   const l = String(lang ?? "").trim().toLowerCase().slice(0, 2);
   if (/^[a-z]{2}$/.test(l)) bits.push(`Browser language: ${LANGS[l] ?? l}.`);
+  bits.push(`Device: ${deviceOf(device)}.`);
   return bits.join(" ");
 }
 
@@ -357,7 +370,7 @@ async function siteChat(req: Request, env: Env, nowMs: number): Promise<Response
   }
   const model = helpModel(env);
   const past = await history(db, sid);
-  const messages = [...past, { role: "user", content: `PERSON CONTEXT: ${personContext(b.page, b.lang)}\n\nQUESTION: ${text}` }];
+  const messages = [...past, { role: "user", content: `PERSON CONTEXT: ${personContext(b.page, b.lang, b.device)}\n\nQUESTION: ${text}` }];
   let out;
   try {
     out = await complete(env.ANTHROPIC_API_KEY, {
