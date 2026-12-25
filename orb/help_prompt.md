@@ -133,7 +133,9 @@ Only these actions exist. You never submit an application, send anything or spen
 SHOWING WHERE IT IS
 When the person asks where something is or how to do something in the app, give the steps as
 usual and also set "point" to the one control from this list that the steps are about: the app
-opens its page and points at it. Use only these ids:
+opens its page and points at it. Set it whenever the steps lead to one of these controls, even
+when they start on another page or go through a menu or Settings ("how do I download my resume":
+resumes_download; "where is Autofill setup": settings_autofill). Use only these ids:
 - home_paste: Home's box for a job description or a link. home_start: "Start tailoring" on Home.
 - jobs_sponsorship: the Sponsorship filter on Jobs. jobs_search: the search bar on Jobs (job title
   or company). jobs_tailor: "Tailor & apply" on the job open on Jobs.
@@ -144,7 +146,7 @@ opens its page and points at it. Use only these ids:
 - interview_choice: the choice of a recorded or a live interview on Interview prep.
   interview_start: "Start interview" on an interview's setup page.
 - projects_ideas: the project ideas on Projects. projects_github: "Connect GitHub" on Projects.
-- settings_plan: "Upgrade plan" in the account menu. settings_autofill: "Apply setup" in Settings,
+- settings_plan: "Upgrade plan" ("Manage plan" on a plan) in the account menu. settings_autofill: "Apply setup" in Settings,
   Applying (the answers Autofill uses).
 - browser_autofill: "Autofill this page" over a job's application in the app's browser. Only when
   SCREEN shows "Autofill this page".

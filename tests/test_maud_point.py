@@ -194,9 +194,10 @@ def test_the_pointer_never_lands_under_maud_s_own_chat():
     assert 'd.kind === "view"' in APP and "ORB.cover =" in APP
     pa = _fn(APP, "maudPointAt")
     # covered: scrolled clear, or the next of its kind, or no pointer; Maud and the chat never move
-    assert "M.under(n, box, maudWide(n))" in pa and "M.clearOf(el, box, maudWide(el))" in pa and 'skip("under the chat")' in pa
+    assert "await M.settle(n)" in pa and pa.index("await M.settle(n)") < pa.index("const box = maudCover()")
+    assert "M.under(n, box, maudWide(n), maudPart(id))" in pa and "M.clearOf(el, box, maudWide(el)" in pa and 'skip("under the chat")' in pa
     mp = _fn(APP, "maudPt")
-    assert "avoid })" in mp and "covered: (n)" in mp
+    assert "avoid })" in mp and "covered: (n, id)" in mp
     assert "setBounds" not in pa and "orbMove" not in pa
 
 

@@ -23453,7 +23453,10 @@ async function tourPrep(d) {
       },
       erase: (n) => { if (n.classList.contains("tour-ring")) { ringOff(n); try { P()?.hide(); } catch { /* gone */ } } },
       alive: (n) => n.classList.contains("tour-ring") && !!(P() && P().state()),
-      covered: (n) => { const b = maudCover(); return !!b && window.MaudPoint.under(n, b, maudWide(n)) && !window.MaudPoint.clearOf(n, b, maudWide(n)); },
+      covered: (n, id) => {
+        const b = maudCover(), M = window.MaudPoint, part = maudPart(id);
+        return !!b && M.under(n, b, maudWide(n), part) && !M.clearOf(n, b, maudWide(n), part);
+      },
       onClear: (why, id) => { try { console.info("maud point " + id + ": " + why); } catch { /* a note only */ } },
     });
     return window.__sjMaudPt;
@@ -23464,9 +23467,10 @@ async function tourPrep(d) {
     const skip = (why) => { try { console.info("maud point " + id + ": none, " + why); } catch { /* a note only */ } return false; };
     if (ORB.tour || orbFillingNow()) return skip("busy");          // one pointer at a time
     const view = curViewName();
-    // a page still drawing its parts (the job list, the resumes) is asked again for up to 3 s
+    // a page still drawing its parts (the job list, the resumes, Connect GitHub once the account is
+    // checked) is asked again for up to 5 s
     let n = null;
-    for (let i = 0; i < 15 && !(n = M.find(id, document)); i++) await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 25 && !(n = M.find(id, document)); i++) await new Promise((r) => setTimeout(r, 200));
     if (!n) return skip("not on screen");
     if (curViewName() !== view || ORB.tour || orbFillingNow()) return skip("moved on");
     const r = n.getBoundingClientRect();
@@ -23474,10 +23478,13 @@ async function tourPrep(d) {
       try { n.scrollIntoView({ block: "center", inline: "nearest" }); } catch { /* old engines */ }
       await new Promise((res) => requestAnimationFrame(() => res()));
     }
-    // Maud's own chat never hides it: scrolled clear, or the next of its kind, or no pointer
+    // Maud's own chat never hides it: scrolled clear, or the next of its kind, or no pointer (measured
+    // once it stops moving: Settings opens with a short zoom)
+    await M.settle(n);
+    if (curViewName() !== view || ORB.tour || orbFillingNow()) return skip("moved on");
     const box = maudCover();
-    if (box && M.under(n, box, maudWide(n))) {
-      n = M.find(id, document, (el) => M.clearOf(el, box, maudWide(el)));
+    if (box && M.under(n, box, maudWide(n), maudPart(id))) {
+      n = M.find(id, document, (el) => M.clearOf(el, box, maudWide(el), maudPart(M.idOf(id, el, document))));
       if (!n) return skip("under the chat");
     }
     const real = M.idOf(id, n, document);
@@ -23485,6 +23492,8 @@ async function tourPrep(d) {
   }
   // a wide box gets the tip on it, a button the arrow beside it (draw)
   const maudWide = (n) => n.getBoundingClientRect().width > 300;
+  // a long box that may run under the chat at its far end (MaudPoint TARGETS part)
+  const maudPart = (id) => !!(window.MaudPoint && window.MaudPoint.TARGETS[id] && window.MaudPoint.TARGETS[id].part);
   // where Maud and her chat sit on this page (the shell says, orb_view.js), or null
   function maudCover() {
     const c = ORB.cover;

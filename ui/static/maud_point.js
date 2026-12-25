@@ -20,8 +20,10 @@
  *   labelFor(id, el, t)     the pointer's words for el: t(key, English) translates
  *   find(id, doc, ok)       the shown element for id, or null (unknown id, not there, hidden); with
  *                           ok(el), the first shown one ok accepts (the first resume clear of Maud's chat)
- *   under(el, box, on)      true when Maud's view (box: {x, y, w, h}, page px) covers el or the arrow by it
- *   clearOf(el, box, on)    scrolls el's page up or down so box no longer covers it; false when it cannot
+ *   under(el, box, on, part) true when Maud's view (box: {x, y, w, h}, page px) covers el or the arrow by it
+ *                           (part, a long box: its left end, or half of it)
+ *   settle(el)              waits until el stops moving (a window still opening)
+ *   clearOf(el, box, on, part) scrolls el's page up or down so box no longer covers it; false when it cannot
  *   shown(el)               on the page and drawn (not hidden, not in a view that is not open)
  *   create(env)             the pointer's life: {show(id, el, label, opts), clear(reason), page(name), current()}
  *
@@ -50,7 +52,8 @@
   // page: the view it is on, as app.js navTo names it ("" the page open now, "menu" the account
   // menu, "settings" the Settings window); the same as orb/help.py POINTS
   const TARGETS = {
-    home_paste: { page: "dashboard", label: ["orb.tour.ptr.paste", "Paste a job description or a link"],
+    // part: a long box may run under Maud's chat at its far end (see under)
+    home_paste: { page: "dashboard", label: ["orb.tour.ptr.paste", "Paste a job description or a link"], part: true,
                   find: (d) => { const b = q(d, "#homePrompt"); return b ? (b.closest(".home-promptbox") || b) : null; } },
     home_start: { page: "dashboard", label: ["home.start", "Start tailoring"], find: (d) => q(d, "#homeGo") },
     jobs_sponsorship: { page: "jobs", label: ["orb.ptr.sponsor", "Sponsorship filter"], find: (d) => q(d, "#jfVisaSummary") },
@@ -66,8 +69,9 @@
                         all: (d) => qa(d, "#cvManager .cv-row [data-act=download]").filter((a) => shown(a.closest(".cv-row"))).slice(0, 5) },
     tracker_add: { page: "tracker", label: ["tracker.emptyAdd", "Add a job by hand"], find: (d) => q(d, "#trkEmptyAdd") },
     // the recorded or live choice while the choices show; on a setup page its Start interview
+    // (both tiles; when Maud's chat covers the right one, the recorded one alone, by its own name)
     interview_choice: { page: "prep", label: ["orb.ptr.prepChoice", "Recorded or live"], alt: "interview_start",
-                        find: (d) => q(d, "#prepTiles") },
+                        all: (d) => [q(d, "#prepTiles"), q(d, "#tileRound1")], nameSel: ".prep-tile-name" },
     interview_start: { page: "prep", label: ["prep.startInterview", "Start interview"], alt: "interview_choice",
                        find: (d) => q(d, "#prepStart") },
     projects_ideas: { page: "projects", label: ["projects.ideasPageTitle", "Project ideas"], ownLabel: true,
@@ -102,10 +106,32 @@
   // Maud's view (the ball, and her chat when open) as the shell reports it, page px. The pointer's
   // arrow sits just right of a narrow control (extension/pointer_overlay.js spot), so its room counts.
   const ARROW_ROOM = 50, PAD = 8;
-  function under(el, box, on) {
+  // A long box (part: Home's paste box, the tip on its left end) only counts as covered when the
+  // chat reaches its left end, where the tip and words are, or hides half of it or more; anything
+  // else is covered by any overlap.
+  const TIP_ROOM = 120;
+  function under(el, box, on, part) {
     if (!el || !el.getBoundingClientRect || !box || !(box.w > 0) || !(box.h > 0)) return false;
-    const r = el.getBoundingClientRect(), right = r.right + (on ? 0 : ARROW_ROOM);
-    return r.left < box.x + box.w + PAD && box.x - PAD < right && r.top < box.y + box.h + PAD && box.y - PAD < r.bottom;
+    const r = el.getBoundingClientRect(), L = box.x - PAD, R = box.x + box.w + PAD;
+    if (!(r.top < box.y + box.h + PAD && box.y - PAD < r.bottom)) return false;
+    if (!on) return r.left < R && L < r.right + ARROW_ROOM;
+    if (!part) return r.left < R && L < r.right;
+    if (r.left < R && L < Math.min(r.right, r.left + TIP_ROOM)) return true;
+    const hidden = Math.max(0, Math.min(r.right, R) - Math.max(r.left, L));
+    return r.width > 0 && hidden / r.width >= 0.5;
+  }
+  // its place once it stops moving (a window still opening, a page still sliding in): asked each
+  // 50 ms until two looks agree, at most 800 ms
+  async function settle(el, wait) {
+    const w = wait || ((ms) => new Promise((res) => setTimeout(res, ms)));
+    let last = "";
+    for (let i = 0; i < 16; i++) {
+      const r = el.getBoundingClientRect(), k = [r.left, r.top, r.width, r.height].map(Math.round).join(",");
+      if (k === last) return true;
+      last = k;
+      await w(50);
+    }
+    return false;
   }
   function scroller(el) {
     const d = el.ownerDocument, w = d && d.defaultView;
@@ -123,8 +149,8 @@
     const h = d.elementFromPoint ? d.elementFromPoint(x, y) : el;
     return !!h && (h === el || el.contains(h));
   }
-  function clearOf(el, box, on) {
-    if (!under(el, box, on)) return true;
+  function clearOf(el, box, on, part) {
+    if (!under(el, box, on, part)) return true;
     const sc = scroller(el);
     if (!sc) return false;
     const d = el.ownerDocument, w = d.defaultView, r = el.getBoundingClientRect(), G = 12;
@@ -139,7 +165,7 @@
     const to = (y) => { try { sc.scrollTo({ top: y, behavior: "instant" }); } catch (e) { sc.scrollTop = y; } };
     for (const m of moves) {
       to(start + m);
-      if (!under(el, box, on) && onTop(el)) return true;
+      if (!under(el, box, on, part) && onTop(el)) return true;
     }
     to(start);
     return false;
@@ -207,7 +233,7 @@
         if (!cur) return;
         if (!cur.el.isConnected) clear("gone");
         else if (env.alive && !env.alive(cur.el)) clear("taken");   // another pointer has it now
-        else if (env.covered && env.covered(cur.el)) clear("covered"); // Maud's chat grew over it, and no scroll clears it
+        else if (env.covered && env.covered(cur.el, cur.id)) clear("covered"); // Maud's chat grew over it, and no scroll clears it
       }, CHECK_MS);
       return true;
     }
@@ -224,12 +250,15 @@
     const tg = TARGETS[id];
     if (!tg) return "";
     const fixed = tr(tg.label[0], tg.label[1]);
+    // one tile of a pair: its own name ("Recorded interview")
+    const nm = tg.nameSel && el && el.matches && el.matches("button") && el.querySelector ? el.querySelector(tg.nameSel) : null;
+    if (nm && nm.textContent.trim()) return nm.textContent.trim();
     if (!tg.ownLabel || !el || !el.matches || !el.matches("button, summary, a")) return fixed;
     const own = String(el.textContent || "").replace(/[\u2192\u2197]/g, "").replace(/\s+/g, " ").trim();
     return own && own.length <= 40 ? own : fixed;
   }
 
-  const api = { TARGETS, IDLE_MS, ARROW_ROOM, find, idOf, labelFor, shown, under, clearOf, create };
+  const api = { TARGETS, IDLE_MS, ARROW_ROOM, find, idOf, labelFor, shown, under, clearOf, settle, create };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.MaudPoint = api;
 })(typeof window !== "undefined" ? window : null);

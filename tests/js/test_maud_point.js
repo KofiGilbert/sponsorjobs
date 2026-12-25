@@ -134,6 +134,24 @@ function rig(map) {
     eq(M.under(el, { x: 140, y: 0, w: 300, h: 300 }, true), false, "a wide box: the tip is on it");
     eq(M.under(el, { x: 0, y: 0, w: 0, h: 0 }, false), false, "no view");
   });
+  await test("a long box (Home's paste box): covered only at its left end, or half hidden; others by any overlap", () => {
+    const wide = fakeEl(); wide.getBoundingClientRect = () => ({ left: 100, top: 100, right: 1100, bottom: 200, width: 1000, height: 100 });
+    eq(M.under(wide, { x: 900, y: 0, w: 400, h: 800 }, true, true), false, "its right end under the chat: the tip and words are clear");
+    eq(M.under(wide, { x: 500, y: 0, w: 900, h: 800 }, true, true), true, "more than half hidden");
+    eq(M.under(wide, { x: 0, y: 0, w: 150, h: 800 }, true, true), true, "the chat on its left end");
+    eq(M.under(wide, { x: 900, y: 300, w: 400, h: 400 }, true, true), false, "the chat below it");
+    eq(M.under(wide, { x: 900, y: 0, w: 400, h: 800 }, true), true, "not a long box (the interview tiles): any overlap");
+    eq(M.TARGETS.home_paste.part, true);
+  });
+  await test("settle: waits until a control stops moving", async () => {
+    const el = fakeEl(); let x = 0, looks = 0;
+    el.getBoundingClientRect = () => { looks++; if (looks < 4) x += 10; return { left: x, top: 0, width: 10, height: 10 }; };
+    eq(await M.settle(el, () => Promise.resolve()), true);
+    assert(looks >= 4, "looked until it stopped");
+    const moving = fakeEl(); let y = 0;
+    moving.getBoundingClientRect = () => ({ left: 0, top: (y += 5), width: 10, height: 10 });
+    eq(await M.settle(moving, () => Promise.resolve()), false, "gives up after a while");
+  });
   await test("Maud's chat grows over it later and nothing clears it: the pointer goes", () => {
     const doc = fakeDoc({}), clock = fakeClock(), log = [];
     let cov = false;
