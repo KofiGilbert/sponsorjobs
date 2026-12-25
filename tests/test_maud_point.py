@@ -1,10 +1,12 @@
 """(2026-12-25, the owner) Maud shows where: asked WHERE something is or HOW to do something, Maud's
-answer names one control from a fixed list (orb.help.POINTS), the app opens its page and points at it
-with the first-run tour's blue pointer and ring (ui/static/maud_point.js, the same ids). A plain
-"take me to the Tracker" opens the page with no pointer.
+answer names the control its steps end on, any control in the app (orb.help.POINTS, generated from
+the app's own markup: orb/controls.generated.json; tests/test_maud_controls.py), and the app opens its
+page and points at it with the first-run tour's blue pointer and ring (ui/static/maud_point.js, the
+same ids). A plain "take me to the Tracker" opens the page with no pointer.
 
-  * The model's "point" is never trusted: only an id from POINTS, never with a hand-off; the engine
-    (_maud_go) gives the page {nav, point}, the nav taken from the id, never from the model.
+  * The model's "point" is never trusted: an id from POINTS, or words matched in our own code against
+    a visible control's label (never a selector), never with a hand-off; the engine (_maud_go) gives
+    the page {nav, point}, the nav taken from the id, never from the model.
   * The page (tests/js/test_maud_point.js): a control not on screen gets no pointer, and the pointer
     goes on the control's press (which goes through), a press elsewhere, Esc, another page or 10 s.
   * Website Maud shares the prompt and must never point: visitors have no app.
@@ -54,28 +56,39 @@ def test_the_pointer_node_and_page_suite():
 
 # ----------------------------------------------------------------------------- the list
 
-def test_the_fixed_list_is_the_one_asked_for():
-    assert set(H.POINTS) == {
-        "home_paste", "home_start", "jobs_sponsorship", "jobs_search", "jobs_tailor", "resumes_new",
-        "resumes_download", "tracker_add", "interview_start", "interview_choice", "projects_ideas",
-        "projects_github", "settings_plan", "settings_autofill", "browser_autofill"}
-    pages = {"dashboard", "jobs", "cvs", "tracker", "prep", "projects", "menu", "settings", ""}
+def test_the_list_is_every_control_and_the_hand_made_ones():
+    gen = json.loads((ROOT / "orb" / "controls.generated.json").read_text(encoding="utf-8"))["controls"]
+    assert set(H.POINTS) == {c["id"] for c in gen} and len(H.POINTS) > 200
+    # the hand-made ones (lists, cards, a job's own button) are in it
+    assert {"home_paste", "home_start", "jobs_sponsorship", "jobs_search", "jobs_tailor", "resumes_new",
+            "resumes_download", "tracker_add", "interview_start", "interview_choice", "projects_ideas",
+            "projects_github", "settings_plan", "settings_autofill", "browser_autofill", "jobs_first",
+            "resumes_open", "tracker_card", "tracker_status", "settings_signout"} <= set(H.POINTS)
+    pages = {"dashboard", "jobs", "cvs", "tracker", "prep", "projects", "profile", "menu", "settings", ""}
     assert set(H.POINTS.values()) <= pages
-    # the page's list is the same, id for id (the node suite checks the pages too)
-    for pid in H.POINTS:
-        assert re.search(r"\n    " + pid + r": \{ page: ", POINT_JS), pid
+    assert H.POINTS["settings_autofill"] == "settings" and H.POINTS["menuSettings"] == "menu"
+    # the page's hand-made list is the same, id for id (the node suite checks the generated ones)
+    for pid in re.findall(r"\n    ([a-z_]+): \{ page: ", POINT_JS):
+        assert pid in H.POINTS, pid
 
 
-def test_the_prompt_offers_exactly_the_list():
+def test_the_prompt_offers_the_list_and_screen_labels():
     sp = H.system_prompt()
     sec = sp.split("\nSHOWING WHERE IT IS\n", 1)[1].split("\nSTAY ON SPONSORJOBS\n", 1)[0]
-    named = set(re.findall(r"\b([a-z]+_[a-z]+)\b:", sec))
-    assert named == set(H.POINTS), named ^ set(H.POINTS)
-    assert '"point": null}' in sp and '- "point": null, or one id from SHOWING WHERE IT IS' in sp
+    # every id the rules name is a real one, and the map lists every control by its id
+    named = set(re.findall(r"\b([a-z]+_[a-z]+|[a-z]+[A-Z][A-Za-z]+|[a-z]+(?:-[a-z]+)+)\b(?:;|\))", sec))
+    assert named and named <= set(H.POINTS), named - set(H.POINTS)
+    ctl = sp.split("CONTROLS MAUD CAN POINT AT", 1)[1].split("\nHOW TO", 1)[0]
+    for pid in H.POINTS:
+        assert re.search(r"(?:^|[ \]])" + re.escape(pid) + r'(?:="|: )', ctl, re.M), pid
+    assert '"point": null}' in sp and '- "point": null, or for a where or how question the control' in sp
+    flat = " ".join(sec.split())
+    assert 'ALWAYS also set "point" to the control the steps end on' in flat
+    assert "its exact label as SCREEN writes it" in flat
     # a plain "open it" has no point; a how or where question has the steps and the point
-    assert '("take\nme to the Tracker") is an action with no point' in sec
-    assert "Never say you are pointing at something" in sec
-    assert not re.search("[–—]", sec)
+    assert 'A plain request to open a page ("take me to the Tracker") is an action with no point' in " ".join(sec.split())
+    assert "Never say you are pointing at something" in " ".join(sec.split())
+    assert not re.search("[\u2013\u2014]", sec)
 
 
 # ----------------------------------------------------------------------------- the answer
@@ -85,8 +98,11 @@ def test_the_answer_reads_a_point_and_never_trusts_it():
             "sources": [], "language": "en", "action": None}
     assert H.parse_answer(json.dumps({**base, "point": "jobs_sponsorship"}))["point"] == "jobs_sponsorship"
     assert H.parse_answer(json.dumps({**base, "point": "JOBS_SPONSORSHIP "}))["point"] == "jobs_sponsorship"
-    for bad in ("#jfVisaSummary", "jobs", "button.btn", "", None, 3, ["jobs_search"], "home_paste; drop"):
+    for bad in ("#jfVisaSummary", "button.btn", "", None, 3, ["jobs_search"], "home_paste; drop",
+                "[data-x=1]", ".cv-row", "made_up_id", "x" * 70, "123"):
         assert H.parse_answer(json.dumps({**base, "point": bad}))["point"] is None, bad
+    # words that may be a control's label are kept, for the engine to match against SCREEN and the list
+    assert H.parse_answer(json.dumps({**base, "point": "View posting"}))["point"] == "View posting"
     assert H.parse_answer(json.dumps(base))["point"] is None
     # never with a hand-off
     assert H.parse_answer(json.dumps({**base, "escalate": True, "escalate_reason": "bug", "point": "home_start"}))["point"] is None
@@ -111,6 +127,7 @@ def test_the_engine_gives_the_page_its_nav_from_the_id_never_the_model():
     assert go("open_tracker", None, None) == {"nav": "tracker"}
     # an interview the person asked to start wins over a point
     assert go("interview_recorded", None, "interview_choice")["do"] == "practice"
+    assert go("interview_recorded", None, "interview_choice", asked="start a recorded interview")["do"] == "practice"
 
 
 @pytest.fixture()
@@ -170,13 +187,22 @@ def test_a_where_or_how_question_is_told_from_the_rest(text, want):
 
 def test_the_page_points_through_its_own_navigation():
     assert "maud_point.js" in INDEX and INDEX.index("maud_point.js") < INDEX.index("filename='app.js'")
+    assert INDEX.index("maud_controls.generated.js") < INDEX.index("maud_point.js")
     og = _fn(APP, "orbGo")
-    assert og.index("if (act.point) { await maudPointGo(act); return; }") < og.index("if (act.nav) { navTo(act.nav); return; }")
+    assert og.index("if (act.point || act.point_label) { await maudPointGo(act); return; }") < og.index("if (act.nav) { navTo(act.nav); return; }")
     pg = _fn(APP, "maudPointGo")
-    assert "openAcctMenu()" in pg and "await openSettings()" in pg and 'data-set="applying"' in pg and "navTo(t.page)" in pg
+    # its page first, then the control; when it is not shown, the one to press first (via)
+    assert "await maudOpenPage(M.pageOf(id))" in pg and "id = M.viaOf(id)" in pg and "maudPointAt(null, String(act.point_label))" in pg
+    op = _fn(APP, "maudOpenPage")
+    assert "openAcctMenu()" in op and "await openSettings()" in op and '.set-tab[data-set="${pane}"]' in op
+    assert "navTo(page)" in op and "openMemory({})" in op
+    # nothing is ever pressed for the person but a Settings section's own tab
+    assert op.count(".click()") == 1 and "tab.click()" in op
+    assert ".click()" not in pg and ".click()" not in _fn(APP, "maudPointAt")
     pa = _fn(APP, "maudPointAt")
     # one pointer at a time: never over the tour or a fill; asked again while the page draws; scrolled into view
-    assert "ORB.tour || orbFillingNow()" in pa and "M.find(id, document)" in pa and "scrollIntoView" in pa
+    assert "ORB.tour || orbFillingNow()" in pa and "M.find(id, document, ok)" in pa and "scrollIntoView" in pa
+    assert "M.findLabel(label, document, window)" in pa
     assert "M.labelFor(real, n, OT)" in pa
     mp = _fn(APP, "maudPt")
     # the tour's own pointer and ring, the pointer kept until this one's rules take it away
@@ -195,7 +221,7 @@ def test_the_pointer_never_lands_under_maud_s_own_chat():
     pa = _fn(APP, "maudPointAt")
     # covered: scrolled clear, or the next of its kind, or no pointer; Maud and the chat never move
     assert "await M.settle(n)" in pa and pa.index("await M.settle(n)") < pa.index("const box = maudCover()")
-    assert "M.under(n, box, maudWide(n), maudPart(id))" in pa and "M.clearOf(el, box, maudWide(el)" in pa and 'skip("under the chat")' in pa
+    assert "M.under(n, box, maudWide(n), id ? maudPart(id) : false)" in pa and "M.clearOf(el, box, maudWide(el)" in pa and 'skip("under the chat")' in pa
     mp = _fn(APP, "maudPt")
     assert "avoid })" in mp and "covered: (n, id)" in mp
     assert 'document.querySelector(".sidebar")' in mp, "the label keeps off the left bar too"

@@ -39,6 +39,10 @@ datas = [
     # articles in the installed app.
     (str(ROOT / "orb" / "kb"), "orb/kb"),
     (str(ROOT / "orb" / "help_prompt.md"), "orb"),
+    # (2026-12-25) the app map the prompt holds, and every control Maud can point at (orb/help.py
+    # POINTS): without the list the installed app could never point
+    (str(ROOT / "orb" / "app_map.generated.md"), "orb"),
+    (str(ROOT / "orb" / "controls.generated.json"), "orb"),
     # Maud's daily message lines (orb/daily.py reads them; 2026-12-17)
     (str(ROOT / "orb" / "daily_messages.json"), "orb"),
     # Maud's blue pointer, served to the app page at /ext/pointer_overlay.js for the first-run tour
