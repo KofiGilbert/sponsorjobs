@@ -32,7 +32,8 @@ const PRIVACY = "I acknowledge that I have read the privacy notice describing ho
     assert(got[1] === "the terms", "terms box: " + got[1]);
     assert(got[2] === "the privacy notice", "privacy box: " + got[2]);
     assert(got[3] === "Email", "short label: " + got[3]);
-    assert(/^Are you a citizen, national, or resident of Cuba/.test(got[4]) && got[4].length <= 73, "named by its question: " + got[4]);
+    // (2026-12-24, TMEIC) the asking sentence whole when it fits in 100 characters
+    assert(got[4] === "Are you a citizen, national, or resident of Cuba, Iran, North Korea, Syria, or the Crimea region?", "named by its question: " + got[4]);
     assert(/^Please describe any previous employment with U\.S\. Bank/.test(got[5]), "U.S. is no sentence end: " + got[5]);
     // the finish's hand-back names it the same way (shell-electron/agent.js)
     const { askOf } = require(path.join(ROOT, "shell-electron", "agent.js"));
