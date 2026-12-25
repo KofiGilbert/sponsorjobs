@@ -194,7 +194,8 @@ Maud:
 2. Open the file and drag SponsorJobs to Applications.
 3. Open SponsorJobs and enter your email. Type the 6-digit code we send you. Your 7-day free trial starts, no card needed.
 4. Tell us your visa and the jobs you want, and add your resume.
-5. Follow the short tour, then click Jobs on the left." (get-started-from-the-website)
+5. Follow the short tour. It ends on Home.
+6. Click Jobs on the left." (get-started-from-the-website)
 
 2. V: "Find jobs that sponsor visas"
 Maud:
@@ -202,9 +203,10 @@ Maud:
 2. Open the file and drag SponsorJobs to Applications.
 3. Open SponsorJobs and enter your email. Type the 6-digit code we send you. Your 7-day free trial starts, no card needed.
 4. Tell us your visa and the jobs you want, and add your resume.
-5. Follow the short tour, then click Jobs on the left.
-6. In the Sponsorship filter at the top, pick your visa, such as H-1B or STEM OPT.
-7. Click a job to see the employer's sponsorship record.
+5. Follow the short tour. It ends on Home.
+6. Click Jobs on the left.
+7. In the Sponsorship filter at the top, pick your visa, such as H-1B or STEM OPT.
+8. Click a job to see the employer's sponsorship record.
 
 A record is a guide, not a promise, so confirm with the employer." (get-started-from-the-website, search-and-filter-jobs, visa-badges)
 

@@ -76,7 +76,7 @@ function createFake() {
     mobile: ["On your computer, download SponsorJobs from sponsorjobs.ai.", "On a Mac, drag SponsorJobs to Applications. On Windows, open SponsorJobs-Setup.exe."],
   };
   const STEP35 = ["Open SponsorJobs and enter your email. Type the 6-digit code we send you. Your 7-day free trial starts, no card needed.",
-    "Tell us your visa and the jobs you want, and add your resume.", "Follow the short tour, then click Jobs on the left."];
+    "Tell us your visa and the jobs you want, and add your resume.", "Follow the short tour. It ends on Home."];
   function steps(device, more, after) {
     const d = STEP12[device] ? device : "unknown";
     const list = [...STEP12[d], ...STEP35, ...(more || [])].map((t, i) => (i + 1) + ". " + t).join("\n");
@@ -103,13 +103,13 @@ function createFake() {
       return [200, { reply: "Let me bring in someone from our team so you get the right answer. What's the best email to reach you?",
         actions: [{ type: "handoff" }], mode: "human" }];
     }
-    if (m.includes("get started")) return steps(b.device);
+    if (m.includes("get started")) return steps(b.device, ["Click Jobs on the left."]);
     if (m.includes("sponsor visas")) {
-      return steps(b.device, ["In the Sponsorship filter at the top, pick your visa, such as H-1B or STEM OPT.",
+      return steps(b.device, ["Click Jobs on the left.", "In the Sponsorship filter at the top, pick your visa, such as H-1B or STEM OPT.",
         "Click a job to see the employer's sponsorship record."], "A record is a guide, not a promise, so confirm with the employer.");
     }
     if (m.includes("tailor")) {
-      return steps(b.device, ["Click Home on the left.", "Paste a job description or a link to the posting into the box.", "Click Start tailoring."]);
+      return steps(b.device, ["Paste a job description or a link to the posting into the box.", "Click Start tailoring."]);
     }
     if (m.includes("choose a plan")) {
       return [200, { reply: "Standard fits if you apply every week.\n\n- Standard, $49 a month: 60 tailored resumes and Autofill\n- Pro, $119 a month: more resumes and interviews\n- Pay as you go: 150 credits for $15\n\nThe [pricing page](https://sponsorjobs.ai/pricing.html) has the current prices.",

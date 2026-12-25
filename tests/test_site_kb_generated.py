@@ -82,7 +82,7 @@ def test_app_help_prompt_is_the_site_prompt_cut_at_the_website_section():
 STEPS_3_TO_5 = (
     "3. Open SponsorJobs and enter your email. Type the 6-digit code we send you. Your 7-day free trial starts, no card needed.",
     "4. Tell us your visa and the jobs you want, and add your resume.",
-    "5. Follow the short tour, then click Jobs on the left.",
+    "5. Follow the short tour. It ends on Home.",
 )
 
 
@@ -108,6 +108,12 @@ def test_website_visitors_get_the_steps_from_download_to_jobs():
         assert f'"{word}"' in ts, word
     for heading in ("  Mac:", "  Windows PC:", "  Linux computer:", "  unknown:", "Device phone or tablet"):
         assert heading in w, heading
+    # the tour ends on Home: each question carries on from there, never Jobs and straight back to Home
+    assert "then click Jobs on the left" not in w
+    assert 'A question about getting started ends with "6. Click Jobs on the left."' in w
+    assert "tailoring a resume goes straight to pasting the job on Home" in w
+    sales = _build().sales_section()
+    assert "5. Follow the short tour. It ends on Home.\n6. Click Jobs on the left." in sales
     for how in ("finding\n  jobs", "tailoring a resume", "Autofill", "practice interviews", "buying a plan or\n  credit",
                 "the student price", "signing in on another computer", "cancelling a plan"):
         assert how in w, how

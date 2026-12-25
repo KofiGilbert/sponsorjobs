@@ -459,11 +459,16 @@ async function sendText(page, text) {
         assert(body.device === dev, `${dev}: device sent as ${body.device}`);
         const a = lastMsg(pd);
         const plan = /plan/.test(q);
-        assert(await a.locator("ol li").count() === (plan ? 0 : /sponsor/.test(q) ? 7 : /tailor/.test(q) ? 8 : 5), `${dev} ${q}: numbered steps`);
+        assert(await a.locator("ol li").count() === (plan ? 0 : /sponsor/.test(q) ? 8 : /tailor/.test(q) ? 7 : 6), `${dev} ${q}: numbered steps`);
         if (plan) assert(await a.locator("ul li").count() === 3, "a plan answer is a short list, not steps");
         const first = plan ? "" : await a.locator("ol li").first().textContent();
         if (!plan) assert(phone ? /On your computer/.test(first) : first.includes(dev === "linux" ? "for Linux" : dev === "windows" ? "Windows PC" : "your Mac"), `${dev}: step 1 is ${first}`);
         if (phone) assert((await a.locator(".mc-text p").first().textContent()).startsWith("SponsorJobs is an app for your computer."), "the phone line first");
+        if (!plan) {
+          const sixth = await a.locator("ol li").nth(5).textContent();
+          assert(/tailor/.test(q) ? sixth.startsWith("Paste a job description") : sixth === "Click Jobs on the left.", `${dev} ${q}: step 6 carries on from Home: ${sixth}`);
+          assert((await a.locator("ol li").nth(4).textContent()) === "Follow the short tour. It ends on Home.", "step 5 ends on Home");
+        }
         if (phone) assert(await a.locator(".mc-cta").count() === 0, "no download button on a phone");
         else {
           assert((await a.locator(".mc-cta").textContent()) === DOWNLOAD[dev], `${dev}: button words`);

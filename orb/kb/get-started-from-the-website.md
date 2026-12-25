@@ -11,7 +11,8 @@ SponsorJobs is an app for your computer, so you download it first. From the webs
 2. On a Mac, open the file and drag SponsorJobs to Applications. On Windows, open SponsorJobs-Setup.exe and follow the steps. On Linux, open the .deb file, or run the .AppImage.
 3. Open SponsorJobs and enter your email. Type the 6-digit code we send you. Your 7-day free trial starts, no card needed.
 4. Tell us your visa and the jobs you want, and add your resume.
-5. Follow the short tour, then click Jobs on the left.
+5. Follow the short tour. It ends on Home.
+6. Click Jobs on the left.
 
 You can also choose Continue with Google instead of the code.
 
