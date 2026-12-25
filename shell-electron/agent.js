@@ -2243,8 +2243,9 @@ function createAgent(deps) {
         // only, never a common-sense default, a neutral pick or a best guess; nothing saved, theirs
         // (2026-12-12, the owner) how they heard is the exception: found in SponsorJobs, which no
         // list names, so the engine's "Other" (origin common_sense) stands
-        const heardOther = HEARD_RE.test(q) && String(origins[q] || "") === "common_sense";
-        if (SAVED_ONLY_RE.test(q) && !heardOther && /^(common_sense|neutral|best_guess)$/.test(String(origins[q] || ""))) {
+        // (2026-12-24, the owner) how they heard is never the person's question: the engine's
+        // pick by its rule (saved, else SponsorJobs, else Other, else a job board) stands, whatever its origin
+        if (SAVED_ONLY_RE.test(q) && !HEARD_RE.test(q) && /^(common_sense|neutral|best_guess)$/.test(String(origins[q] || ""))) {
           dlog("left (saved answers only): " + String(q).slice(0, 60));
           markLeft(q, page);
           continue;
@@ -4981,8 +4982,10 @@ function createAgent(deps) {
               // why, and the answer the run tried (a path said with an arrow): the needs line names them
               // (2026-12-12, Braze) a saved-answers-only question: the tries were refused guesses, so the
               // note says no answer is saved and never offers the guess as "Please pick X here"
-              const savedOnly = SAVED_ONLY_RE.test(fq);
-              const tried = savedOnly ? "" : String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
+              // (2026-12-24, the owner) how they heard has its rule, so a list that would not take is
+              // a list problem, never "no saved answer"; its tries are never offered as a suggestion
+              const savedOnly = SAVED_ONLY_RE.test(fq) && !HEARD_RE.test(fq);
+              const tried = SAVED_ONLY_RE.test(fq) ? "" : String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
               const why = savedOnly ? { why: "No saved answer. Pick it here", why_code: "theirs" } : { why: "I couldn't work this list", why_code: "list" };
               for (const it of items) Object.assign(it, why, tried && tried.length <= 60 ? { suggest: tried } : {});
               noteHanded(url, fq, Object.assign({}, why, { suggest: tried && tried.length <= 60 ? tried : "" }));

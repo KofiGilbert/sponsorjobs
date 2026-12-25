@@ -1073,6 +1073,22 @@ HEARD_TEXT = "SponsorJobs"
 # OTHER_ROW_RE (extension/autofill_core.js) is the same
 _OTHER_CHOICE = re.compile(r"^\W*others?\b|[-\u2013\u2014:/(]\s*others?\W*$", re.I)
 _ONLINE_CHOICE = re.compile(r"\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b", re.I)
+# a named site, a person or the employer's own: never the general choice
+_NAMED_SOURCE = re.compile(r"indeed|linked ?in|glassdoor|zip ?recruiter|monster|handshake|\bdice\b|careerbuilder|simply ?hired|"
+                           r"\bbuilt ?in\b|wellfound|angel ?list|google|facebook|twitter|instagram|tiktok|refer|recruiter|"
+                           r"employee|friend|company|career (site|page)", re.I)
+# a general job site choice says nothing but these words: never "College Job Board", a named board
+_GENERIC_SOURCE_WORDS = {"online", "internet", "web", "website", "websites", "job", "jobs", "board", "boards", "posting",
+                         "postings", "post", "listing", "listings", "site", "sites", "search", "searches", "engine",
+                         "engines", "ad", "ads", "advert", "advertisement", "general", "a", "an", "the", "or", "and", "on"}
+
+
+def _general_source(choice: str) -> bool:
+    words = re.findall(r"[a-z]+", str(choice or "").lower())
+    return bool(words) and not _NAMED_SOURCE.search(choice) and all(w in _GENERIC_SOURCE_WORDS for w in words)
+
+
+_SPONSORJOBS = re.compile(r"\bsponsor ?jobs\b", re.I)
 _BOARD_KIND = re.compile(r"\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b", re.I)
 
 
@@ -1087,6 +1103,10 @@ def heard_other(options) -> str | None:
     top = [o for o in opts if PATH_SEP not in o]
     if not top:
         return None
+    # (2026-12-24, the owner) the choice that says SponsorJobs, when a list has one, comes first
+    sj = next((o for o in opts if _SPONSORJOBS.search(o)), None)
+    if sj:
+        return sj
 
     def leaves(cat: str) -> list:
         return [o.split(PATH_SEP, 1)[1].strip() for o in opts if o.startswith(cat + PATH_SEP)]
@@ -1105,7 +1125,12 @@ def heard_other(options) -> str | None:
         pick = next((x for x in sub if _OTHER_CHOICE.search(x)), None) or next((x for x in sub if _ONLINE_CHOICE.search(x)), None)
         return other + PATH_SEP + pick if pick else other
     if not cat:
-        return None
+        # (2026-12-24, the owner) never the person's question: with no "Other", a general job board
+        # or online choice the list words its own way ("Online Job Posting", "Job search website")
+        general = [o for o in top if _general_source(o)]
+        cat = next((o for o in general if _ONLINE_CHOICE.search(o)), None) or next((o for o in general if _BOARD_KIND.search(o)), None)
+        if not cat:
+            return None
     pick = next((x for x in leaves(cat) if _ONLINE_CHOICE.search(x)), None)
     return cat + PATH_SEP + pick if pick else cat
 
@@ -1118,7 +1143,12 @@ def heard_common(f: FormField) -> str | None:
         return None
     if not f.options:
         # a list whose choices were not read: the page picks the choice that says it (pickHeard)
-        return HEARD_TEXT if t in ("text", "textarea") else "Other"
+        if t in ("text", "textarea"):
+            return HEARD_TEXT
+        # (2026-12-24, Allegis on SmartRecruiters: its list reads no choices until opened) the
+        # "please specify" box after it still gets "SponsorJobs"
+        _other_text()[f.ref] = HEARD_TEXT
+        return "Other"
     v = heard_other(f.options)
     if v and _OTHER_CHOICE.search(v.split(PATH_SEP)[-1].strip()):
         _other_text()[f.ref] = HEARD_TEXT
@@ -1624,6 +1654,35 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             continue
 
         # 1. work authorization
+        # (2026-12-24, Smarsh on Lever: "Will you require visa sponsorship...?" drawn as two boxes,
+        # Yes and No, read as "Question: Yes" / "Question: No") a Yes/No question drawn as a
+        # checkbox group is answered like the choice it is: the profile's (or the person's saved)
+        # answer picked among the group's options, and ONLY that box ticked. Never both from the
+        # answer's polarity; the other box stays as it is and is not the person's.
+        # (a box the walk reads AGAIN after its partner was ticked comes alone, "Question: No": the
+        # same rule with the plain Yes / No pair, so the second round never ticks the other box)
+        if t == "checkbox" and csep and _co.strip() and workauth.classify(cq) \
+                and (len(groups.get(cq) or []) > 1 or workauth.polarity(_co) is not None):
+            group = groups[cq] if len(groups.get(cq) or []) > 1 else ["Yes", "No"]
+            ended = _ended_for(cq, ctx)
+            v = None if ended else workauth.answer(cq, ctx.work_auth, options=group, field_type="radio",
+                                                   job_country=ctx.job_country)
+            origin, used = "workauth", ""
+            if not v:
+                hit = ctx.library.lookup(cq) if ctx.library is not None else None
+                if ended and not _newer(hit, ended):
+                    hit = None
+                v = literal_for(normalize(cq), hit["answer"], group) if hit else None
+                origin, used = "library", (hit or {}).get("key") or ""
+            if v:
+                if _n(v) == _n(_co):
+                    out.actions.append(FillAction(f.ref, "check", value="Yes", origin=origin, sensitive=True))
+                    if used and used not in out.used_library:
+                        out.used_library.append(used)
+            elif _n(_co) == _n(group[0]) and len(groups.get(cq) or []) > 1:
+                out.left.append(f)                         # theirs to answer: the group's line, once
+                out.hold.add(f.ref)
+            continue
         if workauth.classify(label):
             # (Phase 4) a status whose end date passed (OPT, an EAD) no longer answers it
             ended = _ended_for(label, ctx)

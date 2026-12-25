@@ -496,6 +496,32 @@ async function walkRun(deps) {
                          return js(`window.TailorAutofill.pointFrom(${q(c.prefix)}, ${q(r)}, ${q(label)}, { now: true })`, 3000);
                        };
       const op = byRef.get(ref);
+      // (2026-12-24, the owner: "since sponsorjobs is not on the dropdown list, the app struggles to
+      // select Other or even know where to find it") the how-did-you-hear list the plan left because
+      // its Other was out of sight (a long, scrolled or virtualized list): the source rule's answer
+      // (the saved one, else SponsorJobs, whose row is the list's Other) gets ONE look. A box the
+      // site already filled is left alone.
+      if (!op && deps.eyes && deps.heard && c.top && !notes.has(keyOf.get(ref) || "")
+          && (await cjs(`window.TailorAutofill.isHeardLabel(${q(name)}) && !window.TailorAutofill.readAnswer(${q(ref)})`, 2000)) === true) {
+        if (deps.field) { try { deps.field(name, ref, true); } catch (e) { /* never in the walk's way */ } }
+        if (w.scrolled) { await pt("Scrolling"); await wait(t.scroll); }
+        await pt("Filling: " + name);
+        let ey = null;
+        try { ey = await deps.eyes(ref, { question: name, answer: deps.heard, kind: "list", heard: true }); } catch (e) { if (e === SUPERSEDED) throw e; ey = null; }
+        if (ey && ey.looked) {
+          dbg("field \u201c" + String(name).slice(0, 40) + "\u201d the plan left: Maud looked (" + (ey.ms || 0) + "ms), " + (ey.ok ? "took" : "left, " + (ey.why || "?")));
+          out.eyes = (out.eyes || []).concat([{ label: name, ms: ey.ms || 0, ok: !!ey.ok }]);
+        }
+        if (ey && ey.ok) {
+          out.looks = (out.looks || 0) + 1;
+          out.order.push(ref);
+          out.filled++; out.walked++;
+          secFilled(secAt(secName(ref), pageName));
+          done.add(ref);
+          if (keyOf.has(ref)) walked.add(keyOf.get(ref));
+          continue;
+        }
+      }
       if (!op) {
         // the person's: only when it is still empty (a box the site filled is left as it is)
         asked.add(ref);
@@ -780,6 +806,21 @@ async function walkRun(deps) {
             t2ms = Date.now() - tf0 - t1ms;
             if (!took) { n++; tries.set(k, n); }
           } else if (n < MAX_TRIES) { n = MAX_TRIES; tries.set(k, n); }   // no other way left (or a wrong pick that stuck): theirs
+          // (2026-12-24, the owner) Maud's eyes: both tries failed, so ONE look at this box, at this
+          // first fill only (eyes.js: a picture of the box, the answer the plan decided, a click or
+          // the list's own search, read back). Never a second look, never a review pass after.
+          if (!took && n >= MAX_TRIES && deps.eyes && c.top && !meant && !keep.has(ref)) {
+            if (deps.field) { try { deps.field(name, ref, true); } catch (e) { /* never in the walk's way */ } }
+            const ek = op.op === "check" ? "tick" : op.op === "fill" && !choice ? "text" : "list";
+            let ey = null;
+            try { ey = await deps.eyes(ref, { question: name, answer: wdMeant || answer, kind: ek }); } catch (e) { if (e === SUPERSEDED) throw e; ey = null; }
+            if (ey && ey.looked) {
+              took = !!ey.ok && (await verify());
+              dbg("field \u201c" + String(name).slice(0, 40) + "\u201d: Maud looked (" + (ey.ms || 0) + "ms), " + (took ? "took" : "left, " + (ey.why || "?")));
+              if (took) { out.looks = (out.looks || 0) + 1; out.eyes = (out.eyes || []).concat([{ label: name, ms: ey.ms || 0, ok: true }]); }
+              else out.eyes = (out.eyes || []).concat([{ label: name, ms: ey.ms || 0, ok: false }]);
+            }
+          }
           if (!took) {
             missed = true;
             if (n >= MAX_TRIES) {

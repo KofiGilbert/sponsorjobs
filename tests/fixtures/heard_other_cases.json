@@ -8,5 +8,9 @@
   {"options": ["Glassdoor", "LinkedIn", "Indeed"], "want": null},
   {"options": ["Social Media", "Others"], "want": "Others"},
   {"options": ["Career Fair", "Job Boards (Indeed, Glassdoor)", "Other (please specify)"], "want": "Other (please specify)"},
-  {"options": ["College Job Board", "Internet", "Referral", "Other"], "want": "Other"}
+  {"options": ["College Job Board", "Internet", "Referral", "Other"], "want": "Other"},
+  {"options": ["LinkedIn", "SponsorJobs", "Other"], "want": "SponsorJobs"},
+  {"options": ["Employee Referral", "Job search website", "Career Fair"], "want": "Job search website"},
+  {"options": ["Company website", "Referral", "Online Job Posting"], "want": "Online Job Posting"},
+  {"options": ["Company website", "Employee referral", "Recruiter"], "want": null}
  ]}

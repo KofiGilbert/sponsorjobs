@@ -2108,6 +2108,34 @@ function qsaSafe(sel, root) {
       okEl.set(p, ok);
       return ok;
     };
+    // (2026-12-24, SmartRecruiters' screening page) a label whose words are SLOTTED in: its own
+    // text is only a <slot name="label-content"> and an aria-hidden "*", and the question is a
+    // light-DOM <span slot="label-content"> of the component around it, sometimes forwarded through
+    // a second slot. The words a person sees are the slot's assigned nodes (flattened), so they are
+    // read in place of the slot's fallback. A label with no slot reads exactly as before.
+    if (qsaSafe("slot", node).length) {
+      const walk = (n, depth) => {
+        for (const c of Array.from(n.childNodes || [])) {
+          if (c.nodeType === 3) { if (c.parentElement && visible(c.parentElement)) out.push(c.nodeValue); continue; }
+          if (c.nodeType !== 1) continue;
+          if (tagOf(c) === "SLOT" && depth < 6) {
+            let got = [];
+            try { got = c.assignedNodes({ flatten: true }) || []; } catch (e) { got = []; }
+            if (got.length) {
+              if (!visible(c)) continue;
+              for (const a of got) {
+                if (a.nodeType === 3) out.push(a.nodeValue);
+                else if (a.nodeType === 1) out.push(visibleText(a));
+              }
+              continue;
+            }
+          }
+          walk(c, depth + 1);
+        }
+      };
+      walk(node, 0);
+      return cleanText(out.join(" "));
+    }
     for (let t = w.nextNode(); t; t = w.nextNode()) {
       if (t.parentElement && visible(t.parentElement)) out.push(t.nodeValue);
     }
@@ -2625,7 +2653,47 @@ function qsaSafe(sel, root) {
       const ctx = el ? textAbove(el) : "";
       if (ctx) f.label = (ctx + ": " + f.label).slice(0, 200);
     }
+    placeSpecifyBoxes(fields);
     return fields;
+  }
+  // (2026-12-24, Allegis on SmartRecruiters) custom lists and radio groups are listed after the
+  // plain boxes, so a "please specify" box read before its own question: it is moved to sit right
+  // after the field just above it on the page, where the plan looks for it (planner._SPECIFY)
+  const SPECIFY_LABEL = /^\W*(please |if (other|yes|so)\W*(please )?)?(specify|explain|describe|tell us)\b|\bplease specify\W*$|^\W*other\W*(please specify|specify)?\W*$|^\W*if you (selected|chose|picked|answered|checked)\W+other\b/i;
+  function treePath(node) {
+    const p = [];
+    for (let n = node; n; n = n.parentNode || n.host || null) p.unshift(n);
+    return p;
+  }
+  // true when ``a`` comes before ``b`` on the page, across shadow roots
+  function pageBefore(a, b) {
+    const pa = treePath(a), pb = treePath(b);
+    let i = 0;
+    while (i < pa.length && i < pb.length && pa[i] === pb[i]) i++;
+    if (i >= pa.length || i >= pb.length) return pa.length < pb.length;   // one holds the other
+    const x = pa[i], y = pb[i];
+    if (x.nodeType === 11) return true;                                    // a shadow root comes first
+    if (y.nodeType === 11) return false;
+    return !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+  function placeSpecifyBoxes(fields) {
+    const boxes = fields.filter((f) => (f.type === "text" || f.type === "textarea") && SPECIFY_LABEL.test(f.label || ""));
+    if (!boxes.length || boxes.length === fields.length) return;
+    const els = new Map(fields.map((f) => [f, elByRef(f.ref)]));
+    for (const box of boxes) {
+      const el = els.get(box);
+      if (!el) continue;
+      let above = null;
+      for (const f of fields) {
+        if (f === box || boxes.includes(f)) continue;
+        const e = els.get(f);
+        if (e && pageBefore(e, el) && (!above || pageBefore(els.get(above), e))) above = f;
+      }
+      if (!above) continue;
+      const at = fields.indexOf(box);
+      fields.splice(at, 1);
+      fields.splice(fields.indexOf(above) + 1, 0, box);
+    }
   }
   const GENERIC_Q = /^\W*(please\s+)?(select|choose|pick|check|mark)(\s+(one|an? (option|answer|choice)|one of the (following|boxes|options)( options| below)?|all that apply|the box(es)? below|one of the boxes below))?\W*$/i;
   // The nearest text above a field in its section (a heading, a paragraph): its first words.
@@ -3494,11 +3562,11 @@ function qsaSafe(sel, root) {
   // The choices to try for a how-did-you-hear answer, best first ([] = none: the person is asked).
   function heardChoices(answer, options) {
     if (!gn(answer)) return [];                // (2026-12-11) nothing saved: no choice is anyone's guess
+    if (HEARD_OTHER_RE.test(answer)) return otherSources(options);
     const same = sameSource(answer, options);
     if (same) return [same];
     // (2026-12-12, the owner) the SponsorJobs answer (planner.heard_other): no list names
     // SponsorJobs, so "Other", else the job-board or online choice (a category opens its own list)
-    if (HEARD_OTHER_RE.test(answer)) return otherSources(options);
     return genericSources(answer, options);
   }
   const HEARD_OTHER_RE = /^\W*(others?\b|sponsor ?jobs\b)/i;
@@ -3506,11 +3574,25 @@ function qsaSafe(sel, root) {
   // Board", "Other (please specify)", and a category's "Job Board - Other" / "Job Board: Other"
   const OTHER_ROW_RE = /^\W*others?\b|[-\u2013\u2014:/(]\s*others?\W*$/i;
   const otherRows = (options) => (options || []).filter((o) => gn(o) && OTHER_ROW_RE.test(String(o)));
+  // (2026-12-24, the owner) the choice that says SponsorJobs first; then "Other"; then a job board or
+  // online choice; a site-kind choice never names a site, a person or the employer (planner._NAMED_SOURCE)
+  const NAMED_SOURCE_RE = /indeed|linked ?in|glassdoor|zip ?recruiter|monster|handshake|\bdice\b|careerbuilder|simply ?hired|\bbuilt ?in\b|wellfound|angel ?list|google|facebook|twitter|instagram|tiktok|refer|recruiter|employee|friend|company|career (site|page)/i;
+  const GENERIC_SOURCE_WORDS = new Set(["online", "internet", "web", "website", "websites", "job", "jobs", "board", "boards", "posting",
+    "postings", "post", "listing", "listings", "site", "sites", "search", "searches", "engine", "engines", "ad", "ads", "advert",
+    "advertisement", "general", "a", "an", "the", "or", "and", "on"]);
+  function generalSource(o) {
+    const words = String(o || "").toLowerCase().match(/[a-z]+/g) || [];
+    return words.length > 0 && !NAMED_SOURCE_RE.test(String(o)) && words.every((w) => GENERIC_SOURCE_WORDS.has(w));
+  }
   function otherSources(options) {
     const opts = (options || []).filter((o) => gn(o));
-    const other = otherRows(opts);
-    const online = opts.filter((o) => !other.includes(o) && /\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b/i.test(String(o)));
-    return other.concat(online);
+    const sj = opts.filter((o) => /\bsponsor ?jobs\b/i.test(String(o)));
+    const other = otherRows(opts).filter((o) => !sj.includes(o));
+    const rest = opts.filter((o) => !sj.includes(o) && !other.includes(o));
+    const online = rest.filter((o) => /\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b/i.test(String(o)));
+    const kind = rest.filter((o) => !online.includes(o) && generalSource(o) &&
+      /\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b/i.test(String(o)));
+    return sj.concat(other, online, kind);
   }
   const isHeardLabel = (label) => answerKeyForLabel(label) === "hear_about_us";
 

@@ -25,6 +25,7 @@ export interface Env {
   // day may carry, in characters. Plain vars; the defaults are in src/documents.ts.
   DOC_MAX_CHARS?: string;
   DOC_DAILY_CHARS?: string;
+  IMAGE_DAILY?: string;
   // "1" lets an X-Tailor-User header stand in for a bearer token. Local dev only: in production
   // anyone could type any user id into that header and spend someone else's plan.
   DEV_HEADER_AUTH?: string;

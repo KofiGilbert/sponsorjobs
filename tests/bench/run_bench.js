@@ -75,7 +75,7 @@ fs.writeFileSync(RESUME, "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
 
 // ------------------------------------------------------------------ the engine, answered offline
 // One site at a time: the page being filled (for the plan's section names) and its recorded plan.
-const ENGINE = { page: null, cdp: null, plan: {}, calls: 0, unplanned: new Set(), posts: [] };
+const ENGINE = { page: null, cdp: null, plan: {}, calls: 0, unplanned: new Set(), posts: [], looks: [] };
 const respond = (data, status) => ({ ok: (status || 200) < 400, status: status || 200,
   json: async () => data, text: async () => JSON.stringify(data) });
 
@@ -185,8 +185,17 @@ async function engineFetch(url, init) {
     }
     return respond(planFor(fields, secs));
   }
+  // (2026-12-24) Maud's eyes: the model that reads the box's picture, stood in for by one that reads
+  // the DOM inside the picture's box (tests/js/eyes_oracle.js): the shell's look is tested whole,
+  // offline, the same every time; never the model's eyesight
+  if (u.pathname === "/api/autoapply/look" && ENGINE.cdp) {
+    const body = JSON.parse((init && init.body) || "{}");
+    ENGINE.looks.push({ question: String(body.question || "").slice(0, 80), step: body.step });
+    return respond(await EYES_ORACLE((e) => ENGINE.cdp.send("Runtime.evaluate", { expression: e, returnByValue: true }).then((r) => r.result && r.result.value))(body));
+  }
   return respond({ ok: true });                           // everything else: a quiet yes
 }
+const EYES_ORACLE = (evalMain) => require(path.join(ROOT, "tests", "js", "eyes_oracle.js")).oracle(evalMain);
 
 // ------------------------------------------------------------------ Electron, stood in for
 function electronStub() {
@@ -441,6 +450,7 @@ async function runSite(browser, site, shell) {
       reason: report && report.ok === false ? report.reason || "" : "", filled: report ? report.filled || 0 : 0,
       correct: c("correct"), wrong: c("wrong"), missed: c("missed"), wrongly_handed: c("wrongly-handed"), handed_ok: c("handed-ok"),
       missing_field: c("missing-field"), fillable, repeated_searches: repeated, unplanned: [...ENGINE.unplanned], rows,
+      looks: ENGINE.looks.splice(0),
     });
     log(site.id, path.basename(p.file), "correct", c("correct") + "/" + fillable, "wrong", c("wrong"), "missed", c("missed"),
         timedOut ? "TIMED OUT" : "", error);

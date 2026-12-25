@@ -91,3 +91,11 @@ def test_a_real_greenhouse_follow_up_box_gets_sponsorjobs():
               FormField("e", "If you heard about Akuna through an Akuna employee, please list their name:", "text", [], required=False)]
     acts, _left = _acts(fields)
     assert acts["h"] == ("Other", "common_sense") and acts["o"][0] == "SponsorJobs" and "e" not in acts
+
+
+def test_a_list_read_with_no_choices_still_fills_its_specify_box():
+    # (2026-12-24, Allegis on SmartRecruiters) the list reads no choices until it is opened
+    q = FormField(ref="a", label="How did you hear about the job opportunity?", type="select", required=True, options=[])
+    spec = FormField(ref="b", label="If you've selected Other above, please specify", type="text")
+    acts, left = _acts([q, spec])
+    assert acts == {"a": ("Other", acts["a"][1]), "b": ("SponsorJobs", acts["b"][1])} and left == []

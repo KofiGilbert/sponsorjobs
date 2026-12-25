@@ -15,6 +15,7 @@
 import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
 import { networkKey } from "./limits";
 import { checkDocuments } from "./documents";
+import { checkImage, takeImage, type CheckedImage } from "./images";
 import { DeleteBlocked, deleteAccount, wasDeleted } from "./account_delete";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
@@ -210,6 +211,15 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   if (docRefusal) return json(docRefusal.body, docRefusal.status);
   // Maud's help answers: free for every account, counted per Chicago day, never metered here.
   if (purposeIn === HELP_PURPOSE) return helpComplete(env, user, b, messages, now, nowMs);
+  // (2026-12-24) Autofill's look at one stubborn box: one PNG of that box (src/images.ts), checked
+  // and counted before anything is metered or sent
+  let image: CheckedImage | null;
+  try {
+    image = checkImage(b.image, { purpose: purposeIn, messages: !!(messages && messages.length), tools: Array.isArray(b.tools) && b.tools.length > 0 });
+  } catch (e) {
+    if (e instanceof BadRequest) return json({ error: e.message }, 400);
+    throw e;
+  }
   const prompt = b.prompt == null ? "" : String(b.prompt);
   // Tool use (src/tools.ts): the app's own tools, a tool_choice and a system prompt as cached
   // text blocks. Checked before anything is metered or sent; a caller that sends none of them
@@ -227,7 +237,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   // input too, so they count. ~4 ASCII characters a token, but one token for any other character
   // (src/messages.ts estimateTokens), so a Chinese or Japanese prompt is not held at a quarter of
   // what it costs.
-  const estTokens = estimateTokens(prompt) + ta.tokens + messagesTokens(messages);
+  const estTokens = estimateTokens(prompt) + ta.tokens + messagesTokens(messages) + (image ? image.tokens : 0);
   const { state, freePoolTokens, freePoolCap } = await loadState(env.DB, user, period, day, now);
   // The app names what a call is for in `purpose`; anything else is tailoring. The apply agent is
   // paid only. Maud (the Orb chat), Autofill and assisted apply come with a paid plan or a RUNNING
@@ -300,6 +310,10 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   // running at the same moment cannot together spend past the balance. Settled to the real usage
   // after the call (and given back in full when it fails). A trial's hold is also guarded by the
   // free pool in the same atomic step (the check above only answers early from a value read before).
+  if (image) {
+    const refusal = await takeImage(env.DB, env as { IMAGE_DAILY?: string }, user, now, image);
+    if (refusal) return json(refusal.body, refusal.status);
+  }
   const hold = estIn + maxOut;
   const poolDay = trialPays ? day : null;
   const held = await reserveLlm(env.DB, user, funding, period, poolDay, hold, room.cap, trialPays ? poolCap : null);
@@ -316,6 +330,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
       maxTokens: maxOut,
       effort: b.effort,
       tools: ta.tools, toolChoice: ta.toolChoice,
+      image: image ? { media_type: image.media_type, data: image.data } : null,
     });
   } catch (err) {
     await settleLlm(env.DB, user, funding, period, poolDay, hold, 0);
@@ -335,9 +350,10 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   if (ta.tools) return json({ text: out.text, content: out.content, stop_reason: out.stop_reason, model, tokens });
   // Why the model stopped and what it spent, so a caller can tell an empty answer cut off by
   // the token limit (reasoning used the budget) from a real one, and ask again differently.
+  // ``image``: the picture was read (the app believes a look only from a broker that says so)
   return json({ text: out.text, model, tokens, stop_reason: out.stop_reason,
                 usage: { input_tokens: out.input_tokens, output_tokens: out.output_tokens },
-                blocks: (out.content as any[]).map((b) => String(b?.type ?? "")) });
+                blocks: (out.content as any[]).map((b) => String(b?.type ?? "")), ...(image ? { image: true } : {}) });
 };
 
 /** The answer to a failed model call. Logs before flattening: the client never gets the upstream

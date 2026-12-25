@@ -1,0 +1,55 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Preliminary questions</title>
+<style>body{font-family:sans-serif;margin:24px;width:900px} .q{margin:18px 0} ul.menu{border:1px solid #999;margin:0;padding:0;list-style:none;max-height:180px;overflow:auto} ul.menu li{padding:6px 8px;cursor:pointer} [hidden]{display:none}</style>
+</head><body>
+<h2>Preliminary questions</h2>
+<!-- Shaped like SmartRecruiters' screening page (2026-12-24, Allegis): every question is a web
+     component whose input lives two shadow roots down, labelled by a <label for> that holds only a
+     <slot name="label-content"> and an aria-hidden "*"; the question's words are a light-DOM
+     <span slot="label-content"> of the outer component, forwarded through a second slot. -->
+<div id="qs"></div>
+<script>
+const SOURCES = ["Company website", "Indeed", "LinkedIn", "Glassdoor", "Monster", "ZipRecruiter", "Employee referral", "Recruiter", "Career fair", "University", "Other"];
+class SplInput extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const id = this.getAttribute("qid");
+    const r = this.attachShadow({ mode: "open" });
+    r.innerHTML = `<div class="field"><label for="${id}" id="${id}-label"><span class="grp"><slot name="label-content"></slot><span aria-hidden="true">*</span></span></label>
+      <div><input id="${id}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" aria-required="true" aria-controls="menu-${id}"></div></div>`;
+  }
+}
+class SplAutocomplete extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const id = this.id, opts = JSON.parse(this.getAttribute("opts"));
+    const r = this.attachShadow({ mode: "open" });
+    r.innerHTML = `<div><spl-input qid="${id}"><slot name="label-content" slot="label-content"></slot></spl-input>
+      <ul class="menu" role="listbox" id="menu-${id}" hidden>${opts.map((o) => `<li role="option" aria-selected="false">${o}</li>`).join("")}</ul></div>`;
+    const input = () => r.querySelector("spl-input").shadowRoot.querySelector("input");
+    const menu = r.querySelector("ul");
+    setTimeout(() => {
+      const i = input();
+      const open = () => { menu.hidden = false; i.setAttribute("aria-expanded", "true"); };
+      i.addEventListener("focus", open); i.addEventListener("click", open);
+      i.addEventListener("input", () => { open(); const t = i.value.toLowerCase(); for (const li of menu.children) li.hidden = !li.textContent.toLowerCase().includes(t); });
+      menu.addEventListener("mousedown", (e) => { const li = e.target.closest("li"); if (!li) return; e.preventDefault(); i.value = li.textContent; this.value = li.textContent; menu.hidden = true; i.setAttribute("aria-expanded", "false"); });
+      i.addEventListener("blur", () => setTimeout(() => { menu.hidden = true; i.setAttribute("aria-expanded", "false"); if (this.value !== i.value) { i.value = this.value || ""; } }, 150));
+    });
+  }
+}
+customElements.define("spl-input", SplInput);
+customElements.define("spl-autocomplete", SplAutocomplete);
+const Q = [
+  ["q1", "Are you legally authorized to work in the United States?", ["Yes", "No"]],
+  ["q2", "Will you now or in the future require sponsorship for employment visa status?", ["Yes", "No"]],
+  ["q3", "How did you hear about the job opportunity?", SOURCES],
+];
+document.getElementById("qs").innerHTML = Q.map(([id, q, o]) =>
+  `<div class="q" data-test="question-container"><sr-question-field-select><spl-autocomplete id="question_${id}" required aria-label="Select ${q.slice(0, 50)}" opts='${JSON.stringify(o)}'><span slot="label-content">${q}</span></spl-autocomplete></sr-question-field-select></div>` +
+  // a plain "please specify" box after the first and the last question: read before every list
+  (id === "q1" || id === "q3" ? `<div class="q"><label for="spec_${id}">If you've selected Other above, please specify</label><input id="spec_${id}" type="text"></div>` : "")).join("");
+window.fxValues = () => Object.fromEntries(Q.map(([id]) => [id, document.getElementById("question_" + id).value || ""]));
+</script>
+<button type="button" id="submit">Submit</button>
+</body></html>

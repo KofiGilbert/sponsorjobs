@@ -2199,6 +2199,11 @@ class FakeLLM:
         # The reflection call with a screenshot: the scripted brain reads the text alone.
         return self.agent_step(system, user)
 
+    def form_look(self, system: str, user: str, image_b64: str) -> str:
+        # Maud's eyes: the test double cannot see, so it says so (the box stays the person's).
+        # Tests that need a step script one (tests/test_form_eyes.py).
+        return '{"do": "stop", "note": "the test double cannot see"}'
+
     def agent_critic(self, system: str, user: str) -> str:
         # The pre-submit check (autoapply/brain.critic), deterministically: an error shown on
         # the review page or a required box still empty is an issue; else all clear.

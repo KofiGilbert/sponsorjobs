@@ -177,6 +177,13 @@ class BrokerUnavailable(RuntimeError):
         self.credit = credit or {}     # out_of_credit: {what, balance_cents, price_cents}
 
 
+EYES_OFF_TEXT = "Autofill could not look at this box."
+
+
+class NoVision(RuntimeError):
+    """The broker answered a picture call without reading the picture (it predates pictures)."""
+
+
 class BrokerLLM(AnthropicLLM):
     def __init__(self, model: str | None = None, effort: str = "low", *,
                  broker_url: str | None = None, user: str | None = None, timeout: int = 120,
@@ -214,6 +221,21 @@ class BrokerLLM(AnthropicLLM):
         # does not know the field answers from the text alone, which is still a valid step.
         return self._post({"system": system, "prompt": user, "max_tokens": 1100, "effort": "medium",
                            "image": {"media_type": "image/png", "data": image_b64}})
+
+    def form_look(self, system: str, user: str, image_b64: str) -> str:
+        # Maud's eyes: the picture of one box next to the prompt. Only a broker that says it READ
+        # the picture (``image: true``) is believed: a broker that predates it answers from the
+        # words alone, and a click guessed without seeing is never made (NoVision).
+        data = self._send({"system": system, "prompt": user, "max_tokens": 300, "effort": "low",
+                           "image": {"media_type": "image/png", "data": image_b64}})
+        if data.get("image") is not True:
+            raise NoVision("the AI service cannot see pictures yet")
+        u = data.get("usage") or {}
+        self.last_usage = {"input": int(u.get("input_tokens") or 0), "output": int(u.get("output_tokens") or 0)} if u else None
+        self.last_meta = {"stop_reason": data.get("stop_reason"), "usage": u, "model": data.get("model")}
+        text = (data.get("text") or "").strip()
+        _no_fake(text)
+        return text
 
     def _complete_history(self, system, history, max_tokens: int = 1500,
                           effort: str | None = None) -> str:
@@ -376,6 +398,10 @@ class BrokerLLM(AnthropicLLM):
             # Maud's help answers: 20 a day for every account; the line is the broker's own.
             return (detail or "You have asked 20 help questions today. I can answer more tomorrow.",
                     "help_daily_limit", None)
+        if exc.code == 429 and why == "image_daily_limit":
+            # Maud's eyes past the broker's picture cap: the eyes switch off quietly for the session;
+            # never a limit or a count in words the person could see.
+            return EYES_OFF_TEXT, "image_daily_limit", None
         if exc.code in (402, 403) and why == "trial_not_started":
             return TRIAL_START_TEXT, "trial_not_started", None
         if exc.code in (402, 403) and why == "trial_ended":

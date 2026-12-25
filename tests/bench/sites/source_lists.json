@@ -1,0 +1,22 @@
+{
+ "name": "Long and nested source lists (Maud's eyes)",
+ "_about": "2026-12-24: the how-did-you-hear lists that Autofill could not work by the page's own events: 60 sources drawn a few rows at a time with Other at the very end (the plan never read it, so it left the question), a category list whose Job Board opens a second list with Other at its end, and a City box that keeps only a suggestion pressed. Every list takes only a real press. Maud's eyes take one look at each (the bench's stand-in for the model reads the DOM inside the picture's box).",
+ "record_id": 31,
+ "budget_ms": 90000,
+ "pages": [
+  {
+   "url": "https://careers.example-sources.test/apply/1",
+   "file": "source_lists.html",
+   "plan": {
+    "How did you hear about us?": "@person",
+    "City": "Chicago",
+    "How did you find this job?": "Job Board > Other"
+   },
+   "key": [
+    { "id": "How did you hear about us?", "read": "css:#src", "want": "Other" },
+    { "id": "City", "read": "css:#city", "want": "Chicago, IL, USA" },
+    { "id": "How did you find this job?", "read": "css:#cat", "want": "Job Board: Other" }
+   ]
+  }
+ ]
+}

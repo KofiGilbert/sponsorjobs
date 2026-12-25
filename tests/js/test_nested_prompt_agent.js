@@ -135,9 +135,9 @@ const steps = (posts) => posts.filter(([p]) => p === "/api/autoapply/agent/step"
     assert(steps(s.posts).some((b) => (b.observations || []).some((o) => /did not take\. One more try, a DIFFERENT way/.test(o))),
            "after the first failed pick the brain hears: another way");
     const q = asks[0].questions.find((x) => x.question === HEAR_Q);
-    // (2026-12-12) how the person heard takes only a saved answer: the hand-over says none is saved
-    // and never offers the refused pick as a suggestion
-    assert(q.why === "No saved answer. Pick it here" && q.why_code === "theirs" && !q.suggest, "why, and no suggested guess " + JSON.stringify(q));
+    // (2026-12-24, the owner) how the person heard is never theirs for want of a saved answer: the
+    // hand-over says the list would not work, and never offers a refused pick as a suggestion
+    assert(q.why === "I couldn't work this list" && q.why_code === "list" && !q.suggest, "why, and no suggested guess " + JSON.stringify(q));
     assert(r.ok && r.ready, "ready to send " + JSON.stringify(r));
   }
   console.log("ok");
