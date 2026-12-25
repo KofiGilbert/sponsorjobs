@@ -10,7 +10,7 @@ const { createFake, serveSite, TEAM_PHOTO, PHOTO_PATH, teammate } = require("./s
 const API = "https://api.sponsorjobs.ai";
 const GREET_SITE = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
 const GREET_PRICING = GREET_SITE;   // one greeting on every page
-const CHIPS = ["How do I get started?", "Find jobs that sponsor visas", "What does the trial include?"];
+const CHIPS = ["How do I start using SponsorJobs?", "How do I find jobs that sponsor visas?", "What does the free trial include?"];
 // user agents for the device checks (site/maud-chat.js deviceKind); the desktop run is a Mac
 const UA = {
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -19,7 +19,7 @@ const UA = {
   mobile: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
 };
 const DOWNLOAD = { mac: "Download for Mac", windows: "Download for Windows", linux: "Download for Linux" };
-const CHIPS_PRICING = ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"];
+const CHIPS_PRICING = ["Which plan is right for me?", "What do I get with Pro?", "Is there a student plan?"];
 const AMA = teammate(API, "a1b2c3d4e5f6a7b8c9d0e1f2", "Ama");
 const SAM = teammate(API, "f0e1d2c3b4a5968778695a4b", "Sam", false);
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -123,10 +123,10 @@ async function sendText(page, text) {
     await shot(page, "02-panel-greeting-chips");
 
     // a chip: the first message carries the bot check token, the language and the page
-    await page.click(".mc-chip >> text=What does the trial include?");
+    await page.click(".mc-chip >> text=What does the free trial include?");
     await page.waitForSelector(".mc-cta");
     const c1 = chats(fake)[0].body;
-    assert(c1.message === "What does the trial include?" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
+    assert(c1.message === "What does the free trial include?" && /^tok-/.test(c1.turnstile || "") && c1.page === "/index.html" && c1.lang, "first chat body: " + JSON.stringify(c1));
     assert(c1.device === "mac", "the device goes with the question: " + c1.device);
     assert(/^[A-Za-z0-9_-]{22,}$/.test(c1.session), "session id shape");
     assert(await page.isHidden(".mc-chips"), "chips go after the first question");
@@ -422,7 +422,7 @@ async function sendText(page, text) {
     assert(w2[0] <= w2[1], "no horizontal scroll with the panel open");
     await p3.waitForTimeout(300);
     await shot(p3, "06-mobile-panel");
-    await p3.click(".mc-chip >> text=What does the trial include?");
+    await p3.click(".mc-chip >> text=What does the free trial include?");
     await p3.waitForSelector(".mc-cta");
     await p3.waitForTimeout(250);
     await shot(p3, "06b-mobile-answer");
@@ -447,8 +447,8 @@ async function sendText(page, text) {
       assert(JSON.stringify(await pd.locator(".mc-pq").allTextContents()) === JSON.stringify(CHIPS), dev + ": the Home questions pop out");
       await pd.waitForTimeout(400);
       await shot(pd, `10-${dev}-peek`);
-      const qs = dev === "mac" ? ["How do I get started?", "Find jobs that sponsor visas", "How do I tailor my resume to a job?", "Help me choose a plan"]
-        : ["How do I get started?"];
+      const qs = dev === "mac" ? ["How do I start using SponsorJobs?", "How do I find jobs that sponsor visas?", "How do I tailor my resume to a job?", "Which plan is right for me?"]
+        : ["How do I start using SponsorJobs?"];
       for (const [n, q] of qs.entries()) {
         // a phone's pop-out is the card alone (no room for the questions): it opens the chat, whose chips ask
         if (n === 0 && phone) { await pd.click(".mc-peek-card"); await pd.click(`.mc-chip >> text=${q}`); }
@@ -506,11 +506,11 @@ async function sendText(page, text) {
     assert(await pp.isHidden(".mc-peek"), "hidden while the footer's Maud shows");
     await pp.evaluate(() => window.scrollTo(0, 0));
     await pp.waitForSelector(".mc-peek:not(.is-away)", { state: "visible" });
-    await pp.click(".mc-pq >> text=What does the trial include?");
+    await pp.click(".mc-pq >> text=What does the free trial include?");
     await pp.waitForSelector("#maud-chat:not([hidden])");
     await pp.waitForFunction(() => document.querySelectorAll(".mc-msg.is-user").length === 1 && !document.querySelector(".mc-list .is-typing"));
     assert(await pp.isHidden(".mc-peek"), "the questions go when the chat opens");
-    assert(chats(fakeP).length === 1 && chats(fakeP)[0].body.message === "What does the trial include?", "the tapped question is asked");
+    assert(chats(fakeP).length === 1 && chats(fakeP)[0].body.message === "What does the free trial include?", "the tapped question is asked");
     await pp.keyboard.press("Escape");
     await pp.goto(BASE + "/pricing.html");
     await pp.waitForTimeout(900);
