@@ -5854,7 +5854,8 @@ const NAV_ERR = /script failed to execute|execution context was destroyed|cannot
 function boxName(t) {
   let s = String(t || "").replace(/\s+/g, " ").trim();
   if (s.length === VIEW_LABEL_MAX && !/[.?!:)]$/.test(s) && s.lastIndexOf(" ") > 40) s = s.slice(0, s.lastIndexOf(" ")).replace(/[\s,;:.-]+$/, "") + "\u2026";
-  return wordsUpTo(askOf(s), 100);
+  // (2026-12-24, PayPal: "Gender:; Do you...") a label's own trailing colon or required star is not part of its name
+  return wordsUpTo(askOf(s), 100).replace(/[\s:*]+$/, "");
 }
 const VIEW_LABEL_MAX = 80;             // agent_view.js MAX_LABEL
 // a text cut at a word, never mid-word ("…as specified in the jo")
