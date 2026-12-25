@@ -144,6 +144,51 @@ def _https_selftest() -> int:
     return 0
 
 
+# Our own packages in the bundle, each of whose modules --selftest-imports loads.
+OWN_PACKAGES = ("agent", "applicant", "autoapply", "drafting", "intake", "interview", "llm", "orb",
+                "sourcing", "submit", "tailoring", "ui")
+
+
+def _imports_selftest() -> int:
+    """`SponsorJobs --selftest-imports`: the release build runs the FROZEN engine with this and fails
+    when any of our own modules cannot load there. PyInstaller only packs what it can see imported:
+    v0.1.11 and v0.1.12 shipped without html.parser, so every message to Maud failed, while the
+    tests (a full Python) passed. 0 = every module loaded."""
+    import importlib
+    import pkgutil
+    import tempfile
+    bundle = _bundle_dir()
+    os.chdir(bundle)
+    sys.path.insert(0, str(bundle))
+    # A throwaway data dir: the build must never read or write a person's data.
+    tmp = Path(tempfile.mkdtemp(prefix="sj-imports-"))
+    os.environ["RESUME_AGENT_DATA_DIR"] = str(tmp)
+    os.environ["RESUME_AGENT_CRED_FILE"] = str(tmp / "credentials.env")
+    failed, done = [], set()
+    try:
+        for top in OWN_PACKAGES:
+            names = [top]
+            try:
+                path = getattr(importlib.import_module(top), "__path__", None)
+                names += [m.name for m in pkgutil.walk_packages(path or [], top + ".")
+                          if not m.name.endswith("__main__")]
+            except Exception:                      # noqa: BLE001 - said below, by name
+                pass
+            for name in names:
+                try:
+                    importlib.import_module(name)
+                    done.add(name)
+                except Exception as exc:           # noqa: BLE001 - any failure is the finding
+                    failed.append(f"{name}: {type(exc).__name__}: {exc}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"selftest-imports: {len(done)} modules loaded", flush=True)
+    for line in failed:
+        print("selftest-imports: FAILED " + line, flush=True)
+    # the module the chat broke on must be among them, so an empty walk can never pass
+    return 1 if failed or "sourcing.posting_read" not in done else 0
+
+
 def _prerender_previews(args) -> int:
     """`SponsorJobs --prerender-previews [--check]`: the release build runs the FROZEN engine with
     this after the bundled LaTeX is in place, so every template's preview ships inside the app and
@@ -181,6 +226,8 @@ def main() -> None:
         sys.exit(parse_doc(sys.argv[2:]))
     if "--selftest-https" in sys.argv[1:]:
         sys.exit(_https_selftest())
+    if "--selftest-imports" in sys.argv[1:]:
+        sys.exit(_imports_selftest())
     if len(sys.argv) >= 2 and sys.argv[1] == "--prerender-previews":
         sys.exit(_prerender_previews(sys.argv[2:]))
     bundle = _bundle_dir()
