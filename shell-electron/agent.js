@@ -397,6 +397,8 @@ function reviewSig(text) {
 const NAME_PART_RE = /middle|preferred|nick ?name|maiden|former|previous|prior|alias|suffix|prefix|other (first |last |given )?names?|birth ?name|pronunciation|phonetic/i;
 const STREET_EXTRA_RE = /line.?[2-9]\b|address.?[2-9]\b|\bapt\b|apartment|\bsuite\b/i;
 const PREFERRED_BOX_RE = /preferred name|nick ?name|different name|other name|go(es)? by|known as/i;
+const PREFERRED_FIRST_RE = /^\W*(preferred|chosen)\s+(first\s+|given\s+)?name\b/i;
+const PREFERRED_LAST_RE = /^\W*(preferred|chosen)\s+(last|family|sur ?)\s*name\b/i;
 function boxRefusal(line, a) {
   const L = String(line || "");
   const label = ((/label="([^"]*)"/.exec(L) || [])[1] || lineName(L) || "").trim();
@@ -407,6 +409,13 @@ function boxRefusal(line, a) {
   }
   if (a.op !== "type") return "";
   const nameKey = /^(first_name|last_name|full_name|name)$/.test(ph);
+  // (2026-12-24, Scopely on Greenhouse: "Preferred Last Name*" was refused and left for the person)
+  // a preferred first name is the first name and a preferred last name the last name, as the
+  // rules fill them (autoapply/planner.py _PREFERRED_NAME / _PREFERRED_LAST)
+  // (a REQUIRED one only: an optional one stays empty, as the rules leave it)
+  const req = /^\*\[|\brequired\b/.test(L);
+  if (req && ph === "last_name" && PREFERRED_LAST_RE.test(label)) return "";
+  if (req && ph === "first_name" && PREFERRED_FIRST_RE.test(label) && !/last|family|sur ?name/i.test(label)) return "";
   if (nameKey && NAME_PART_RE.test(label)) return "\u201c" + label + "\u201d is not the person's first or last name: leave it empty";
   if (nameKey && /first.?name|given.?name|forename/i.test(label) && ph !== "first_name") return "\u201c" + label + "\u201d takes {{first_name}} only";
   if (nameKey && /last.?name|surname|family.?name/i.test(label) && ph !== "last_name") return "\u201c" + label + "\u201d takes {{last_name}} only";
@@ -2635,7 +2644,6 @@ function createAgent(deps) {
           }
         } catch (e) { if (e && e.stopped) throw e; }
       }
-      asked = asked.slice(0, 8);
       let named = [];
       if (asked.length && wcNow && !wcNow.isDestroyed()) {
         try {
@@ -2649,9 +2657,9 @@ function createAgent(deps) {
       // question once
       const names = [];
       for (const n of (named.length ? named : asked.map(boxName))) if (n && !names.some((x) => sameLabel(x, n))) names.push(n);
-      names.splice(5);
       // (2026-12-24, TMEIC: "Waiting on you for Reason for leaving or job search? and 4 more") every
-      // box by its own name, never a count, and never cut mid-sentence to fit
+      // box by its own name, never a count, and never cut mid-sentence to fit; and (the owner's rule)
+      // EVERY box that needs the person is named, none hidden behind a cap
       const listed = names.map((n) => boxName(n));
       const line = why || (names.length ? "Waiting on you for " + listed.join("; ")
                                         : "I stopped on this page. Check it, then carry on with the site's own button.");
@@ -3335,6 +3343,12 @@ function createAgent(deps) {
       } catch (e) { return ""; }
     }
     const canDo = (wc, name) => {
+      // (2026-12-24, Mirantis on SmartRecruiters: four steps with nothing to do sent an Autofill
+      // finish up the ladder, which reloaded the page; the form came back empty, the privacy box
+      // unticked, and the walk and Maud's eyes filled it all again) after Autofill the ladder never
+      // reloads or goes back from the page it filled: that throws the person's answers away. Only
+      // a page that does not answer at all (a hang) may still be reloaded.
+      if (opts.finish && (name === "reload" || name === "back") && !/^the page did not answer/.test(ladder.problem || "")) return false;
       if (name === "back") return !!backTarget(wc);
       const h = hostOf(where());
       // (2026-12-10) In an Autofill run sign-in and sign-up are the person's (PR #389): the ladder

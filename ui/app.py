@@ -9848,7 +9848,8 @@ def _setup_payload() -> dict:
             # "" (never answered: a form's alias question stays the person's), "None", or the names
             "other_names": saved.get("@other_names") or "",
             "marketing": S.yes_no(saved.get("@marketing_optin")) or "No",
-            "forced": "always" if S.yes_no(saved.get("@forced_consent")) == "Yes" else "ask",
+            # (2026-12-25, the owner) accepted by default; "Ask me" saved asks each time
+            "forced": "ask" if (saved.get("@forced_consent") or "").strip() and S.yes_no(saved.get("@forced_consent")) != "Yes" else "always",
             "clearance": S.clearance_level(saved.get("@security_clearance")),
             "license": S.yes_no(saved.get("@drivers_license")),
             "gpa": gpa, "gpa_scale": scale,
@@ -10030,7 +10031,8 @@ def _setup_forms(f: dict) -> None:
         if "over_18" in f:
             patch["over_18"] = S.yes_no(f.get("over_18"))
         if "forced" in f:
-            _setup_answer(lib, "forced", "Yes" if f.get("forced") == "always" else "")
+            from autoapply.consents import ASK_EACH_TIME
+            _setup_answer(lib, "forced", "Yes" if f.get("forced") == "always" else ASK_EACH_TIME)
         if "other_names" in f:                   # "None" (or the names); empty removes it
             _setup_answer(lib, "other_names", " ".join(str(f.get("other_names") or "").split())[:120])
         if "relatives" in f:                     # "ask" is saved as Yes: some do, so ask each time

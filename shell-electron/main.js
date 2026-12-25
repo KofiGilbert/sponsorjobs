@@ -3309,8 +3309,9 @@ async function finalGate(wc) {
     for (const k of ["needs", "filled", "total", "invalid", "dup_uploads", "multi_ticked"]) sum[k] += Number(g[k]) || 0;
     // (2026-12-17) each item's reason beside it (autofill_core needReason), "" when none is sure
     const its = g.items || [];
-    sum.reasons = sum.reasons.concat(its.map((_x, i) => String((g.reasons || [])[i] || ""))).slice(0, 20);
-    sum.items = sum.items.concat(its).slice(0, 20);
+    // (2026-12-24, the owner's rule) every box that needs the person is named: no cap hides some
+    sum.reasons = sum.reasons.concat(its.map((_x, i) => String((g.reasons || [])[i] || "")));
+    sum.items = sum.items.concat(its);
   };
   // the frames: the walk's held ones, else opened now (and held, so Next can reach them)
   let gf = guideFramesFor(wc);

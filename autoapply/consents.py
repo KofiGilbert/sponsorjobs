@@ -4,9 +4,10 @@
   messages from us in relation to this job application ... SMS Policy", "I agree to receive
   newsletters", "Text me updates", "Subscribe to job alerts"). The answer is the page's NO /
   decline choice, unless the person saved a standing yes (``@marketing_optin``, default no). An
-  optional box stays unticked. A REQUIRED question whose only choice is yes is a forced consent:
-  it stays the person's, unless they saved a standing yes to those (``@forced_consent``, Apply
-  setup, default ask).
+  optional box stays unticked. A REQUIRED question whose only choice is yes is a forced consent
+  (a required "I agree to receive emails from the Company" box): (2026-12-25, the owner) it is
+  ACCEPTED (ticked) by default; a standing "Ask me" (``@forced_consent``, Apply setup) asks
+  each time, a standing No leaves it empty.
 * **Acknowledgements of a notice or condition** ("If you are selected ... a background check
   and/or drug screening as a condition of employment", "would you be willing to ... complete any
   background check and/or drug screening required for this position", "GDPR Acknowledgement",
@@ -32,8 +33,8 @@ import re
 from autoapply import workauth
 
 OPTIN_KEY = "@marketing_optin"
-# (2026-11-17, Apply setup) A REQUIRED opt-in whose only choice is yes: asked (the default) unless
-# the person saved a standing Yes under this key.
+# (2026-11-17, Apply setup) A REQUIRED opt-in whose only choice is yes. (2026-12-25, the owner)
+# accepted by default; "Ask me" under this key asks each time, a No leaves it empty.
 FORCED_KEY = "@forced_consent"
 
 # ---------------------------------------------------------------------------- opt-ins
@@ -98,10 +99,27 @@ def saved_optin(library) -> bool:
     return _saved_yes(library, OPTIN_KEY)
 
 
+ASK_EACH_TIME = "Ask me"
+
+
+def _forced_saved(library) -> str:
+    if library is None:
+        return ""
+    try:
+        row = library.best(FORCED_KEY) if hasattr(library, "best") else None
+    except Exception:          # noqa: BLE001 - nothing saved then
+        row = None
+    return str((row or {}).get("answer") or "").strip()
+
+
 def saved_forced(library) -> bool:
-    """The person's standing choice on a required consent with no way to decline: True only when
-    they saved a yes (``@forced_consent``); no saved answer asks them each time."""
-    return _saved_yes(library, FORCED_KEY)
+    """The person's standing choice on a required consent with no way to decline
+    (``@forced_consent``). (2026-12-25, the owner) Autofill ticks a REQUIRED marketing or
+    communication consent box by default: nothing saved accepts, and so does a saved Yes. A saved
+    "Ask me" (Apply setup) asks each time, a saved No leaves it empty. An optional box stays
+    unticked whatever is saved (optin_answer)."""
+    a = _forced_saved(library)
+    return not a or bool(re.fullmatch(r"\W*(yes|y|true|accept|always)\W*", a, re.I))
 
 
 def saved_forced_decline(library) -> bool:
@@ -114,7 +132,8 @@ def saved_forced_decline(library) -> bool:
         row = library.best(FORCED_KEY) if hasattr(library, "best") else None
     except Exception:          # noqa: BLE001 - nothing saved then
         row = None
-    return workauth.polarity(str((row or {}).get("answer") or "")) is False
+    a = str((row or {}).get("answer") or "")
+    return a.strip() != ASK_EACH_TIME and workauth.polarity(a) is False
 
 
 def is_forced(label: str, options, field_type: str = "select") -> bool:
@@ -325,8 +344,10 @@ def standing_answer(label: str, options, field_type: str = "select", required: b
       ``library`` (the person's saved yes) or ``consent`` (an acknowledgement under their
       standing consent to required notices);
     * (NOTHING, "", ""): an optional opt-in left as it is (unticked, never typed in);
-    * (THEIRS, "", ""): a forced consent (required, no way to decline): the person's, unless
-      they saved a standing yes to those (``@forced_consent``): then (PICK, the yes, "consent")."""
+    * (PICK, the yes, "consent"): a forced consent (required, no way to decline), accepted by
+      default (2026-12-25, the owner);
+    * (THEIRS, "", ""): a forced consent when the person saved "Ask me" or No to those
+      (``@forced_consent``)."""
     lbl = " ".join(str(label or "").split())
     t = str(field_type or "select").lower()
     q = lbl.partition(": ")[0] if t == "checkbox" and ": " in lbl else lbl

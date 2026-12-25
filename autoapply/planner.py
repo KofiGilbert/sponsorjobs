@@ -105,6 +105,43 @@ _STREET_EXTRA = re.compile(r"line.?[2-9]\b|address.?[2-9]\b|\bapt\b|apartment|\b
 _PREFERRED_NAME = re.compile(r"^\W*(preferred|chosen)\s+(first\s+|given\s+)?name\b|^\W*nick ?name\b|what (name )?should we call you"
                              r"|^\W*name you (go|prefer to go) by", re.I)
 _NOT_PREFERRED = re.compile(r"last|family|sur ?name|pronoun|pronunciation|phonetic", re.I)
+# (2026-12-24, Scopely on Greenhouse: "Preferred First Name*" was filled and "Preferred Last Name*"
+# was left for the person) the preferred LAST name: the profile's last name, by the same rule
+_PREFERRED_LAST = re.compile(r"^\W*(preferred|chosen)\s+(last|family|sur ?)\s*name\b", re.I)
+# (2026-12-24, PayPal on Eightfold: "Country Phone Code*" was left by the plan, then picked as
+# "U. S. Virgin Islands (+1)" by a typed search) the phone's country code question: the profile's
+# country, as the list's own choice that names it ("United States of America (+1)"); never an area
+# code, a postal code or the number itself
+_PHONE_CODE_Q = re.compile(r"^\W*(phone\s+|mobile\s+|telephone\s+)?(country\s*(phone|calling|dial(l)?ing)?\s*code"
+                           r"|(phone|mobile|telephone)\s*(country\s*)?code|dial(l)?ing\s+code|calling\s+code"
+                           r"|country\s*(code\s*)?(for|of)\s*(your\s*)?(phone|mobile|telephone)( number)?)\W*$", re.I)
+
+
+def phone_country(applicant: dict) -> str:
+    """The country of the person's phone: the profile's country, else the United States for a US
+    state on the profile (Kofi: Illinois, +1). "" when neither says."""
+    a = applicant or {}
+    c = str(a.get("country") or "").strip()
+    if c:
+        return countries.canonical(c) or c
+    _full, code = _state_codes(str(a.get("state") or ""))
+    return "United States" if code else ""
+
+
+def phone_code_answer(label: str, options, applicant: dict) -> str | None:
+    """The answer to a phone country-code question: the list's choice naming the profile's country
+    (country_option, so "United States" never picks the Virgin Islands or the Minor Outlying
+    Islands, which share +1), else, with no list read, the country's name for the box's own search.
+    None when the label is no such question, the country is unknown, or the list names it unclearly."""
+    if not _PHONE_CODE_Q.search(str(label or "")):
+        return None
+    c = phone_country(applicant)
+    if not c:
+        return None
+    opts = [str(o) for o in (options or []) if str(o).strip()]
+    if opts:
+        return country_option(c, opts)
+    return c
 
 
 # (2026-12-24, Bluesight on Lever: "Please enter your address (Street Address, City, State, Zip
@@ -2029,6 +2066,23 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             if f.required:
                 if str(ctx.applicant.get("first_name") or "").strip():
                     out.actions.append(FillAction(f.ref, _op_for(f), source="first_name", origin="profile"))
+                else:
+                    out.left.append(f)
+            continue
+        # the phone's country code: the profile's country, as the list's own choice. A REQUIRED one
+        # only: an optional code box is left as the site set it (Mirantis on SmartRecruiters shows
+        # its own US +1 already, and a pick there only got in the way)
+        if not ck and f.required and t not in ("checkbox", "radio"):
+            pc = phone_code_answer(label, f.options, ctx.applicant)
+            if pc:
+                out.actions.append(FillAction(f.ref, _op_for(f), value=pc, origin="profile"))
+                continue
+        # ... and a required "Preferred last name" is the last name on the profile (an optional one
+        # is left empty and never asked, as the first name's is)
+        if not ck and _PREFERRED_LAST.search(label) and t not in ("checkbox", "radio"):
+            if f.required:
+                if str(ctx.applicant.get("last_name") or "").strip():
+                    out.actions.append(FillAction(f.ref, _op_for(f), source="last_name", origin="profile"))
                 else:
                     out.left.append(f)
             continue

@@ -76,6 +76,16 @@ def _answer(mod, aid, index, question, **body):
     return _post(mod, "/api/autoapply/agent/answer", {"id": aid, "index": index, "question": question, **body})
 
 
+def _ask_me(mod):
+    """(2026-12-25) a required consent with no way to decline is accepted by default; these tests
+    cover the asked flow, so the person chose "Ask me" in Apply setup."""
+    lib = mod._answer_lib()
+    try:
+        mod._setup_answer(lib, "forced", CS.ASK_EACH_TIME)
+    finally:
+        lib.close()
+
+
 def _saved(mod, key):
     lib = mod._answer_lib()
     try:
@@ -117,6 +127,7 @@ def test_a_required_consent_with_only_yes_is_forced_and_a_saved_no_declines_it()
 # --------------------------------------------------------------------------- the owner's case
 def test_no_to_an_only_yes_consent_is_left_empty_and_the_answered_sibling_is_not_held_up(A):
     mod, rid = A
+    _ask_me(mod)
     _ask(mod, rid, "b001", [{"question": SMS, "options": ["Yes"], "all_options": ["Yes"]},
                             {"question": COVENANT, "options": ["Yes", "No"], "all_options": ["Yes", "No"]}])
     # the second question is answered first: it reaches the shell at once, while the first is open
@@ -148,10 +159,14 @@ def test_no_to_an_only_yes_consent_is_left_empty_and_the_answered_sibling_is_not
     assert k["leave"] == [other] and k["open"] == [] and k["answers"] == {} and k["ok"] is True
 
 
-def test_without_a_saved_no_the_consent_is_still_asked(A):
+def test_with_nothing_saved_the_consent_is_accepted_and_ask_me_asks_it(A):
     mod, rid = A
-    k = _post(mod, "/api/autoapply/agent/ask", {"questions": [{"question": SMS, "options": ["Yes"], "all_options": ["Yes"]}],
-                                                 "record_id": rid, "known_only": True, "fill_through": True})
+    one = {"questions": [{"question": SMS, "options": ["Yes"], "all_options": ["Yes"]}],
+           "record_id": rid, "known_only": True, "fill_through": True}
+    k = _post(mod, "/api/autoapply/agent/ask", one)                  # (2026-12-25, the owner) accepted
+    assert k["answers"] == {SMS: "Yes"} and k["leave"] == [] and k["open"] == []
+    _ask_me(mod)
+    k = _post(mod, "/api/autoapply/agent/ask", one)
     assert k["leave"] == [] and k["open"] == [SMS]
 
 
@@ -221,12 +236,13 @@ def test_the_guided_ask_outlines_each_field_takes_the_pages_value_and_never_asks
 
 def test_a_yes_to_a_forced_consent_is_the_standing_answer_and_next_decides_nothing(A):
     mod, rid = A
+    _ask_me(mod)
     one = [{"question": SMS, "options": ["Yes"], "all_options": ["Yes"]}]
     # Next on the bar (the shell's "leave", standing false): left empty, nothing saved for other forms
     _ask(mod, rid, "b006", one)
     r = _answer(mod, "b006", 0, SMS, action="leave", standing=False)
     assert r["done"] is True and "will not ask" not in r["reply"]
-    assert _saved(mod, CS.FORCED_KEY) is None
+    assert _saved(mod, CS.FORCED_KEY) == CS.ASK_EACH_TIME
     # Yes picked on the page (the shell hands it over as exact): the standing Yes, so the next
     # form's forced consent is accepted without asking
     _ask(mod, rid, "b007", one)
@@ -238,6 +254,7 @@ def test_a_yes_to_a_forced_consent_is_the_standing_answer_and_next_decides_nothi
 
 def test_a_typed_reply_to_a_closed_choice_never_loops(A):
     mod, rid = A
+    _ask_me(mod)
     _ask(mod, rid, "b008", [{"question": SMS, "options": ["Yes"], "all_options": ["Yes"]}])
     for _ in range(3):
         reply, done = mod._ask_take_reply("b008", "maybe later")

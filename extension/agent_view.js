@@ -301,10 +301,23 @@
     return cleanLabel(cleanText(el.textContent) || labelledByText(el) || attrOf(el, "aria-label") || "").slice(0, MAX_LABEL);
   }
   // The visible text of a button or link: its own text, else its aria-label / title / image alt.
+  // (2026-12-24, Mirantis on SmartRecruiters: Submit is a <button> in <spl-button>'s shadow root whose
+  // words are a light-DOM span slotted into it; the view showed "[6]<button></button>", so the ready
+  // gate saw no Submit, the run looped on empty steps and its ladder reloaded the filled form) the
+  // words drawn in a control's slots are its words
+  function slotText(el) {
+    try {
+      const slots = el && el.querySelectorAll ? Array.from(el.querySelectorAll("slot")) : [];
+      if (el && tagOf(el) === "SLOT") slots.unshift(el);
+      return cleanText(slots.map((sl) => (sl.assignedNodes ? sl.assignedNodes({ flatten: true }) : [])
+        .map((n) => (n.nodeType === 1 ? (n.innerText != null ? n.innerText : n.textContent) : n.textContent) || "").join(" ")).join(" "));
+    } catch (e) { return ""; }
+  }
   function textOf(el) {
     let t = "";
     if (tagOf(el) === "INPUT") t = cleanText(el.value || attrOf(el, "aria-label") || attrOf(el, "alt") || "");
     else t = cleanText(el.innerText != null ? el.innerText : el.textContent);
+    if (!t) t = slotText(el);
     if (!t) t = cleanText(attrOf(el, "aria-label") || attrOf(el, "title") || labelledByText(el));
     if (!t) { const img = el.querySelector && el.querySelector("img[alt], svg[aria-label]"); if (img) t = cleanText(attrOf(img, "alt") || attrOf(img, "aria-label")); }
     return t.slice(0, MAX_LABEL);
@@ -810,6 +823,7 @@
   function ownText(el) {
     return cleanText(tagOf(el) === "INPUT" ? (el.value || attrOf(el, "aria-label") || "")
                                            : (el.innerText != null ? el.innerText : el.textContent))
+        || (tagOf(el) === "INPUT" ? "" : slotText(el))
         || cleanText(attrOf(el, "aria-label") || "");
   }
   function submitLike(el) {

@@ -268,7 +268,10 @@ def test_a_marketing_opt_in_keeps_its_own_rule(lib):
     assert C.is_optin(sms) and not C.is_acknowledgement(sms)
     assert known_answer(sms, YN, library=lib, accept_notices=True) == ("No", "optin")
     assert _plan(sms, _ctx(lib)) == ([("No", "optin")], [])
-    # a required opt-in with no way to decline is still the person's (a forced consent)
+    # (2026-12-25, the owner) a required opt-in with no way to decline is accepted by default;
+    # "Ask me" saved keeps it the person's
+    assert C.standing_answer(sms, ["Yes"], "select", True, library=lib, accept_notices=True) == (C.PICK, "Yes", "consent")
+    lib.save(S.QUESTIONS["forced"], C.ASK_EACH_TIME, "you")
     assert C.standing_answer(sms, ["Yes"], "select", True, library=lib, accept_notices=True) == (C.THEIRS, "", "")
 
 
