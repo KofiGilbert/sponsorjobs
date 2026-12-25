@@ -53,12 +53,12 @@
   // the starter questions fit the page (Kofi, 12-22, after Intercom's pricing-page chips; Drift and
   // HubSpot also pick by page). Pages not listed (terms, privacy, notices, accessibility) use Home's.
   var PAGE_CHIPS = {
-    index: ["How do I get started?", "Find jobs that sponsor visas", "What does the trial include?"],
-    pricing: ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"],
-    download: ["Start my free trial", "Does it work on Mac?", "What happens after I install?"],
-    help: ["Fix my resume layout", "Find STEM OPT jobs", "Talk to the team"],
-    paid: ["What do I do next?", "Tailor my first resume", "Find sponsoring jobs"],
-    notfound: ["Take me to the download", "Show me pricing", "Find sponsoring jobs"]
+    index: ["How do I start using SponsorJobs?", "How do I find jobs that sponsor visas?", "What does the free trial include?"],
+    pricing: ["Which plan is right for me?", "What do I get with Pro?", "Is there a student plan?"],
+    download: ["How do I start my free trial?", "Which computers does it work on?", "What happens after I install it?"],
+    help: ["How do I fix my resume layout?", "How do I find STEM OPT jobs?", "Can I talk to a person?"],
+    paid: ["What do I do next?", "How do I tailor my first resume?", "How do I find jobs that sponsor visas?"],
+    notfound: ["Where do I download the app?", "How much does it cost?", "How do I find jobs that sponsor visas?"]
   };
   function pageKey() {
     if (document.body && document.body.getAttribute("data-page") === "notfound") return "notfound";
