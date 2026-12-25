@@ -1629,8 +1629,11 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
         # checkbox group is answered like the choice it is: the profile's (or the person's saved)
         # answer picked among the group's options, and ONLY that box ticked. Never both from the
         # answer's polarity; the other box stays as it is and is not the person's.
-        if t == "checkbox" and csep and _co.strip() and len(groups.get(cq) or []) > 1 and workauth.classify(cq):
-            group = groups[cq]
+        # (a box the walk reads AGAIN after its partner was ticked comes alone, "Question: No": the
+        # same rule with the plain Yes / No pair, so the second round never ticks the other box)
+        if t == "checkbox" and csep and _co.strip() and workauth.classify(cq) \
+                and (len(groups.get(cq) or []) > 1 or workauth.polarity(_co) is not None):
+            group = groups[cq] if len(groups.get(cq) or []) > 1 else ["Yes", "No"]
             ended = _ended_for(cq, ctx)
             v = None if ended else workauth.answer(cq, ctx.work_auth, options=group, field_type="radio",
                                                    job_country=ctx.job_country)
@@ -1646,7 +1649,7 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                     out.actions.append(FillAction(f.ref, "check", value="Yes", origin=origin, sensitive=True))
                     if used and used not in out.used_library:
                         out.used_library.append(used)
-            elif _n(_co) == _n(group[0]):
+            elif _n(_co) == _n(group[0]) and len(groups.get(cq) or []) > 1:
                 out.left.append(f)                         # theirs to answer: the group's line, once
                 out.hold.add(f.ref)
             continue

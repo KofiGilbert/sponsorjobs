@@ -40,3 +40,14 @@ def test_the_persons_saved_answer_picks_the_box():
             return {"key": "sponsor", "answer": "Yes"} if q == Q else None
     acts, left = _plan(work_auth={}, library=Lib())
     assert acts == [("t0", "check", "Yes")] and left == []
+
+
+def test_a_second_round_that_reads_the_other_box_alone_never_ticks_it():
+    """(live, Smarsh 2026-12-24) the walk ticked Yes, read the page again (the ticked box left out),
+    and the lone "Question: No" box was ticked from the answer's polarity: both boxes ticked."""
+    r = plan_known([BOXES[1]], KnownContext(work_auth=_wa("Yes", "Yes")))
+    assert r.actions == [] and r.left == []
+    r = plan_known([BOXES[0]], KnownContext(work_auth=_wa("No", "No")))
+    assert r.actions == [] and r.left == []
+    r = plan_known([BOXES[0]], KnownContext(work_auth=_wa("Yes", "Yes")))
+    assert [(a.ref, a.op) for a in r.actions] == [("t0", "check")]
