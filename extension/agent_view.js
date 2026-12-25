@@ -405,13 +405,49 @@
   // page's check names it: its legend or labelling element, the group's ARIA name, else the
   // question above the choices. "" for a lone checkbox (its own words are its question).
   function choiceGroupQuestion(el, kind) {
-    if (kind === "checkbox" && boxGroupAnswered(el) === null) return "";
+    if (kind === "checkbox" && !boxChoiceGroup(el)) return "";
     const g = groupOf(el);
     const lg = g && (g.querySelector("legend") || (attrOf(g, "aria-labelledby") ? byId(g, attrOf(g, "aria-labelledby")) : null));
     // its words, a line break read as a space ("Race/Ethnicity:<br>Please select...")
     let words = "";
     if (lg) { try { const c = lg.cloneNode(true); for (const br of c.querySelectorAll("br")) br.replaceWith(" "); words = c.textContent; } catch (e) { words = lg.textContent; } }
     return cleanLabel(words || (g && attrOf(g, "aria-label")) || groupLabel(el) || "");
+  }
+  // (2026-12-24, PayPal on Eightfold: the job-board choices under "How did you hear about us?" were
+  // named "Application questions", the heading of the whole section) a choice group whose name is
+  // only the legend of a section holding other questions follows the question above it: named by
+  // that one. "" when the name is the group's own.
+  function sectionFollowUp(el, name) {
+    try {
+      const fs = el.closest && el.closest("fieldset");
+      const lg = fs && fs.querySelector("legend");
+      if (!lg || norm(cleanText(lg.textContent)) !== norm(name)) return "";
+      const all = Array.from(fs.querySelectorAll("input:not([type=hidden]), select, textarea, [role='combobox']"));
+      const mine = (o) => o === el || (tagOf(o) === "INPUT" && o.type === el.type && el.name && o.name === el.name);
+      if (all.every(mine)) return "";
+      for (let i = all.findIndex(mine) - 1; i >= 0; i--) {
+        const t = cleanLabel(labelOf(all[i]));
+        if (t && norm(t) !== norm(name)) return t;
+      }
+    } catch (e) { /* as it is */ }
+    return "";
+  }
+  // Is this checkbox one choice of a question of several boxes? Two or more boxes of its name, or
+  // a fieldset / role=group of unnamed boxes. Boxes of different names side by side (PayPal's
+  // privacy box and its NDA box in one "Application questions" section) are questions of their own.
+  function boxChoiceGroup(el) {
+    try {
+      if (tagOf(el) === "INPUT" && el.name) {
+        const scope = el.form || rootOf(el);
+        if (Array.from(scope.querySelectorAll("input[type=checkbox]")).filter((o) => o.name === el.name).length >= 2) return true;
+      }
+      const g = el.closest && el.closest("fieldset, [role='group']");
+      if (!g) return false;
+      const boxes = Array.from(g.querySelectorAll("input[type=checkbox], [role='checkbox']"));
+      if (boxes.length < 2) return false;
+      const names = new Set(boxes.map((b) => (tagOf(b) === "INPUT" ? b.name || "" : "")));
+      return names.size === 1;
+    } catch (e) { return false; }
   }
   // A label cut to the view's length at a word, never mid-word ("...a related fi"). The cut keeps
   // at least 70 characters, so the shell still knows it for a cut of the whole question (sameLabel).
@@ -1482,7 +1518,13 @@
         if (on) continue;
         // (2026-12-24, Smarsh: the stop line read "answer 'Yes'") a group with no legend is named by
         // its question above the choices (groupLabel), never by one choice's own word
-        const lab = clip(choiceGroupQuestion(el, "radio") || cleanLabel(labelOf(el)), 80) || kind;
+        // (2026-12-24, PayPal) a box beside boxes of other names is a question of its own: its own
+        // words, unless its group holds it alone (a legend asking about that one box)
+        const g = groupOf(el);
+        const own = kind === "checkbox" && !boxChoiceGroup(el) && g && g.querySelectorAll("input:not([type=hidden]), select, textarea, [role='checkbox'], [role='combobox']").length > 1;
+        let gq = own ? "" : choiceGroupQuestion(el, "radio");
+        if (gq) gq = sectionFollowUp(el, gq) || gq;
+        const lab = clip((own ? cleanLabel(tagOf(el) === "INPUT" ? ownLabel(el) : "") : gq) || cleanLabel(labelOf(el)), 80) || kind;
         if (!seen.has(lab)) { seen.add(lab); empty.push(lab); }
         continue;
       }

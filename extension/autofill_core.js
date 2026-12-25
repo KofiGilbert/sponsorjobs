@@ -1611,8 +1611,11 @@ function qsaSafe(sel, root) {
       // its legend names the form, not this group; the group's own row has the question
       const fs = control.closest("fieldset"), same = optionSetOf(control);
       if (fs && same && qsaSafe("input:not([type=hidden]), select, textarea", fs).some((o) => o !== control && !same(o))) {
-        const own = walkQuestion(control, fs);
-        if (own) return own;
+        // (2026-12-24, PayPal on Eightfold: a race group, a role=group named by its own legend, sits
+        // in a fieldset round the whole section, and the walk up found only the first box's own
+        // words) the group's own ARIA name first, and never a choice's own words for its question
+        const own = ariaGroupName(control) || walkQuestion(control, fs);
+        if (own && cleanText(own) !== cleanText(rawLabel(control) || "")) return own;
       }
       return lg;
     }
@@ -8015,10 +8018,33 @@ function qsaSafe(sel, root) {
   }
   // (2026-12-24, TMEIC) a name up to this long is the question whole; a longer one is cut at a word
   const NAME_MAX = 100;
+  // (2026-12-24, PayPal on Eightfold: the job-board choices under "How did you hear about us?" have
+  // no question of their own, and were named "Application questions", the section's heading) a
+  // choice group whose only question is the heading of a section holding other questions is a
+  // follow-up of the question just above it, and is named by that one
+  function followUpQuestion(el, q) {
+    try {
+      const fs = el.closest && el.closest("fieldset");
+      const same = optionSetOf(el);
+      if (!fs || !same || cleanText(legendOf(el)) !== cleanText(q)) return "";
+      const all = qsaSafe("input:not([type=hidden]), select, textarea, [role='combobox']", fs);
+      if (!all.some((o) => o !== el && !same(o))) return "";
+      const first = all.findIndex((o) => o === el || same(o));
+      for (let i = first - 1; i >= 0; i--) {
+        const o = all[i];
+        if (same(o) || !boxShown(o)) continue;
+        const t = cleanLabel(rawLabel(o) || widgetLabel(o) || o.getAttribute("aria-label") || "");
+        if (t && cleanText(t) !== cleanText(q)) return t;
+      }
+    } catch (e) { /* named as it is */ }
+    return "";
+  }
   function shortName(el) {
+    let cq = choiceQuestion(el);
+    if (cq) cq = followUpQuestion(el, cq) || cq;
     // (PayPal: "Are you a current Government Official?A Government Official is...") two text
     // pieces of one label read as two sentences
-    const raw = cleanLabel(choiceQuestion(el) || rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "")
+    const raw = cleanLabel(cq || rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "")
       .replace(/([a-z][?!])(?=[A-Z])/g, "$1 ").replace(/\s+/g, " ").trim();
     if (raw.length > NAME_MAX) { const ask = askPart(raw); if (ask) return ask; }
     // (2026-12-12) a question is named by its own words, never as a notice: "Do you have any
@@ -9225,7 +9251,17 @@ function qsaSafe(sel, root) {
         if (!el || out.some((o) => o.ref === f.ref) || holdsAnswer(el, f)) continue;
         const gk = groupKey(el);
         if (gk && groups.includes(gk)) continue;
-        const names = [sq(f.label), sq(rawLabel(el) || widgetLabel(el) || ""), sq(choiceQuestion(el))].filter(Boolean);
+        // a choice also answers to its own words (the agent names a box by them)
+        const ownWords = tagOf(el) === "INPUT" && /^(radio|checkbox)$/i.test(el.type || "")
+          ? cleanText(el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].textContent) || "") : "";
+        // never by a section's heading alone (PayPal's "Application questions" names a dozen boxes):
+        // a follow-up choice answers to the question above it
+        const cq = choiceQuestion(el);
+        const fu = cq ? followUpQuestion(el, cq) : "";
+        const fs = el.closest && el.closest("fieldset");
+        const sameSet = optionSetOf(el);
+        const heading = fs && qsaSafe("input:not([type=hidden]), select, textarea", fs).some((o) => o !== el && !(sameSet && sameSet(o))) ? sq(legendOf(el)) : "";
+        const names = [sq(f.label), sq(rawLabel(el) || widgetLabel(el) || ""), sq(fu || cq), sq(ownWords)].filter((x) => x && (!heading || (x !== heading && !x.startsWith(heading + " "))));
         if (!want.some((x) => names.some((y) => y === x || y.startsWith(x) || (y.length >= 12 && x.startsWith(y))))) continue;
         noteNeeds(f.ref, { why: "Your choice", why_code: "choice" });
         if (markNeeds(f.ref)) { out.push({ ref: f.ref, label: shortName(el) }); if (gk) groups.push(gk); }

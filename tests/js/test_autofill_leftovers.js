@@ -38,7 +38,10 @@ const RACE = "Race/Ethnicity: Please select any/all group(s) that you identify w
     assert(A.lineGroup(asian) === RACE, "a race box carries its group's question: " + asian);
     const alerts = boxes.find((l) => /job alerts/.test(l)) || "";
     assert(alerts && !/group=/.test(alerts), "a lone box has no group: " + alerts);
-    assert(JSON.stringify(r.check.required_empty) === JSON.stringify([RACE, "Country Phone Code"]), "the page check names the group once " + JSON.stringify(r.check));
+    const TOC = "Yes, I have read and consent to this Privacy Statement.", NDA = "Yes, I agree to the terms of this Nondisclosure Agreement.";
+    assert(JSON.stringify(r.check.required_empty) === JSON.stringify([TOC, NDA, "How did you hear about us?", RACE, "Country Phone Code"]), "the page check names the group once, a consent box by its own words " + JSON.stringify(r.check));
+    const toc = boxes.find((l) => /Privacy Statement/.test(l)) || "";
+    assert(toc && !/group=/.test(toc), "a box beside boxes of other names is a question of its own: " + toc);
     // the brain names boxes by their own words: the shell asks the question they answer, once
     const qs = A.questionsFor(r.text, ["Asian", "Black or African American", "Country Phone Code"]);
     assert(JSON.stringify(qs) === JSON.stringify([RACE, "Country Phone Code"]), "asked by question " + JSON.stringify(qs));
@@ -47,6 +50,11 @@ const RACE = "Race/Ethnicity: Please select any/all group(s) that you identify w
     // marked once, named once, by its question
     const marked = await p.evaluate(() => window.TailorAutofill.markPersons(["American Indian or Alaskan Native", "Asian", "Black or African American", "Country Phone Code"]));
     assert(marked.length === 2 && marked[0].label === RACE && marked[1].label === "Country Phone Code", "marked once each " + JSON.stringify(marked));
+    // a follow-up with no question of its own (a job board under "How did you hear about us?",
+    // under the section's heading only): named by the question above it, once
+    const jb = await p.evaluate(() => window.TailorAutofill.markPersons(["Glassdoor", "Application questions", "Indeed", "How did you hear about us?"]));
+    assert(jb.length === 1 && jb[0].label === "How did you hear about us?", "a follow-up named by the question above " + JSON.stringify(jb));
+    assert(A.questionOf(r.text, "Glassdoor") === "Application questions", "a radio's choice maps to its group " + A.questionOf(r.text, "Glassdoor"));
     const byQuestion = await p.evaluate((q) => { window.TailorAutofill.clearNeeds && window.TailorAutofill.clearNeeds(); return window.TailorAutofill.markPersons([q]); }, RACE);
     assert(byQuestion.length === 1 && byQuestion[0].label === RACE, "marked from its question " + JSON.stringify(byQuestion));
 

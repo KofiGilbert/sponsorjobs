@@ -1431,8 +1431,9 @@ test("a self-identification choice reads like any other choice", async ({ open }
   assert.ok(/<select label="Gender" value="Male" options=3/.test(v.text), sid);
   assert.ok(/<select label="Ethnicity" value="Asian/.test(v.text), sid);
   assert.ok(/<radio label="Veteran Status" option="I identify as one or more of the classifications of protected veterans" checked=true/.test(v.text), sid);
-  assert.ok(/<checkbox label="Yes, I have a disability, or have had one in the past" checked=true/.test(v.text), sid);
-  assert.ok(/<checkbox label="No, I do not have a disability" checked=false/.test(v.text), sid);
+  // (2026-12-24) a box of a group carries its group's question
+  assert.ok(/<checkbox label="Yes, I have a disability, or have had one in the past" group="Disability Status" checked=true/.test(v.text), sid);
+  assert.ok(/<checkbox label="No, I do not have a disability" group="Disability Status" checked=false/.test(v.text), sid);
   assert.ok(!/checked=hidden|answered=/.test(v.text), sid);
   assert.ok(/<select label="Country" value="Canada"/.test(v.text), "a site's ordinary choice still shows");
   await page.close();

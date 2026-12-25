@@ -6001,7 +6001,10 @@ function lineGroup(line) {
 // never the box's own words ("Asian" is the race question). The label itself for anything else.
 function questionOf(viewText, label) {
   const ln = linesFor(viewText, label).find((x) => lineGroup(x)) || "";
-  return ln ? lineGroup(ln) : label;
+  if (ln) return lineGroup(ln);
+  // a radio named by its own choice ("Glassdoor"): its group's question
+  const r = String(viewText || "").split("\n").find((x) => /^\*?\[\d+\]<radio\b/.test(x.trim()) && sameLabel(unq((/\boption="((?:[^"\\]|\\.)*)"/.exec(x) || [])[1] || ""), label));
+  return (r && lineLabel(r)) || label;
 }
 // The self-identification questions still empty in the view, required or optional: a select or
 // combobox with no value, a radio group nothing in which is chosen. Labels only.
@@ -6085,7 +6088,7 @@ function questionsFor(viewText, left, includeFilled) {
     const ln = linesFor(text, q)[0] || "";
     if (/^\*?\[\d+\]<file\b/.test(ln)) continue;
     if (ln && !/\brequired\b/.test(ln)) continue;
-    add(lineGroup(ln) || q);
+    add(lineGroup(ln) || (ln ? q : questionOf(text, q)));
   }
   let m;
   // The page's own errors. Workday writes "Errors Found Error-<question> The field <question>

@@ -1,7 +1,14 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Apply</title></head><body>
 <!-- PayPal on Eightfold: a self-ID question drawn as checkboxes of one name in a role=group named
-     by its legend, each box carrying its own aria-label and aria-required -->
-<form>
+     by its legend, each box carrying its own aria-label and aria-required, inside a fieldset round the
+     whole section, beside two consent boxes of their own names -->
+<form><fieldset><legend>Application questions</legend>
+<div><input type="checkbox" name="toc" id="toc" aria-required="true"><label for="toc">Yes, I have read and consent to this Privacy Statement.</label></div>
+<div><input type="checkbox" name="nda" id="nda" aria-required="true"><label for="nda">Yes, I agree to the terms of this Nondisclosure Agreement.</label></div>
+<div><label for="heard">How did you hear about us?</label><input id="heard" type="text" value="Job Board" aria-required="true"></div>
+<div><legend id="jb_legend"></legend><div role="group" id="jb" aria-labelledby="jb_legend">
+<label><input type="radio" name="job_board" value="g" aria-label="Glassdoor" aria-required="true"> Glassdoor</label>
+<label><input type="radio" name="job_board" value="i" aria-label="Indeed" aria-required="true"> Indeed</label></div></div>
 <div><legend id="eth_legend"><span>Race/Ethnicity:<br><i>Please select any/all group(s) that you identify with</i></span></legend>
 <div role="group" id="eth" aria-labelledby="eth_legend">
 <div><input aria-label="American Indian or Alaskan Native" id="e0" name="eth" type="checkbox" aria-required="true" value="05"><label for="e0"><span>American Indian or Alaskan Native</span></label></div>
@@ -11,4 +18,4 @@
 </div></div>
 <div><label for="cc">Country Phone Code</label><input id="cc" type="text" aria-required="true"></div>
 <div><label><input type="checkbox" id="news" name="news"> Send me job alerts</label></div>
-</form></body></html>
+</fieldset></form></body></html>
