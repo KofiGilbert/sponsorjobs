@@ -2294,7 +2294,7 @@
     if (!raw) return "";
     if (raw.length <= 100) return raw;
     const cut = raw.slice(0, 100);
-    return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))) + "...";
+    return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))).replace(/[,;:\-\s]+$/, "") + "...";
   }
   let GUIDE_MSG = null;                  // the bar's last guided message (its buttons), for needs updates
   let NEEDS_N = 0;                       // how many the bar last said need the person

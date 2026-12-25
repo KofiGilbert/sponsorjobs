@@ -7969,7 +7969,8 @@ function qsaSafe(sel, root) {
     let w = String(t || "").replace(/[.?!:;,\s]+$/, "").split(" ").filter(Boolean);
     while (w.length > 3 && w.join(" ").length > max) w.pop();
     while (w.length > 2 && ASK_HANG.test(w[w.length - 1])) w.pop();
-    return w.join(" ");
+    // (2026-12-24, PayPal: "...management team,...") a cut never ends on a comma
+    return w.join(" ").replace(/[,;:\-\s]+$/, "");
   }
   function askPart(raw) {
     const s = String(raw || "").replace(/\s+/g, " ").trim();
