@@ -27,12 +27,12 @@ GREETINGS = ("Hi! I'm Maud, your SponsorJobs assistant. How can I help you today
 # Starter questions by page (Kofi, 12-22, after Intercom's pricing-page chips).
 PAGE_CHIPS = {
     # Kofi, 12-25: testers did not know it is a desktop app, so getting started leads
-    "index": ["How do I get started?", "Find jobs that sponsor visas", "What does the trial include?"],
-    "pricing": ["Help me choose a plan", "What do I get with Pro?", "Is there a student plan?"],
-    "download": ["Start my free trial", "Does it work on Mac?", "What happens after I install?"],
-    "help": ["Fix my resume layout", "Find STEM OPT jobs", "Talk to the team"],
-    "paid": ["What do I do next?", "Tailor my first resume", "Find sponsoring jobs"],
-    "notfound": ["Take me to the download", "Show me pricing", "Find sponsoring jobs"],
+    "index": ["How do I start using SponsorJobs?", "How do I find jobs that sponsor visas?", "What does the free trial include?"],
+    "pricing": ["Which plan is right for me?", "What do I get with Pro?", "Is there a student plan?"],
+    "download": ["How do I start my free trial?", "Which computers does it work on?", "What happens after I install it?"],
+    "help": ["How do I fix my resume layout?", "How do I find STEM OPT jobs?", "Can I talk to a person?"],
+    "paid": ["What do I do next?", "How do I tailor my first resume?", "How do I find jobs that sponsor visas?"],
+    "notfound": ["Where do I download the app?", "How much does it cost?", "How do I find jobs that sponsor visas?"],
 }
 
 
@@ -49,7 +49,8 @@ def test_copy_rules():
         assert g in JS
     for key, chips in PAGE_CHIPS.items():
         assert f"{key}: [" + ", ".join(f'"{c}"' for c in chips) + "]" in JS, key
-        assert all(len(c.split()) <= 6 for c in chips), key
+        # chips are whole questions in the visitor's words (Kofi, 12-25), so up to 8 words
+        assert all(len(c.split()) <= 8 and c.endswith("?") for c in chips), key
     assert "var CHIPS = PAGE_CHIPS[pageKey()] || PAGE_CHIPS.index;" in JS
     assert '<body data-page="notfound">' in (ROOT / "site" / "404.html").read_text(encoding="utf-8")
     assert "Is my data private?" not in JS, "the privacy chip left the chips (still answered when typed)"

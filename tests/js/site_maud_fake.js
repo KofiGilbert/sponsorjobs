@@ -6,13 +6,15 @@
 //     http://localhost:57480/index.html?maudapi=http://localhost:57481
 //
 // Canned replies by the words of the message:
-//   "get started"       the five numbered steps from the download to Jobs, worded for body.device
+//   "get started" or "start using"
+//                       the five numbered steps from the download to Jobs, worded for body.device
 //                       (the website prompt's GETTING STARTED), with the download button
 //   "sponsor visas"     the same five steps, then 6 and 7 for the Jobs filter, and one line after
 //   "tailor"            the same five steps, then the Home steps from 6
-//   "choose a plan"     a one-line answer, then a short list (never steps)
+//   "choose a plan" or "which plan"
+//                       a one-line answer, then a short list (never steps)
 //   "cost" or "price"   an answer with bullets and the download button
-//   "trial"             the same (the "What does the trial include?" chip)
+//   "trial"             the same (the "What does the free trial include?" chip)
 //   "person" or "human" first time: Maud asks what they need; again: a Talk to a person button
 //   "team"              the chat moves to our team (mode "human"); later messages: a short receipt
 //   "spam"              429, too many messages at once
@@ -103,7 +105,7 @@ function createFake() {
       return [200, { reply: "Let me bring in someone from our team so you get the right answer. What's the best email to reach you?",
         actions: [{ type: "handoff" }], mode: "human" }];
     }
-    if (m.includes("get started")) return steps(b.device, ["Click Jobs on the left."]);
+    if (m.includes("get started") || m.includes("start using")) return steps(b.device, ["Click Jobs on the left."]);
     if (m.includes("sponsor visas")) {
       return steps(b.device, ["Click Jobs on the left.", "In the Sponsorship filter at the top, pick your visa, such as H-1B or STEM OPT.",
         "Click a job to see the employer's sponsorship record."], "A record is a guide, not a promise, so confirm with the employer.");
@@ -111,7 +113,7 @@ function createFake() {
     if (m.includes("tailor")) {
       return steps(b.device, ["Paste a job description or a link to the posting into the box.", "Click Start tailoring."]);
     }
-    if (m.includes("choose a plan")) {
+    if (m.includes("choose a plan") || m.includes("which plan")) {
       return [200, { reply: "Standard fits if you apply every week.\n\n- Standard, $49 a month: 60 tailored resumes and Autofill\n- Pro, $119 a month: more resumes and interviews\n- Pay as you go: 150 credits for $15\n\nThe [pricing page](https://sponsorjobs.ai/pricing.html) has the current prices.",
         actions: [{ type: "trial" }] }];
     }
