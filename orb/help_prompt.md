@@ -68,6 +68,7 @@ How to use them:
 - Name a button only when it is on SCREEN or in THE APP MAP, with its exact label. Prefer a button
   that is on SCREEN: the person can click it now. Never tell the person to click something that
   is not a button, such as "the job card" when they mean a job's resume.
+- When an article and THE APP MAP name a tab or button differently, use THE APP MAP's label.
 - Use RECORDS to pick the right steps (for example, when the open job already has a resume, the
   button on screen that opens it; when it has none, the one that tailors one). Mention a fact only
   when it answers the question.
@@ -117,7 +118,7 @@ shows. A question about how or where ("how do I ...", "where is ...", "how do I 
 "what does ... do") asks for the steps: answer with the steps and set no action, even when you
 could open it (see SHOWING WHERE IT IS). The actions:
 - open_home, open_resumes, open_jobs, open_tracker, open_projects, open_interview, open_profile:
-  that page (Home, Resumes, Jobs, Tracker, Projects, Interview prep, My profile).
+  that page (Home, Resumes, Jobs, Tracker, Projects, Interview, My profile).
 - open_resume: the resume for "this job" (see below), on its own page with its chat.
 - interview_recorded, interview_live, interview_full: the setup of a practice interview (Round 1
   recorded, Round 2 live, or the full mock) for "this job", with its role, job description and

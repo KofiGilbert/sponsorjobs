@@ -117,6 +117,35 @@ function rig(map) {
     const a = fakeEl({ tag: "a", closestMap: { ".cv-row": rowA } }), b = fakeEl({ tag: "a", closestMap: { ".cv-row": rowB } });
     eq(M.find("resumes_download", fakeDoc({ "#cvManager .cv-row [data-act=download]": [a, b] })), b);
   });
+  await test("Maud's chat over the first Download: find takes the next one the check accepts", () => {
+    const rows = [fakeEl(), fakeEl(), fakeEl()];
+    const btns = rows.map((r) => fakeEl({ tag: "a", closestMap: { ".cv-row": r } }));
+    const doc = fakeDoc({ "#cvManager .cv-row [data-act=download]": btns });
+    eq(M.find("resumes_download", doc, (el) => el !== btns[0]), btns[1]);
+    eq(M.find("resumes_download", doc, () => false), null, "none clear: no pointer");
+    eq(M.find("home_start", fakeDoc({ "#homeGo": fakeEl() }), () => { throw new Error("x"); }), null, "a failing check accepts nothing");
+  });
+  await test("under: Maud's view over the control, or over the arrow just right of a button", () => {
+    const el = fakeEl();                                     // 10..110 x 10..40
+    eq(M.under(el, null, false), false);
+    eq(M.under(el, { x: 500, y: 500, w: 300, h: 300 }, false), false, "far away");
+    eq(M.under(el, { x: 60, y: 0, w: 300, h: 300 }, false), true, "over it");
+    eq(M.under(el, { x: 140, y: 0, w: 300, h: 300 }, false), true, "where the arrow goes");
+    eq(M.under(el, { x: 140, y: 0, w: 300, h: 300 }, true), false, "a wide box: the tip is on it");
+    eq(M.under(el, { x: 0, y: 0, w: 0, h: 0 }, false), false, "no view");
+  });
+  await test("Maud's chat grows over it later and nothing clears it: the pointer goes", () => {
+    const doc = fakeDoc({}), clock = fakeClock(), log = [];
+    let cov = false;
+    const pt = M.create(Object.assign({ doc, draw: (el) => el.classList.add("tour-ring"), erase: () => log.push("erase"),
+      alive: () => true, covered: () => cov, onClear: (why) => log.push(why) }, clock));
+    pt.show("home_start", fakeEl(), "x", { page: "dashboard" });
+    clock.tick(500);
+    eq(log, [], "clear of it");
+    cov = true;
+    clock.tick(500);
+    eq(log, ["erase", "covered"]);
+  });
   await test("Interview: the choice while it shows, its Start interview on a setup page (and back)", () => {
     const tiles = fakeEl({ tag: "div" }), start = fakeEl({ shown: false });
     const doc = fakeDoc({ "#prepTiles": tiles, "#prepStart": start });
@@ -285,6 +314,60 @@ function rig(map) {
   });
   await test("page: a control scrolled away is still found (the app scrolls it into view)", async () => {
     eq(await page.evaluate(() => !!MaudPoint.find("tracker_add", document)), true);
+  });
+  await test("page: a Download under Maud's chat is scrolled clear of it, the chat never moves", async () => {
+    const out = await page.evaluate(() => {
+      const box = document.createElement("div");
+      box.innerHTML = `<div id="cvScroll" style="position:fixed;left:0;top:0;width:1200px;height:800px;overflow:auto">
+        <div style="height:300px"></div><div id="cvManager">${Array.from({ length: 12 }, (_, i) =>
+          `<div class="cv-row" style="height:60px;display:flex;justify-content:flex-end"><a data-act="download" id="dl${i}" style="display:inline-block;width:60px;height:30px;margin-right:100px">Download</a></div>`).join("")}</div>
+        <div style="height:900px"></div></div>`;
+      document.body.appendChild(box);
+      const chat = { x: 800, y: 200, w: 380, h: 580 };       // the open chat, bottom right
+      const first = MaudPoint.find("resumes_download", document);
+      const before = MaudPoint.under(first, chat, false);
+      const el = MaudPoint.find("resumes_download", document, (e) => MaudPoint.clearOf(e, chat, false));
+      const r = el.getBoundingClientRect();
+      const res = { before, id: el.id, clear: !MaudPoint.under(el, chat, false), above: r.bottom <= chat.y, scrolled: document.getElementById("cvScroll").scrollTop };
+      box.remove();
+      return res;
+    });
+    eq(out.before, true, "the first Download starts under the chat");
+    eq(out.id, "dl0", "the same Download, scrolled");
+    eq(out.clear && out.above, true, "now above the chat");
+    assert(out.scrolled > 0, "the list scrolled");
+  });
+  await test("page: no room to scroll it clear: no pointer, and the page is put back", async () => {
+    const out = await page.evaluate(() => {
+      const box = document.createElement("div");
+      box.innerHTML = `<div id="cvScroll" style="position:fixed;left:0;top:0;width:1200px;height:800px;overflow:auto"><div id="cvManager">
+        <div class="cv-row" style="height:60px;margin-top:400px;display:flex;justify-content:flex-end"><a data-act="download" id="only" style="display:inline-block;width:60px;height:30px;margin-right:100px">Download</a></div></div></div>`;
+      document.body.appendChild(box);
+      const chat = { x: 800, y: 0, w: 380, h: 800 };          // the chat as tall as the window
+      const el = MaudPoint.find("resumes_download", document, (e) => MaudPoint.clearOf(e, chat, false));
+      const res = { found: !!el, top: document.getElementById("cvScroll").scrollTop };
+      box.remove();
+      return res;
+    });
+    eq(out, { found: false, top: 0 });
+  });
+  await test("page: the pointer's words keep off Maud's chat", async () => {
+    const out = await page.evaluate(() => {
+      const b = document.createElement("button");
+      b.textContent = "Go"; b.style.cssText = "position:fixed;left:700px;top:100px;width:60px;height:30px";
+      document.body.appendChild(b);
+      const chat = { left: 830, top: 0, right: 1200, bottom: 800 };   // clear of the button and its arrow (under)
+      TailorPointer.at(b, "A label that would sit to the right", { own: true, stay: true, now: true, avoid: chat });
+      return new Promise((res) => setTimeout(() => {
+        const host = document.querySelector("[data-sj-pointer]");
+        const tags = [...host.shadowRoot.querySelectorAll("*")].filter((n) => n.textContent === "A label that would sit to the right" && !n.children.length);
+        const r = tags[0].getBoundingClientRect();
+        TailorPointer.hide(); b.remove();
+        res({ right: r.right, left: r.left, w: r.width });
+      }, 400));
+    });
+    assert(out.w > 0, "label drawn");
+    assert(out.right <= 830, "label left of the chat: " + JSON.stringify(out));
   });
   await browser.close();
   console.log(`${passed} passed, ${failed} failed`);

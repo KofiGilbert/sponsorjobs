@@ -185,6 +185,35 @@ def test_the_page_points_through_its_own_navigation():
     assert "if (window.__sjMaudPt) window.__sjMaudPt.page(name);" in _fn(APP, "showView")
 
 
+
+def test_the_pointer_never_lands_under_maud_s_own_chat():
+    # the shell tells the app page where Maud's view sits, in its CSS pixels, and again after a reload
+    ov = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
+    assert 'kind: "view", x: vi.x, y: vi.y, w: vi.w, h: vi.h' in ov and "tellApp(ready ? vi : null)" in ov
+    assert 'view.setVisible(false); tellApp(null)' in ov and '"did-finish-load", () => { appKey = ""; }' in ov
+    assert 'd.kind === "view"' in APP and "ORB.cover =" in APP
+    pa = _fn(APP, "maudPointAt")
+    # covered: scrolled clear, or the next of its kind, or no pointer; Maud and the chat never move
+    assert "M.under(n, box, maudWide(n))" in pa and "M.clearOf(el, box, maudWide(el))" in pa and 'skip("under the chat")' in pa
+    mp = _fn(APP, "maudPt")
+    assert "avoid })" in mp and "covered: (n)" in mp
+    assert "setBounds" not in pa and "orbMove" not in pa
+
+
+def test_left_bar_steps_use_the_label_the_left_bar_shows():
+    # Kofi's left bar is the narrow one: "Home" and "Interview", not "Dashboard" and "Interview prep"
+    index = INDEX
+    wide = dict(re.findall(r'data-rail="([^"]+)">([^<]+)<', index))
+    assert wide.get("Interview") == "Interview prep" and wide.get("Home") == "Dashboard"
+    bad = [w for r, w in wide.items() if r != w]
+    for p in sorted((ROOT / "orb" / "kb").glob("*.md")):
+        text = p.read_text(encoding="utf-8")
+        for w in bad:
+            assert f"Click {w} in the left bar" not in text, f"{p.name}: says {w!r}, the left bar shows the short name"
+    kb = (ROOT / "orb" / "kb" / "practice-interview-overview.md").read_text(encoding="utf-8")
+    assert "Click Interview in the left bar." in kb
+    assert "use THE APP MAP's label" in (ROOT / "orb" / "help_prompt.md").read_text(encoding="utf-8")
+
 def test_nothing_new_in_the_chat_and_no_new_pointer_style():
     # no chips or buttons: the go runs from the answer as before (agentReply)
     assert "setTimeout(() => orbGo(r.go), 0)" in _fn(APP, "agentReply")

@@ -23444,13 +23444,16 @@ async function tourPrep(d) {
     window.__sjMaudPt = window.MaudPoint.create({
       doc: document, win: window,
       draw: (n, label) => {
-        const wide = n.getBoundingClientRect().width > 300;
+        const b = maudCover();
         ringOn(n);
-        // a wide box: the tip on it; a button: just right of it, never over its words (as the tour)
-        if (!P() || !P().at(n, label, { on: wide, own: true, stay: true, now: true })) throw new Error("not drawn");
+        // a wide box: the tip on it; a button: just right of it, never over its words (as the tour);
+        // the label keeps off Maud's chat
+        const avoid = b ? { left: b.x - 8, top: b.y - 8, right: b.x + b.w + 8, bottom: b.y + b.h + 8, width: b.w + 16, height: b.h + 16 } : null;
+        if (!P() || !P().at(n, label, { on: maudWide(n), own: true, stay: true, now: true, avoid })) throw new Error("not drawn");
       },
       erase: (n) => { if (n.classList.contains("tour-ring")) { ringOff(n); try { P()?.hide(); } catch { /* gone */ } } },
       alive: (n) => n.classList.contains("tour-ring") && !!(P() && P().state()),
+      covered: (n) => { const b = maudCover(); return !!b && window.MaudPoint.under(n, b, maudWide(n)) && !window.MaudPoint.clearOf(n, b, maudWide(n)); },
       onClear: (why, id) => { try { console.info("maud point " + id + ": " + why); } catch { /* a note only */ } },
     });
     return window.__sjMaudPt;
@@ -23471,8 +23474,21 @@ async function tourPrep(d) {
       try { n.scrollIntoView({ block: "center", inline: "nearest" }); } catch { /* old engines */ }
       await new Promise((res) => requestAnimationFrame(() => res()));
     }
+    // Maud's own chat never hides it: scrolled clear, or the next of its kind, or no pointer
+    const box = maudCover();
+    if (box && M.under(n, box, maudWide(n))) {
+      n = M.find(id, document, (el) => M.clearOf(el, box, maudWide(el)));
+      if (!n) return skip("under the chat");
+    }
     const real = M.idOf(id, n, document);
     return maudPt().show(real, n, M.labelFor(real, n, OT), { page: view });
+  }
+  // a wide box gets the tip on it, a button the arrow beside it (draw)
+  const maudWide = (n) => n.getBoundingClientRect().width > 300;
+  // where Maud and her chat sit on this page (the shell says, orb_view.js), or null
+  function maudCover() {
+    const c = ORB.cover;
+    return c && c.w > 0 && c.h > 0 ? c : null;
   }
   async function orbApplyRecord(id) {
     let item = null;
@@ -23631,6 +23647,11 @@ async function tourPrep(d) {
         // (2026-12-23) how many buttons Maud's page shows in the bubble: the tour's hold needs them
         ORB.bubbleButtons = Math.max(0, Number(d.buttons) || 0);
         tourLockSync();
+        return;
+      }
+      if (d.kind === "view") {
+        // (2026-12-25) where Maud's view sits, page px: a pointer she asks for keeps off it
+        ORB.cover = Number(d.w) > 0 && Number(d.h) > 0 ? { x: Number(d.x) || 0, y: Number(d.y) || 0, w: Number(d.w), h: Number(d.h) } : null;
         return;
       }
       if (d.kind === "ready") {

@@ -6,6 +6,9 @@
  * Never a selector from the model: each id is looked up here, in the app's own markup. A control that
  * is not on screen when it is time to point (no resume yet, so no Download) gets no pointer; Maud's
  * answer says what to do first. One on the page but scrolled away is scrolled into view first.
+ * Maud's own chat never hides what she points at (2026-12-25, the owner: Download sat under the open
+ * chat): a covered control is scrolled clear of it, or the next one of its kind is taken, or there is
+ * no pointer. Maud and the chat never move for it.
  *
  * The pointer goes on whichever comes first: the person presses the control (the press goes through
  * as usual: nothing here ever stops an event), presses anywhere else, presses Esc, another page
@@ -15,7 +18,10 @@
  *   TARGETS[id]             {page, label: [i18n key, English], find(doc) -> element or null}
  *                           (ownLabel: a button's own words when it says something else, "Open resume")
  *   labelFor(id, el, t)     the pointer's words for el: t(key, English) translates
- *   find(id, doc)           the shown element for id, or null (unknown id, not there, hidden)
+ *   find(id, doc, ok)       the shown element for id, or null (unknown id, not there, hidden); with
+ *                           ok(el), the first shown one ok accepts (the first resume clear of Maud's chat)
+ *   under(el, box, on)      true when Maud's view (box: {x, y, w, h}, page px) covers el or the arrow by it
+ *   clearOf(el, box, on)    scrolls el's page up or down so box no longer covers it; false when it cannot
  *   shown(el)               on the page and drawn (not hidden, not in a view that is not open)
  *   create(env)             the pointer's life: {show(id, el, label, opts), clear(reason), page(name), current()}
  *
@@ -57,7 +63,7 @@
                    find: (d) => { const c = first(d, "#cvsTplStrip > .cvs-tpl:not([hidden])"); return c ? (c.querySelector(".cvs-tpl-prev") || c) : null; } },
     // the first resume's Download (it shows on the row while the pointer is on it: .is-maud-pointed)
     resumes_download: { page: "cvs", label: ["cvs.download", "Download"], row: ".cv-row",
-                        find: (d) => qa(d, "#cvManager .cv-row [data-act=download]").find((a) => shown(a.closest(".cv-row"))) || null },
+                        all: (d) => qa(d, "#cvManager .cv-row [data-act=download]").filter((a) => shown(a.closest(".cv-row"))).slice(0, 5) },
     tracker_add: { page: "tracker", label: ["tracker.emptyAdd", "Add a job by hand"], find: (d) => q(d, "#trkEmptyAdd") },
     // the recorded or live choice while the choices show; on a setup page its Start interview
     interview_choice: { page: "prep", label: ["orb.ptr.prepChoice", "Recorded or live"], alt: "interview_start",
@@ -72,24 +78,78 @@
     browser_autofill: { page: "", label: ["bb.fillHere", "Autofill this page"], find: (d) => q(d, "#bbFillHere") },
   };
 
-  // the element to point at for id, or null; a target's alt stands in when it is not there
-  function find(id, doc) {
+  // the target's elements, first choice first: its own (all: several of a kind), then its alt's
+  function choices(t, doc) {
+    try { return t.all ? t.all(doc) : [t.find(doc)]; } catch (e) { return []; }
+  }
+  // the element to point at for id, or null; a target's alt stands in when it is not there.
+  // ok(el): only an element it accepts (it may scroll the page to make it so)
+  function find(id, doc, ok) {
     const t = Object.prototype.hasOwnProperty.call(TARGETS, id) ? TARGETS[id] : null;
     if (!t) return null;
-    let el = null;
-    try { el = t.find(doc); } catch (e) { el = null; }
-    if (shown(el)) return el;
-    if (t.alt && TARGETS[t.alt]) {
-      try { el = TARGETS[t.alt].find(doc); } catch (e) { el = null; }
-      if (shown(el)) return el;
+    const list = choices(t, doc);
+    if (!list.some(shown) && t.alt && TARGETS[t.alt]) list.push(...choices(TARGETS[t.alt], doc));
+    for (const el of list) {
+      if (!shown(el)) continue;
+      if (!ok) return el;
+      let yes = false;
+      try { yes = !!ok(el); } catch (e) { yes = false; }
+      if (yes) return el;
     }
     return null;
   }
+
+  // Maud's view (the ball, and her chat when open) as the shell reports it, page px. The pointer's
+  // arrow sits just right of a narrow control (extension/pointer_overlay.js spot), so its room counts.
+  const ARROW_ROOM = 50, PAD = 8;
+  function under(el, box, on) {
+    if (!el || !el.getBoundingClientRect || !box || !(box.w > 0) || !(box.h > 0)) return false;
+    const r = el.getBoundingClientRect(), right = r.right + (on ? 0 : ARROW_ROOM);
+    return r.left < box.x + box.w + PAD && box.x - PAD < right && r.top < box.y + box.h + PAD && box.y - PAD < r.bottom;
+  }
+  function scroller(el) {
+    const d = el.ownerDocument, w = d && d.defaultView;
+    for (let n = el.parentElement; n && n !== d.body && n !== d.documentElement; n = n.parentElement) {
+      const oy = w && w.getComputedStyle ? w.getComputedStyle(n).overflowY : "";
+      if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight + 1) return n;
+    }
+    return d && d.scrollingElement;
+  }
+  // the control itself is what the page shows at its middle (no sticky bar over it)
+  function onTop(el) {
+    const d = el.ownerDocument, w = d.defaultView, r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x > w.innerWidth || y > w.innerHeight) return false;
+    const h = d.elementFromPoint ? d.elementFromPoint(x, y) : el;
+    return !!h && (h === el || el.contains(h));
+  }
+  function clearOf(el, box, on) {
+    if (!under(el, box, on)) return true;
+    const sc = scroller(el);
+    if (!sc) return false;
+    const d = el.ownerDocument, w = d.defaultView, r = el.getBoundingClientRect(), G = 12;
+    let top = 0, bottom = w.innerHeight;
+    if (sc !== d.scrollingElement) { const b = sc.getBoundingClientRect(); top = Math.max(0, b.top); bottom = Math.min(bottom, b.bottom); }
+    const moves = [];
+    const up = r.bottom - (box.y - G);                 // the page scrolls down: the control rises above the chat
+    if (up > 0 && r.top - up >= top + G) moves.push(up);
+    const down = box.y + box.h + G - r.top;            // the page scrolls up: it drops below the chat
+    if (down > 0 && r.bottom + down <= bottom - G) moves.push(-down);
+    const start = sc.scrollTop;
+    const to = (y) => { try { sc.scrollTo({ top: y, behavior: "instant" }); } catch (e) { sc.scrollTop = y; } };
+    for (const m of moves) {
+      to(start + m);
+      if (!under(el, box, on) && onTop(el)) return true;
+    }
+    to(start);
+    return false;
+  }
+
   // the id whose element find gave (the alt's own when it stood in), for its label
   function idOf(id, el, doc) {
     const t = TARGETS[id];
     if (!t || !t.alt) return id;
-    try { return t.find(doc) === el ? id : t.alt; } catch (e) { return id; }
+    return choices(t, doc).includes(el) ? id : t.alt;
   }
 
   /* The pointer's life. env:
@@ -98,7 +158,8 @@
    *   erase(el)         take them away again, only if they are still this pointer's
    *   alive(el)         false once something else took the pointer (the tour, Autofill, a bubble)
    *   setTimeout, clearTimeout, setInterval, clearInterval: the clock (tests pass their own)
-   *   onClear(reason)   told why it went: clicked, elsewhere, esc, page, idle, gone, replaced
+   *   covered(el)       true when Maud's chat now covers el and no scroll clears it
+   *   onClear(reason)   told why it went: clicked, elsewhere, esc, page, idle, gone, replaced, covered
    */
   function create(env) {
     // called bare, never as methods (a browser's own timers refuse another "this")
@@ -146,6 +207,7 @@
         if (!cur) return;
         if (!cur.el.isConnected) clear("gone");
         else if (env.alive && !env.alive(cur.el)) clear("taken");   // another pointer has it now
+        else if (env.covered && env.covered(cur.el)) clear("covered"); // Maud's chat grew over it, and no scroll clears it
       }, CHECK_MS);
       return true;
     }
@@ -167,7 +229,7 @@
     return own && own.length <= 40 ? own : fixed;
   }
 
-  const api = { TARGETS, IDLE_MS, find, idOf, labelFor, shown, create };
+  const api = { TARGETS, IDLE_MS, ARROW_ROOM, find, idOf, labelFor, shown, under, clearOf, create };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.MaudPoint = api;
 })(typeof window !== "undefined" ? window : null);
