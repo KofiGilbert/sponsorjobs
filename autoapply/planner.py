@@ -1624,6 +1624,32 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             continue
 
         # 1. work authorization
+        # (2026-12-24, Smarsh on Lever: "Will you require visa sponsorship...?" drawn as two boxes,
+        # Yes and No, read as "Question: Yes" / "Question: No") a Yes/No question drawn as a
+        # checkbox group is answered like the choice it is: the profile's (or the person's saved)
+        # answer picked among the group's options, and ONLY that box ticked. Never both from the
+        # answer's polarity; the other box stays as it is and is not the person's.
+        if t == "checkbox" and csep and _co.strip() and len(groups.get(cq) or []) > 1 and workauth.classify(cq):
+            group = groups[cq]
+            ended = _ended_for(cq, ctx)
+            v = None if ended else workauth.answer(cq, ctx.work_auth, options=group, field_type="radio",
+                                                   job_country=ctx.job_country)
+            origin, used = "workauth", ""
+            if not v:
+                hit = ctx.library.lookup(cq) if ctx.library is not None else None
+                if ended and not _newer(hit, ended):
+                    hit = None
+                v = literal_for(normalize(cq), hit["answer"], group) if hit else None
+                origin, used = "library", (hit or {}).get("key") or ""
+            if v:
+                if _n(v) == _n(_co):
+                    out.actions.append(FillAction(f.ref, "check", value="Yes", origin=origin, sensitive=True))
+                    if used and used not in out.used_library:
+                        out.used_library.append(used)
+            elif _n(_co) == _n(group[0]):
+                out.left.append(f)                         # theirs to answer: the group's line, once
+                out.hold.add(f.ref)
+            continue
         if workauth.classify(label):
             # (Phase 4) a status whose end date passed (OPT, an EAD) no longer answers it
             ended = _ended_for(label, ctx)

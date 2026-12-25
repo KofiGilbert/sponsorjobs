@@ -20018,7 +20018,8 @@ def autoapply_look():
         out = eyes.look_step(req, llm)
     except Exception as exc:                     # noqa: BLE001 - a failed call: the box stays the person's
         from llm.broker_client import NoVision
-        if isinstance(exc, NoVision):
+        # a broker that cannot see, or one past its picture cap: the eyes switch off quietly
+        if isinstance(exc, NoVision) or getattr(exc, "reason", "") == "image_daily_limit":
             return jsonify({"ok": False, "why": "no-eyes", "cost": 0.0})
         return jsonify({"ok": False, "why": "no-reply", "fatal": brain.classify_error(exc) or _classify_outage(exc) or "",
                         "cost": 0.0})

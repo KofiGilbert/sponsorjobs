@@ -72,6 +72,7 @@ describe("a picture with an Autofill prompt", () => {
     const over = await look(a.token, {}, e);
     expect(over.status).toBe(429);
     expect(over.data).toMatchObject({ reason: "image_daily_limit" });
+    expect(String((over.data as { error?: string }).error)).not.toMatch(/limit|day|tomorrow|\d/i);
   });
 
   it("follows Autofill's plan rule: a preview account is refused before anything is counted", async () => {

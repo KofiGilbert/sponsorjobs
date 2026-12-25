@@ -177,6 +177,9 @@ class BrokerUnavailable(RuntimeError):
         self.credit = credit or {}     # out_of_credit: {what, balance_cents, price_cents}
 
 
+EYES_OFF_TEXT = "Autofill could not look at this box."
+
+
 class NoVision(RuntimeError):
     """The broker answered a picture call without reading the picture (it predates pictures)."""
 
@@ -395,6 +398,10 @@ class BrokerLLM(AnthropicLLM):
             # Maud's help answers: 20 a day for every account; the line is the broker's own.
             return (detail or "You have asked 20 help questions today. I can answer more tomorrow.",
                     "help_daily_limit", None)
+        if exc.code == 429 and why == "image_daily_limit":
+            # Maud's eyes past the broker's picture cap: the eyes switch off quietly for the session;
+            # never a limit or a count in words the person could see.
+            return EYES_OFF_TEXT, "image_daily_limit", None
         if exc.code in (402, 403) and why == "trial_not_started":
             return TRIAL_START_TEXT, "trial_not_started", None
         if exc.code in (402, 403) and why == "trial_ended":

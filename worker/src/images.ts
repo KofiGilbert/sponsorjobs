@@ -53,7 +53,7 @@ export async function takeImage(db: D1Database, env: { IMAGE_DAILY?: string }, u
     Promise<{ status: number; body: Record<string, unknown> } | null> {
   const cap = intVar(env.IMAGE_DAILY, IMAGE_DAILY);
   if (!(await takeDaily(db, `img:${user}`, now, cap, 1))) {
-    return { status: 429, body: { error: "Autofill has looked at as many boxes as one day allows; try again tomorrow", reason: "image_daily_limit" } };
+    return { status: 429, body: { error: "Autofill could not look at this box.", reason: "image_daily_limit" } };
   }
   console.log(JSON.stringify({ ev: "llm_image", width: img.width, height: img.height, tokens: img.tokens }));
   return null;

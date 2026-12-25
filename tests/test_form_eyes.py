@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -113,6 +114,30 @@ def test_a_broker_that_cannot_see_turns_the_eyes_off(app, monkeypatch):
     monkeypatch.setattr(A, "_eyes_llm", lambda: Blind())
     d = c.post("/api/autoapply/look", json=dict(REQ, url="https://jobs.lever.co/acme/1")).get_json()
     assert d == {"ok": False, "why": "no-eyes", "cost": 0.0}
+
+
+def test_past_the_picture_cap_the_eyes_switch_off_quietly(app, monkeypatch):
+    """The broker's picture cap answers 429 image_daily_limit: the eyes go off for the session (the
+    shell's no-eyes latch) and no words about a limit, a day or a count reach the person."""
+    import io
+    import urllib.error
+    from llm.broker_client import BrokerLLM, BrokerUnavailable
+    body = json.dumps({"error": "Autofill could not look at this box.", "reason": "image_daily_limit"}).encode()
+    err = urllib.error.HTTPError("http://b/llm/complete", 429, "Too Many", {}, io.BytesIO(body))
+    msg, reason, _ = BrokerLLM._error(err)
+    assert reason == "image_daily_limit"
+    assert not re.search(r"limit|day|tomorrow|\d", msg, re.I)
+    A, c = app
+
+    class Capped(Seeing):
+        def form_look(self, system, user, image_b64):
+            raise BrokerUnavailable(msg, "image_daily_limit")
+    monkeypatch.setattr(A, "_eyes_llm", lambda: Capped())
+    d = c.post("/api/autoapply/look", json=dict(REQ, url="https://jobs.lever.co/acme/1")).get_json()
+    assert d == {"ok": False, "why": "no-eyes", "cost": 0.0}
+    worker = (ROOT / "worker" / "src" / "images.ts").read_text(encoding="utf-8")
+    line = worker[worker.index("status: 429"):].split("\n")[0]
+    assert not re.search(r"limit|day|tomorrow|allows", line.split("reason")[0], re.I)
 
 
 def test_the_broker_client_believes_only_a_broker_that_read_the_picture(monkeypatch):

@@ -2095,6 +2095,34 @@ function qsaSafe(sel, root) {
       okEl.set(p, ok);
       return ok;
     };
+    // (2026-12-24, SmartRecruiters' screening page) a label whose words are SLOTTED in: its own
+    // text is only a <slot name="label-content"> and an aria-hidden "*", and the question is a
+    // light-DOM <span slot="label-content"> of the component around it, sometimes forwarded through
+    // a second slot. The words a person sees are the slot's assigned nodes (flattened), so they are
+    // read in place of the slot's fallback. A label with no slot reads exactly as before.
+    if (qsaSafe("slot", node).length) {
+      const walk = (n, depth) => {
+        for (const c of Array.from(n.childNodes || [])) {
+          if (c.nodeType === 3) { if (c.parentElement && visible(c.parentElement)) out.push(c.nodeValue); continue; }
+          if (c.nodeType !== 1) continue;
+          if (tagOf(c) === "SLOT" && depth < 6) {
+            let got = [];
+            try { got = c.assignedNodes({ flatten: true }) || []; } catch (e) { got = []; }
+            if (got.length) {
+              if (!visible(c)) continue;
+              for (const a of got) {
+                if (a.nodeType === 3) out.push(a.nodeValue);
+                else if (a.nodeType === 1) out.push(visibleText(a));
+              }
+              continue;
+            }
+          }
+          walk(c, depth + 1);
+        }
+      };
+      walk(node, 0);
+      return cleanText(out.join(" "));
+    }
     for (let t = w.nextNode(); t; t = w.nextNode()) {
       if (t.parentElement && visible(t.parentElement)) out.push(t.nodeValue);
     }
