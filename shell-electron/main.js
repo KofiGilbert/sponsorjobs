@@ -1014,12 +1014,6 @@ let _lastCtx = null;                  // the one let go, for a way back
 let _fillBusy = 0;
 let _lastFillEnd = 0;                  // when the app's last fill of a page ended (ms)
 function appDriving() { return _fillBusy > 0 || agent.busy(); }
-// (2026-12-25) the app's own work on the page, as time spans the sent detector reads: a press the
-// page noted while the app was at work is never the person's Submit (sent_detect.js drivenAt)
-function fillBusy(d) {
-  _fillBusy = Math.max(0, _fillBusy + d);
-  sentDetect.driving("fill", _fillBusy > 0);
-}
 function siteSaid(info) {
   if (!paneQuiet && win && !win.isDestroyed()) win.webContents.send("assist:site-said", info || {});
 }
@@ -1226,8 +1220,6 @@ sentDetect.configure({
   // (never while the app itself is at work on the form: its own steps are not the person's Submit)
   onProblem: (p) => { if (!appDriving()) siteSaid({ kind: p.kind, recordId: p.recordId, status: p.status }); },
 });
-// a backstop for the agent's own spans (agent.js driveNote): its run state, once a second
-{ const t = setInterval(() => { try { sentDetect.driving("agent", agent.busy()); } catch (e) { /* not yet */ } }, 1000); if (t.unref) t.unref(); }
 const emulationLog = process.env.SJ_AGENT_DEBUG === "1" ? (line) => console.warn(line) : null;
 const isQuietPane = (wc) => !!(paneQuiet && pane && pane.webContents === wc);
 let _quietHold = null;                // {wc, release}: the quiet run's own hold on the debugger
@@ -1275,7 +1267,10 @@ function markInputOf(dbg) {
   owner.sendCommand = function (method, params, ...rest) {
     if (!/^Input\./.test(String(method || ""))) return send.call(this, method, params, ...rest);
     markAppInput();
-    return Promise.resolve(send.call(this, method, params, ...rest)).finally(markAppInput);
+    // (2026-12-25) the app's own press is never the person's Submit (sent_detect.js drivenAt)
+    let done = null;
+    try { done = sentDetect.appInput(); } catch (e) { done = null; }
+    return Promise.resolve(send.call(this, method, params, ...rest)).finally(() => { markAppInput(); if (done) done(); });
   };
 }
 // {active, why}: the person is working on the pane's page (keys or presses of their own in the last
@@ -3119,7 +3114,7 @@ function armPageWatch(wc, recordId, page, sig) {
       // (2026-12-10) the run log: this page is the next part of the same run (runlog.js)
       let wrun = null;
       try { wrun = _runs.part(recordId); } catch (e) { wrun = null; }
-      fillBusy(1);
+      _fillBusy++;
       try {
         // (2026-12-07) the same guard as the person's Autofill: their Stop ends it, a page that
         // stops answering ends it, and the end line says so (fill_run.js)
@@ -3137,9 +3132,9 @@ function armPageWatch(wc, recordId, page, sig) {
           const last = recordId != null ? _assistOpts.get(String(recordId)) : null;
           try {
             if (last && last.finish && !agent.busy()) {
-              fillBusy(1);
+              _fillBusy++;
               try { ended = await finishAndEnd(Object.assign({}, last, { recordId, url: wc.getURL() || urlNow }), res); }
-              finally { fillBusy(-1); }
+              finally { _fillBusy--; }
             } else ended = await guideEnd(res);
           } catch (e) { ended = res; }
           return { ended: ended || res };
@@ -3155,7 +3150,7 @@ function armPageWatch(wc, recordId, page, sig) {
         if (wrun) logRunEnd(recordId, wrun, out ? (out.cut ? out : out.ended) : res, urlNow);
       } finally {
         st.filling = false;
-        fillBusy(-1);
+        _fillBusy--;
         _lastFillEnd = Date.now();
         sendProgress({ record_id: recordId || null, page: next, page_fill: "end", message: "Filled the page" });
       }
@@ -3240,8 +3235,8 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
   // the tour's practice form: the pointer rests on its Submit with the tour's words, never pressed
   // (and the practice run is not logged as an application's run)
   if (_tourRun && opts && opts.tour) { _tourRun = false; return tourEnd(String(opts.tourEnd || "").slice(0, 80)).then(() => report); }
-  fillBusy(1);                       // the agent's own navigations never let the application go
-  return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { fillBusy(-1); }).then(ended);
+  _fillBusy++;                       // the agent's own navigations never let the application go
+  return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { _fillBusy--; }).then(ended);
 });
 // (2026-12-20, the owner) before Submit, the pointer rests on the practice form's question only the
 // person can answer (data-tour-yours), while Maud says she leaves those for them
@@ -3617,8 +3612,8 @@ const _finishMsg = new Map();        // record -> the finish run's last line, fo
 ipcMain.handle("assist:apply", async (_e, opts) => {
   noteCompany(opts && opts.recordId, opts && opts.company);
   try { _runs.begin(opts && opts.recordId); } catch (e) { /* the log never stops a run */ }
-  fillBusy(1);
-  try { return await fillRun.run(() => assistApply(opts)); } finally { fillBusy(-1); _lastFillEnd = Date.now(); }
+  _fillBusy++;
+  try { return await fillRun.run(() => assistApply(opts)); } finally { _fillBusy--; _lastFillEnd = Date.now(); }
 });
 // (2026-12-07) the person's Stop on the bar or the Orb's bubble: whatever is filling the page ends
 // now (the walk, the finishing agent, a page the watch is filling) and the page is theirs

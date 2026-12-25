@@ -211,47 +211,33 @@ const CLICK_PROBE_JS = `(() => {
 // (2026-12-25, Outreach on Lever and BioMarin on Jobvite marked Applied with nothing sent) The
 // press notes count a trusted press on a Submit-like control, and the app's OWN presses are
 // trusted too: the walk and the finish press "Apply for this job", "Continue to apply", "Confirm"
-// through the DevTools protocol, and the engine clicks buttons in the page. A press made while the
-// app was at work on the page (``driving``) is never the person's Submit, in any watch: only the
-// person's own press, with the app idle, can make a send. Kept as time spans, because the page's
-// note of a press is read seconds after it happened. The page stamps a press when it is
-// dispatched, before the app's own await returns, so a span needs no margin after its end (the
-// person may press the site's Submit the moment the bar says Ready to send).
-const DRIVE_BEFORE_MS = 200;
-const DRIVE_AFTER_MS = 0;
-const _drive = [];                    // [{from, to}] newest last; to = 0 while it lasts
-const _driveBy = new Set();           // who is at work now ("fill", "agent")
-const _turnBy = new Set();            // who is waiting on the person now (the on-page questions)
-const _busy = () => _driveBy.size > 0 && _turnBy.size === 0;
-function _set(t, fn) {
-  const was = _busy();
-  fn();
-  const now = _busy();
-  if (now && !was) { _drive.push({ from: t, to: 0 }); if (_drive.length > 200) _drive.splice(0, _drive.length - 200); }
-  else if (!now && was && _drive.length) _drive[_drive.length - 1].to = t;
-  return now;
+// through the DevTools protocol. Every Input command the app sends there is noted here as a time
+// span (main.js markInputOf), and a press the page stamped inside one, give or take a moment, is
+// the app's, never the person's Submit, in any watch. The person's own presses (with the mouse, or
+// passed through Maud's window) never go through those commands, so they always count, even while
+// the app is still at work on the page.
+const APP_INPUT_MARGIN_MS = 250;
+const APP_INPUT_OPEN_MS = 10000;       // a command that never answered: its span ends here
+const _appInput = [];                  // [{from, to}] newest last; to = 0 while the command runs
+// One Input command starts (returns its end(), called when it is answered).
+function appInput(at) {
+  const span = { from: Number(at) || Date.now(), to: 0 };
+  _appInput.push(span);
+  if (_appInput.length > 400) _appInput.splice(0, _appInput.length - 400);
+  return (t) => { span.to = Number(t) || Date.now(); };
 }
-function driving(who, on, at) {
-  const k = String(who || "app");
-  return _set(Number(at) || Date.now(), () => { if (on) _driveBy.add(k); else _driveBy.delete(k); });
-}
-// The app stops and waits for the person (its questions answered on the page itself): their own
-// Submit there is theirs, even inside a run.
-function personTurn(who, on, at) {
-  const k = String(who || "person");
-  return _set(Number(at) || Date.now(), () => { if (on) _turnBy.add(k); else _turnBy.delete(k); });
-}
-// Was the app at work on the page at this moment (ms)?
+// Did the app itself press at this moment (ms)?
 function drivenAt(ms) {
   const t = Number(ms) || 0;
   if (!t) return false;
-  for (let i = _drive.length - 1; i >= 0; i--) {
-    const d = _drive[i];
-    if (t >= d.from - DRIVE_BEFORE_MS && (!d.to || t <= d.to + DRIVE_AFTER_MS)) return true;
+  for (let i = _appInput.length - 1; i >= 0; i--) {
+    const d = _appInput[i];
+    const to = d.to || d.from + APP_INPUT_OPEN_MS;
+    if (t >= d.from - APP_INPUT_MARGIN_MS && t <= to + APP_INPUT_MARGIN_MS) return true;
   }
   return false;
 }
-function resetDriving() { _drive.length = 0; _driveBy.clear(); _turnBy.clear(); }
+function resetDriving() { _appInput.length = 0; }
 
 // ---------------------------------------------------------------------------- the detector
 
@@ -484,5 +470,5 @@ function onSignal(cb) { _watchers.add(cb); return () => _watchers.delete(cb); }
 module.exports = {
   WEIGHT, FIRE_AT, CLICK_WINDOW_MS, MIN_FILLED, CLICK_PROBE_JS,
   siteOf, pathShape, classifyRequest, classifyAny, labelOf, combine, createDetector,
-  configure, signal, onSignal, shared, driving, personTurn, drivenAt, resetDriving,
+  configure, signal, onSignal, shared, appInput, drivenAt, resetDriving,
 };

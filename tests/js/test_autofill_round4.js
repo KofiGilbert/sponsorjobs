@@ -162,33 +162,34 @@ function sentTests() {
   const fired = [];
   const d = sentDetect.createDetector({ now, onFire: (x) => fired.push(x), appPress: sentDetect.drivenAt });
   d.arm({ recordId: 7, startUrl: "https://jobs.lever.co/outreach/abc", fillUrl: "https://jobs.lever.co/outreach/abc/apply" });
-  // the walk and the finish at work: their own press of "APPLY FOR THIS JOB" is noted by the page
-  sentDetect.driving("fill", true, t);
-  t += 2000;
+  // the walk presses "APPLY FOR THIS JOB" through the DevTools protocol (main.js notes each Input
+  // command as a span); the page notes that press as trusted
+  const end1 = sentDetect.appInput(t + 2000);
+  end1(t + 2080);
+  t += 2040;
   d.signal({ kind: "probe", url: "https://jobs.lever.co/outreach/abc/apply", clickAt: t, filledAtClick: 0, filledNow: 9, fieldsNow: 12 });
-  t += 3000;
-  sentDetect.driving("fill", false, t);
-  t += 500;
+  t += 3500;
   // a thank-you marker (a hidden success line) and a post: nothing fires, nothing is Applied
   d.signal({ kind: "page", how: "marker", pageUrl: "https://jobs.lever.co/outreach/abc/apply" });
   d.signal({ kind: "network", method: "POST", url: "https://jobs.lever.co/outreach/abc/apply", status: 200, type: "XHR" });
   assert(!fired.length && !d.state().clicked, "a press the app made is never the person's Submit: " + JSON.stringify(d.state()));
-  // the person's own press, with the app idle: the same signals now fire
+  // the person's own press (no Input command of the app's around it): the same signals now fire,
+  // even while the app is still at work elsewhere on the page a few seconds earlier
   t += 10_000;
   d.signal({ kind: "probe", url: "https://jobs.lever.co/outreach/abc/apply", clickAt: t, filledAtClick: 9, filledNow: 9, fieldsNow: 12 });
   t += 1000;
   d.signal({ kind: "page", how: "marker", pageUrl: "https://jobs.lever.co/outreach/abc/thanks" });
   assert(fired.length === 1, "the person's own Submit and the thank-you page still mark it sent");
-  // while the person answers on the page inside a run (the guide), their press is theirs
+  // the spans: a press inside one, or a moment around it, is the app's; one still running counts
   sentDetect.resetDriving();
-  sentDetect.driving("agent", true, 100);
-  assert(sentDetect.drivenAt(200), "inside a run");
-  sentDetect.personTurn("guide", true, 300);
-  assert(!sentDetect.drivenAt(2500), "while the app waits on the person, a press is theirs");
-  sentDetect.personTurn("guide", false, 3000);
-  assert(sentDetect.drivenAt(6000), "the run at work again");
-  sentDetect.driving("agent", false, 7000);
-  assert(!sentDetect.drivenAt(9000), "after the run");
+  sentDetect.appInput(6400)(6450);
+  assert(sentDetect.drivenAt(6430) && sentDetect.drivenAt(6600), "inside the app's press, or a moment after");
+  assert(!sentDetect.drivenAt(9000) && !sentDetect.drivenAt(5000), "well apart from it, the person's");
+  sentDetect.appInput(20000);
+  assert(sentDetect.drivenAt(20500), "a command not answered yet still counts");
+  assert(!sentDetect.drivenAt(40000), "but not forever");
+  sentDetect.resetDriving();
+  sentDetect.appInput(6400)(6450);
   // the Ready to send watch (sent_watch.js): the same rule
   const probe = { url: "https://jobs.lever.co/outreach/abc/apply", success: true, clickedAt: 6500 };
   assert(sentVerdict(probe, { host: "jobs.lever.co", since: 5000, now: 8000, appPress: sentDetect.drivenAt }) === null,
