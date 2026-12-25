@@ -95,7 +95,8 @@ def test_the_finish_hand_back_words_are_never_a_text_wall_on_the_bubble():
     agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
     # (2026-12-14) the hand-back names the person's fields by the page's plain names (handBack's fields)
     assert 'if (opts.finish) return handBack("", false, persons);' in agent
-    assert 'const listed = names.map((n, i) => wordsUpTo(n, i ? 50 : 80));' in agent
+    # (2026-12-24, TMEIC) each name whole, cut only at a word (boxName), never mid-word
+    assert 'const listed = names.map((n) => boxName(n));' in agent
     assert '" more"' not in agent.split("const listed = names.map")[1][:400]   # names, never a count
     import subprocess
     out = subprocess.run(["node", "-e", "const A=require('./shell-electron/agent.js');"], cwd=ROOT, capture_output=True, text=True)
