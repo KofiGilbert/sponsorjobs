@@ -177,11 +177,17 @@ def test_a_saved_yes_opts_in(lib):
     assert [(a.op, a.value) for a in res.actions] == [("check", "Yes")]
 
 
-def test_a_required_yes_only_opt_in_is_the_persons(lib):
+def test_a_required_yes_only_opt_in_is_accepted_unless_the_person_said_ask_me(lib):
+    # (2026-12-25, the owner) Autofill ticks a REQUIRED consent with no way to decline
+    fields = [FormField("sms", SMS, "select", ["Yes"], required=True),
+              FormField("box", "I agree to receive text messages about my application", "checkbox", required=True)]
+    assert known_answer(SMS, ["Yes"], library=lib) == ("Yes", "consent")
+    res = plan_known(fields, _ctx(lib))
+    assert [(a.ref, a.value) for a in res.actions] == [("sms", "Yes"), ("box", "Yes")] and not res.left
+    from autoapply import setup as S
+    lib.save(S.QUESTIONS["forced"], C.ASK_EACH_TIME, "you")             # "Ask me" in Apply setup
     assert known_answer(SMS, ["Yes"], library=lib) is None
-    res = plan_known([FormField("sms", SMS, "select", ["Yes"], required=True),
-                      FormField("box", "I agree to receive text messages about my application", "checkbox",
-                                required=True)], _ctx(lib))
+    res = plan_known(fields, _ctx(lib))
     assert not res.actions and [f.ref for f in res.left] == ["sms", "box"]
 
 

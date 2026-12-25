@@ -123,7 +123,7 @@ def test_a_new_install_has_nothing_answered_and_starts_at_contact(app):
     d = c.get("/api/apply-setup").get_json()
     assert d["state"] == {"seen": False, "step": "contact", "done": False}
     assert d["count"]["answered"] == 0 and d["count"]["total"] == len(S.ITEMS) == 20
-    assert d["forms"]["marketing"] == "No" and d["forms"]["forced"] == "ask"
+    assert d["forms"]["marketing"] == "No" and d["forms"]["forced"] == "always"   # accepted by default (12-25)
     # (2026-12-14) accepting the terms a site requires is the default, so setup never asks it
     assert "terms" not in d["forms"]
 
@@ -202,7 +202,7 @@ def test_forms_saves_standing_answers_and_clears_them(app):
         lib.close()
     assert got["@heard_about"] == "Job board" and got["@over_18"] == "Yes"
     assert got["@restrictive_covenants"] == "No" and got["@marketing_optin"] == "No"
-    assert got["@forced_consent"] is None                       # "ask" saves nothing
+    assert got["@forced_consent"] == consents.ASK_EACH_TIME     # "Ask me": asked on each form
     assert got["@security_clearance"] == "No" and got["@drivers_license"] == "Yes"
     assert got["@gpa"] == "3.7 / 4.0" and got["@current_salary"] == "80000" and got["@related_degree"] == "Yes"
     assert A._terms_pref() == "always" and "terms_decided" not in A._prefs()
@@ -281,22 +281,31 @@ def test_after_setup_the_planner_answers_what_forms_ask(app):
     assert not [f.label for f in res.left]
 
 
-def test_a_forced_consent_is_asked_unless_the_person_said_accept(app):
+def test_a_forced_consent_is_accepted_unless_the_person_said_ask_me(app):
+    # (2026-12-25, the owner) a REQUIRED consent with no way to decline (a required "I agree to
+    # receive emails" box) is ticked by default; "Ask me" in Apply setup leaves it for the person
     A, c = app
     f = FormField("tx", "By selecting Yes, you agree to receive text messages from us in relation to this job application.",
                   "select", ["Yes"], required=True)
     lib = A._answer_lib()
     try:
+        assert consents.standing_answer(f.label, f.options, "select", True, library=lib) == (consents.PICK, "Yes", "consent")
+    finally:
+        lib.close()
+    assert c.get("/api/apply-setup").get_json()["forms"]["forced"] == "always"
+    _save(c, "forms", {"forced": "ask"})
+    lib = A._answer_lib()
+    try:
         assert consents.standing_answer(f.label, f.options, "select", True, library=lib)[0] == consents.THEIRS
+        # an optional opt-in is still declined: the forced choice is only for no-way-to-decline boxes
+        opt = consents.standing_answer("Would you like to receive our newsletter?", ["Yes", "No"], "select", False, library=lib)
+        assert opt == (consents.PICK, "No", "optin")
     finally:
         lib.close()
     _save(c, "forms", {"forced": "always"})
     lib = A._answer_lib()
     try:
         assert consents.standing_answer(f.label, f.options, "select", True, library=lib) == (consents.PICK, "Yes", "consent")
-        # an optional opt-in is still declined: the forced choice is only for no-way-to-decline boxes
-        opt = consents.standing_answer("Would you like to receive our newsletter?", ["Yes", "No"], "select", False, library=lib)
-        assert opt == (consents.PICK, "No", "optin")
     finally:
         lib.close()
 
