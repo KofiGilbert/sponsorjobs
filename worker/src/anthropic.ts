@@ -33,6 +33,8 @@ export interface CompleteArgs {
   effort?: unknown;
   tools?: ToolDef[];
   toolChoice?: Record<string, unknown>;
+  /** (2026-12-24) One PNG next to the prompt (src/images.ts checked it): Autofill's look at a box. */
+  image?: { media_type: string; data: string } | null;
 }
 
 export interface Completion {
@@ -165,7 +167,10 @@ export async function complete(apiKey: string, a: CompleteArgs): Promise<Complet
   // The app's calls carry a system prompt and, for the conversational flows, a full message
   // history; a plain {prompt} caller falls back to one user turn. No temperature and no
   // thinking params: the Python provider sends neither, and newer models reject them.
-  const messages = a.messages && a.messages.length ? a.messages : [{ role: "user", content: a.prompt }];
+  const messages = a.messages && a.messages.length ? a.messages
+    : a.image ? [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: a.image.media_type, data: a.image.data } },
+                                            { type: "text", text: a.prompt }] }]
+    : [{ role: "user", content: a.prompt }];
   const body: Record<string, unknown> = {
     model: a.model,
     max_tokens: a.maxTokens || DEFAULT_MAX_TOKENS,

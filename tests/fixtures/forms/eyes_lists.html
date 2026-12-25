@@ -1,0 +1,107 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply: stubborn boxes (Maud's eyes)</title>
+<style>
+  body { font: 15px/1.4 -apple-system, Helvetica, Arial, sans-serif; margin: 24px; width: 820px; color: #222; }
+  .field { margin: 0 0 26px; position: relative; width: 520px; }
+  label.q { display: block; font-weight: 600; margin-bottom: 6px; }
+  .trigger { width: 480px; padding: 8px 10px; border: 1px solid #999; border-radius: 6px; background: #fff; cursor: pointer; }
+  .panel { position: absolute; left: 0; top: 64px; width: 500px; background: #fff; border: 1px solid #777; border-radius: 6px;
+           box-shadow: 0 6px 18px rgba(0,0,0,.18); z-index: 10; display: none; }
+  .panel.open { display: block; }
+  .scroller { height: 240px; overflow-y: auto; position: relative; }
+  .row { position: absolute; left: 0; right: 0; height: 30px; line-height: 30px; padding: 0 12px; cursor: pointer; }
+  .row:hover { background: #eef; }
+  .sugg { position: absolute; left: 0; top: 64px; width: 500px; background: #fff; border: 1px solid #777; z-index: 10; display: none; }
+  .sugg div { padding: 6px 10px; cursor: pointer; }
+  .pad { height: 380px; }
+  button.send { padding: 10px 18px; }
+</style></head>
+<body>
+<h1>Apply</h1>
+<form id="f" onsubmit="window.fxSubmits=(window.fxSubmits||0)+1; return false;">
+  <div class="field">
+    <label class="q" for="src">How did you hear about us? *</label>
+    <input class="trigger" id="src" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="srcList" readonly required placeholder="Select...">
+    <div class="panel" id="srcPanel"><div class="scroller" id="srcScroll" role="listbox" aria-label="How did you hear about us?"><div id="srcSpace"></div></div></div>
+  </div>
+  <div class="field">
+    <label class="q" for="city">City *</label>
+    <input class="trigger" id="city" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off">
+    <div class="sugg" id="citySugg" role="listbox"></div>
+  </div>
+  <div class="field">
+    <label class="q" for="cat">How did you find this job? *</label>
+    <input class="trigger" id="cat" role="combobox" aria-haspopup="listbox" aria-expanded="false" readonly required placeholder="Select...">
+    <div class="panel" id="catPanel"><div class="scroller" id="catScroll" role="listbox" aria-label="How did you find this job?"><div id="catSpace"></div></div></div>
+  </div>
+  <div class="pad"></div>
+  <button class="send" type="submit">Submit application</button>
+</form>
+<script>
+// Every list here takes only a person's press (event.isTrusted): a script's click picks nothing,
+// the way some sites' widgets ignore synthetic events. The lists draw only the rows in view.
+const SOURCES = ["Advertisement", "Alumni network", "Billboard", "Campus visit", "Career fair", "Company blog", "Company website",
+  "Conference", "Craigslist", "Current employee", "Dice", "Email", "Employee referral", "Facebook", "Former employee", "Friend",
+  "Glassdoor", "Google", "Handshake", "Hired", "Indeed", "Instagram", "Job fair", "LinkedIn", "Meetup", "Monster", "Newspaper",
+  "Podcast", "Professor", "Radio", "Recruiter", "Reddit", "Search engine", "Seek", "SimplyHired", "Slack community", "Snapchat",
+  "Stack Overflow", "Student club", "TikTok", "Twitter", "University", "Veterans program", "Video", "Webinar", "Wellfound",
+  "Word of mouth", "Workshop", "YouTube", "ZipRecruiter", "Agency", "Hackathon", "Magazine", "Mailing list", "Networking event",
+  "Online community", "Partner", "Press", "Returning applicant", "Other"];
+const BOARDS = ["Indeed", "LinkedIn", "Glassdoor", "ZipRecruiter", "Monster", "Dice", "Handshake", "Wellfound", "Built In",
+  "CareerBuilder", "SimplyHired", "Hired", "Snagajob", "FlexJobs", "Idealist", "USAJobs", "Ladders", "Jobvite", "Lensa", "Talent.com",
+  "Adzuna", "Jooble", "Upwork", "AngelList", "Remote.co", "We Work Remotely", "Remotive", "Otta", "Hacker News", "Stack Overflow Jobs",
+  "Behance", "Dribbble", "GitHub Jobs", "Craigslist", "Nexxt", "Getwork", "Recruit.net", "Joblist", "Jobcase", "Other"];
+const CATS = ["Event", "Job Board", "Referral", "Social Media", "Website"];
+function virtual(trigger, panel, scroll, space, getRows, pick) {
+  const H = 30;
+  const draw = () => {
+    const rows = getRows();
+    space.style.height = (rows.length * H) + "px";
+    for (const r of [...scroll.querySelectorAll(".row")]) r.remove();
+    const first = Math.floor(scroll.scrollTop / H), last = Math.min(rows.length, first + Math.ceil(240 / H) + 1);
+    for (let i = first; i < last; i++) {
+      const d = document.createElement("div");
+      d.className = "row"; d.setAttribute("role", "option"); d.textContent = rows[i]; d.style.top = (i * H) + "px";
+      d.addEventListener("mousedown", (e) => { e.preventDefault(); if (!e.isTrusted) return; pick(rows[i]); });
+      scroll.appendChild(d);
+    }
+  };
+  scroll.addEventListener("scroll", draw);
+  const open = () => { panel.classList.add("open"); trigger.setAttribute("aria-expanded", "true"); scroll.scrollTop = 0; draw(); };
+  const close = () => { panel.classList.remove("open"); trigger.setAttribute("aria-expanded", "false"); };
+  trigger.addEventListener("mousedown", (e) => { if (!e.isTrusted) return; e.preventDefault(); panel.classList.contains("open") ? close() : open(); });
+  document.addEventListener("mousedown", (e) => { if (e.isTrusted && !panel.contains(e.target) && e.target !== trigger) close(); });
+  trigger.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  return { draw, open, close };
+}
+const src = document.getElementById("src");
+const S = virtual(src, document.getElementById("srcPanel"), document.getElementById("srcScroll"), document.getElementById("srcSpace"),
+  () => SOURCES, (v) => { src.value = v; S.close(); });
+const cat = document.getElementById("cat");
+let level = CATS;
+const C = virtual(cat, document.getElementById("catPanel"), document.getElementById("catScroll"), document.getElementById("catSpace"),
+  () => level, (v) => {
+    if (level === CATS && v === "Job Board") { level = BOARDS; document.getElementById("catScroll").scrollTop = 0; C.draw(); return; }
+    cat.value = (level === BOARDS ? "Job Board: " : "") + v; level = CATS; C.close();
+  });
+// City: suggestions as you type; only a person's press on one keeps it; leaving without one empties the box
+const city = document.getElementById("city"), sugg = document.getElementById("citySugg");
+const PLACES = ["Chicago, IL, USA", "Chicago Heights, IL, USA", "Chicago Ridge, IL, USA"];
+let picked = "";
+city.addEventListener("input", () => {
+  picked = "";
+  const t = city.value.trim().toLowerCase();
+  sugg.innerHTML = "";
+  const hits = t.length >= 3 ? PLACES.filter((p) => p.toLowerCase().startsWith(t)) : [];
+  for (const p of hits) {
+    const d = document.createElement("div"); d.setAttribute("role", "option"); d.textContent = p;
+    d.addEventListener("mousedown", (e) => { e.preventDefault(); if (!e.isTrusted) return; picked = p; city.value = p; sugg.style.display = "none"; city.setAttribute("aria-expanded", "false"); });
+    sugg.appendChild(d);
+  }
+  sugg.style.display = hits.length ? "block" : "none";
+  city.setAttribute("aria-expanded", hits.length ? "true" : "false");
+});
+city.addEventListener("blur", () => { setTimeout(() => { if (!picked) { city.value = ""; } sugg.style.display = "none"; city.setAttribute("aria-expanded", "false"); }, 50); });
+window.fxValues = () => ({ src: src.value, city: city.value, cat: cat.value });
+</script>
+</body></html>

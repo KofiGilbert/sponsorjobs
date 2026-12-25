@@ -2661,6 +2661,32 @@ class AnthropicLLM:
                             "output": int(getattr(u, "output_tokens", 0) or 0)} if u else None)
         return "".join(block.text for block in msg.content if getattr(block, "type", "") == "text").strip()
 
+    def form_look(self, system: str, user: str, image_b64: str) -> str:
+        """Maud's eyes (autoapply/eyes.py): one step of a look at ONE stubborn form box, with a
+        picture of that box only. A short JSON reply at low effort, so a look stays inside its ten
+        seconds. The picture is never stored. BrokerLLM overrides the transport."""
+        model = os.environ.get("SJ_EYES_MODEL") or self.model
+        create = {
+            "model": model, "max_tokens": 300, "system": system,
+            "messages": [{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": image_b64}},
+                {"type": "text", "text": user}]}],
+        }
+        if supports_effort(model):
+            create["output_config"] = {"effort": "low"}
+        try:
+            msg = self._client.messages.create(**create)
+        except Exception as exc:
+            if "output_config" in create and "effort" in str(exc).lower():
+                create.pop("output_config", None)
+                msg = self._client.messages.create(**create)
+            else:
+                raise
+        u = getattr(msg, "usage", None)
+        self.last_usage = ({"input": int(getattr(u, "input_tokens", 0) or 0),
+                            "output": int(getattr(u, "output_tokens", 0) or 0)} if u else None)
+        return "".join(block.text for block in msg.content if getattr(block, "type", "") == "text").strip()
+
     def agent_critic(self, system: str, user: str) -> str:
         """The pre-submit check (brain.critic): a short JSON list of what looks wrong on the
         review page. Low effort, small reply. Goes through _complete, so BrokerLLM inherits it."""

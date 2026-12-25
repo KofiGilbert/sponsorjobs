@@ -19974,6 +19974,57 @@ def autoapply_agent_terms_accepted():
     return jsonify({"ok": True, "accepted": data.get("terms_accepted") if isinstance(data, dict) else [entry]})
 
 
+def _eyes_llm():
+    """The model for Maud's eyes: the app's own (the broker, tagged Autofill). A run from source may
+    set SJ_EYES_DIRECT=1 to send the picture straight to the model with the local key, for live
+    checks before the broker reads pictures; the installed app drops that variable before it starts
+    the engine (shell-electron/main.js), so a shipped app never does."""
+    if os.environ.get("SJ_EYES_DIRECT") == "1" and os.environ.get("RESUME_AGENT_FAKE_LLM") != "1":
+        key = _cred("ANTHROPIC_API_KEY")
+        if key:
+            from llm.anthropic_client import AnthropicLLM
+            return AnthropicLLM(model=os.environ.get("RESUME_AGENT_MODEL"), api_key=key)
+    return _llm_for("autofill")
+
+
+@app.post("/api/autoapply/look")
+@_guard
+def autoapply_look():
+    """Maud's eyes (2026-12-24): one step of a look at ONE box that would not take its answer the
+    normal way during the first fill (shell-electron/eyes.js). Body: {question, answer, fallback,
+    kind, step, did, image (a PNG of that box only, base64), w, h, url}. Reply: {ok, do, x, y, row,
+    text, dy, note, cost} or {ok: False, why}. The answer is the one the engine already decided;
+    the model only finds where it is. The picture is never stored or logged."""
+    from autoapply import brain
+    from autoapply import eyes
+    from submit.policy import fill_permitted
+    refused = _paid_only_refusal(what="autofill")
+    if refused:
+        return refused
+    b = request.json or {}
+    if not fill_permitted(str(b.get("url") or "").strip()):
+        return jsonify({"ok": False, "why": "fill-by-hand", "cost": 0.0})
+    req = {k: b.get(k) for k in ("question", "answer", "kind", "step", "w", "h", "image")}
+    req["fallback"] = [str(x) for x in (b.get("fallback") or [])[:8]]
+    req["did"] = [str(x) for x in (b.get("did") or [])[:eyes.MAX_STEPS]]
+    try:
+        llm = _eyes_llm()
+    except Exception as exc:                     # noqa: BLE001 - no model: the box stays the person's
+        return jsonify({"ok": False, "why": "no-model", "fatal": brain.classify_error(exc) or _classify_outage(exc) or "no_key",
+                        "cost": 0.0})
+    if not hasattr(llm, "form_look"):
+        return jsonify({"ok": False, "why": "no-eyes", "cost": 0.0})
+    try:
+        out = eyes.look_step(req, llm)
+    except Exception as exc:                     # noqa: BLE001 - a failed call: the box stays the person's
+        from llm.broker_client import NoVision
+        if isinstance(exc, NoVision):
+            return jsonify({"ok": False, "why": "no-eyes", "cost": 0.0})
+        return jsonify({"ok": False, "why": "no-reply", "fatal": brain.classify_error(exc) or _classify_outage(exc) or "",
+                        "cost": 0.0})
+    return jsonify(out)
+
+
 @app.post("/api/autoapply/agent/step")
 @_guard
 def autoapply_agent_step():

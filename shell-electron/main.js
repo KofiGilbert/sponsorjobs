@@ -184,6 +184,7 @@ async function ensureServer() {
     // the open-source Community edition, bring-your-own-key.
     env.TAILOR_EDITION = env.TAILOR_EDITION || "official";
     env.TAILOR_BROKER_URL = env.TAILOR_BROKER_URL || DEFAULT_BROKER;
+    delete env.SJ_EYES_DIRECT;                        // Maud's eyes go through the broker only
   }
   // Pull the jobs board from the static feed (fresh, high-volume) unless the user pointed us
   // elsewhere. This is what turns "82 stale local roles" into the full central feed. The feed is
@@ -2159,6 +2160,11 @@ function cutFill(why, r) {
 }
 // a fill (any part of it) that started before the last cut: it says and does nothing more
 function cutSince(t) { return _fillCutAt >= t; }
+// (2026-12-24) Maud's eyes (eyes.js): on unless SJ_EYES=0. Their model calls go through the app's
+// own /api/autoapply/look (autoapply/eyes.py).
+const eyesMod = require("./eyes");
+const eyes = eyesMod.createEyes({ post: (p, b) => postApp(p, b), debug: (line) => console.log("[eyes] " + line) });
+const eyesOn = () => process.env.SJ_EYES !== "0";
 async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr, payload, skipLeft) {
   const pkey = finishRules.planKey(recordId, url);
   const run = ++_walkRun;
@@ -2217,6 +2223,15 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
         const got = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`, true), 15000);
         return Array.isArray(got) ? got : [];
       } : null,
+    // (2026-12-24) Maud's eyes: one look at a box both tries could not fill (eyes.js), at most
+    // three an application, ten seconds each; never on the tour's practice form
+    eyes: eyesOn() && !_tourRun
+      ? (ref, box) => eyes.look(eyesMod.cdpOps(wc, acquireDebugger, { alive: () => !wc.isDestroyed() && run === _walkRun }),
+                                Object.assign({ app: recordId == null ? pkey : String(recordId), ref, url: wc.getURL() || url }, box))
+      : null,
+    // the how-did-you-hear answer the source rule starts from: the saved one, else SponsorJobs
+    // (no list names it, so its row is the list's own Other)
+    heard: String((payload && payload.answers && payload.answers.hear_about_us) || "").trim() || "SponsorJobs",
     // one line per field with its tries' times (never a value), for live checks of the walk's pace
     debug: (line) => console.log("[walk] " + line),
     alive: () => !wc.isDestroyed() && run === _walkRun,
@@ -2854,6 +2869,8 @@ async function runAutoApplyOnPane(recordId, opts) {
              // a phase ran out of time while the page was still answering: what was filled
              // stands, and the caller carries on from the page as it is (fill_budget.js)
              timed_out: !!cut, timed_out_phase: cut ? cut.phase : "",
+             // (2026-12-24) Maud's looks at stubborn boxes on this page: each one's time and outcome
+             ...(walked && walked.eyes && walked.eyes.length ? { eyes: walked.eyes } : {}),
              ...(opts.answers ? { answers, files } : {}) };
   } catch (err) {
     return { ok: false, reason: "inject-failed" };
