@@ -1132,7 +1132,12 @@ def heard_common(f: FormField) -> str | None:
         return None
     if not f.options:
         # a list whose choices were not read: the page picks the choice that says it (pickHeard)
-        return HEARD_TEXT if t in ("text", "textarea") else "Other"
+        if t in ("text", "textarea"):
+            return HEARD_TEXT
+        # (2026-12-24, Allegis on SmartRecruiters: its list reads no choices until opened) the
+        # "please specify" box after it still gets "SponsorJobs"
+        _other_text()[f.ref] = HEARD_TEXT
+        return "Other"
     v = heard_other(f.options)
     if v and _OTHER_CHOICE.search(v.split(PATH_SEP)[-1].strip()):
         _other_text()[f.ref] = HEARD_TEXT
