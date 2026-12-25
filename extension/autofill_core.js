@@ -3610,6 +3610,11 @@ function qsaSafe(sel, root) {
       const t = canon(text);
       if (!t) return 0;
       let s = 0;
+      // (2026-12-24, PayPal on Eightfold: "United States" picked "U. S. Virgin Islands (+1)", the
+      // shorter of the choices that START with one of its names) a choice that is exactly one of
+      // the answer's names beside its dial code ("United States of America (+1)") says the answer
+      const td = canon(String(text).replace(/\(?\+\s?\d{1,4}\)?/g, " "));
+      if (td && td !== t && vs.includes(td)) s = 95;
       for (const v of vs) {
         if (!v) continue;
         if (t === v) s = Math.max(s, 100);
@@ -4415,8 +4420,10 @@ function qsaSafe(sel, root) {
     // a country beside its dial code: "United States of America (+1)" holds "United States"
     const plain = (t) => canon(String(t).replace(/\(?\+\d{1,4}\)?/g, " "));
     if (plain(a) && plain(b) && (plain(a) !== x || plain(b) !== y) && sameMeaning(plain(a), plain(b))) return true;
+    // the same dial code says the same answer only where one side is the code alone: "United States
+    // of America (+1)" is not "U. S. Virgin Islands (+1)" (2026-12-24, PayPal on Eightfold)
     const code = (t) => (/\+\s?(\d{1,4})\b/.exec(String(t)) || [])[1] || "";
-    if (code(a) && code(a) === code(b)) return true;
+    if (code(a) && code(a) === code(b) && (!plain(a) || !plain(b))) return true;
     const dx = String(a).replace(/\D+/g, ""), dy = String(b).replace(/\D+/g, "");
     if (dx.length >= 7 && dy.length >= 7 && (dx.endsWith(dy) || dy.endsWith(dx))) return true;
     return false;
@@ -5124,6 +5131,9 @@ function qsaSafe(sel, root) {
     const o = canon(opt), t = canon(text);
     if (!o || !t) return 0;
     if (o === t || sameLoose(opt, text)) return 4;
+    // one of the answer's names beside its dial code: never a place that only starts the same
+    const od = canon(String(opt).replace(/\(?\+\s?\d{1,4}\)?/g, " "));
+    if (od && od !== o && variants(text).includes(od)) return 4;
     const head = (x) => canon(String(x).split(",")[0]);
     if (head(opt) && head(opt) === head(text)) return o.startsWith(t) ? 3.5 : 3;
     if (o.startsWith(t)) return 2.5;
@@ -9238,6 +9248,30 @@ function qsaSafe(sel, root) {
     } catch (e) { /* fine */ }
     return false;
   }
+  // (2026-12-24, the eyes' live runs: a box that was filled, a tick box Maud ticked, was still listed
+  // among "These N are yours" because the site's "This field is required" line, drawn when it was
+  // empty, had not gone yet) a box that HOLDS an answer is wrong only when the site says something
+  // about that answer: a "required" / "please fill" line beside a filled box is stale and says
+  // nothing; a tick box that is ticked is never wrong by such marks
+  const REQUIRED_MSG_RE = /^\W*(this (field|question|box)( is)? required|(is |field )?required( field)?|please (fill( in| out)?|complete|answer|select|choose|check|tick|provide)( (in |out )?(this|the) (field|question|box))?|(this|the) (field|question) (is )?(mandatory|required)|mandatory( field)?|cannot be (blank|empty)|(must|should) not be (blank|empty)|you must (accept|agree|tick|check)[^.]*)\W*$/i;
+  function staleFree(el) {
+    if (tagOf(el) === "INPUT" && /^(checkbox|radio)$/i.test(el.type || "")) return false;
+    if (isTickBox(el)) return false;
+    try {
+      const ids = [el.getAttribute("aria-errormessage"), el.getAttribute("aria-describedby")].filter(Boolean).join(" ").split(/\s+/);
+      let msg = false, real = false;
+      for (const id of ids) {
+        const n = id && byId(el, id);
+        if (!n || !shown(n) || !/error|invalid|required|must|please/i.test((n.className || "") + " " + (n.getAttribute("role") || "") + " " + (n.textContent || ""))) continue;
+        msg = true;
+        const t = cleanText(n.textContent || "");
+        if (t && !REQUIRED_MSG_RE.test(t)) real = true;
+      }
+      if (real) return true;
+      if (msg) return false;                   // only a stale "required" line beside a filled box
+      return el.getAttribute("aria-invalid") === "true";
+    } catch (e) { return false; }
+  }
   // (2026-12-07, Google Careers' "Please indicate your race / ethnic group (choose all that apply)*",
   // the owner: "why the orb clearly not say it has missed one answer") a pick-any list drawn as a
   // listbox that is always open on the page (role=option rows, aria-selected; the real checkboxes
@@ -9286,7 +9320,7 @@ function qsaSafe(sel, root) {
         const label = shortName(el) || cleanLabel(f.label || "");
         if (requiredNow(el, f) && !has) { out.needs.push({ ref: f.ref, label }); continue; }
         let bad = false;
-        try { bad = errorTied(el) || (has && typeof el.checkValidity === "function" && !el.checkValidity()); } catch (e) { bad = false; }
+        try { bad = (has ? staleFree(el) : errorTied(el)) || (has && typeof el.checkValidity === "function" && !el.checkValidity()); } catch (e) { bad = false; }
         if (bad) out.invalid.push({ ref: f.ref, label });
         if (tagOf(el) === "INPUT" && /^file$/i.test(el.type || "") && !el.multiple) {
           const n = deleteButtons(uploadArea(el) || el.parentElement || el).length;
@@ -9371,7 +9405,7 @@ function qsaSafe(sel, root) {
     // (2026-12-17) each item's reason beside it (one class or ""): a field the site marks wrong or
     // that holds two files has the site's own words, never a class
     const reasons = v.needs.map((x) => needReason(x.ref)).concat(v.invalid.concat(v.dup_uploads, v.multi_ticked).map(() => ""));
-    return { needs: items.length, filled: v.filled, total: v.total, items: items.slice(0, 20), reasons: reasons.slice(0, 20),
+    return { needs: items.length, filled: v.filled, total: v.total, items, reasons,
              invalid: v.invalid.length, dup_uploads: v.dup_uploads.length, multi_ticked: v.multi_ticked.length };
   }
 

@@ -113,6 +113,10 @@ const out = {
   tick: t('[10]<checkbox label="I have a preferred name" checked=false>', { op: "click" }),
   untick: t('[10]<checkbox label="I have a preferred name" checked=true>', { op: "click" }),
   other: t('[5]<input type=text label="Middle Name" value="">', { op: "type", placeholder: "answer_1" }),
+  pref_last_req: t('*[17]<input type=text label="Preferred Last Name" value="" required>', { op: "type", placeholder: "last_name" }),
+  pref_first_req: t('*[16]<input type=text label="Preferred First Name" value="" required>', { op: "type", placeholder: "first_name" }),
+  pref_last_first: t('*[17]<input type=text label="Preferred Last Name" value="" required>', { op: "type", placeholder: "first_name" }),
+  pref_last_opt: t('[17]<input type=text label="Preferred Last Name" value="">', { op: "type", placeholder: "last_name" }),
 };
 console.log(JSON.stringify(out));
 """
@@ -122,3 +126,7 @@ console.log(JSON.stringify(out));
     assert "Middle Name" in r["middle"] and "first_name" in r["first_full"] and "Preferred First Name" in r["pref_first"]
     assert "Address Line 2" in r["line2"] and "preferred name" in r["tick"]
     assert r["first_ok"] == r["last_ok"] == r["line1"] == r["untick"] == r["other"] == ""
+    # (2026-12-24, Scopely) a REQUIRED preferred first / last name takes the first / last name;
+    # never the other one, and an optional one stays empty
+    assert r["pref_last_req"] == r["pref_first_req"] == ""
+    assert "Preferred Last Name" in r["pref_last_first"] and "Preferred Last Name" in r["pref_last_opt"]

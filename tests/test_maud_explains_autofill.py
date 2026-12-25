@@ -79,7 +79,8 @@ def test_every_class_has_words_and_the_page_knows_them():
     # the page's own classes: a code box, a captcha, a refused upload, an answer not on their list
     assert "if (codeBox(el) || splitCodeBox(el)) return \"code\";" in core
     assert "CAPTCHA_SEL" in core and "return \"not_listed\";" in core
-    assert "reasons: reasons.slice(0, 20)" in core               # verifyAndMark: one beside each item
+    # verifyAndMark: one beside each item, and every item (2026-12-24: no cap hides a box)
+    assert "items: items.slice(0, 20)" not in core and re.search(r"needs: items\.length, filled: v\.filled, total: v\.total, items, reasons,", core)
     guided = (ROOT / "shell-electron" / "guided.js").read_text(encoding="utf-8")
     assert "plan.reasons" in guided and '"file_refused"' in guided and 'reason: "not_listed"' in guided
     main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
