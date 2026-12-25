@@ -23447,8 +23447,12 @@ async function tourPrep(d) {
         const b = maudCover();
         ringOn(n);
         // a wide box: the tip on it; a button: just right of it, never over its words (as the tour);
-        // the label keeps off Maud's chat
-        const avoid = b ? { left: b.x - 8, top: b.y - 8, right: b.x + b.w + 8, bottom: b.y + b.h + 8, width: b.w + 16, height: b.h + 16 } : null;
+        // the label keeps off Maud's chat and the left bar
+        const avoid = [];
+        if (b) avoid.push({ left: b.x - 8, top: b.y - 8, right: b.x + b.w + 8, bottom: b.y + b.h + 8 });
+        const bar = document.querySelector(".sidebar");
+        const br = bar && bar.getClientRects().length ? bar.getBoundingClientRect() : null;
+        if (br && br.width > 0) avoid.push({ left: br.left, top: br.top, right: br.right + 4, bottom: br.bottom });
         if (!P() || !P().at(n, label, { on: maudWide(n), own: true, stay: true, now: true, avoid })) throw new Error("not drawn");
       },
       erase: (n) => { if (n.classList.contains("tour-ring")) { ringOff(n); try { P()?.hide(); } catch { /* gone */ } } },

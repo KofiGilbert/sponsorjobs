@@ -387,6 +387,32 @@ function rig(map) {
     assert(out.w > 0, "label drawn");
     assert(out.right <= 830, "label left of the chat: " + JSON.stringify(out));
   });
+  await test("page: the pointer's words keep off every box it is given (the chat and the left bar)", async () => {
+    const out = await page.evaluate(() => {
+      const box = document.createElement("input");
+      box.style.cssText = "position:fixed;left:160px;top:300px;width:420px;height:40px";
+      document.body.append(box);
+      const words = "Search job title or company";
+      // the chat on the right, and a second box where the words would go first (under the arrow)
+      const chat = { left: 600, top: 0, right: 1200, bottom: 800 }, other = { left: 0, top: 330, right: 600, bottom: 800 };
+      const place = (avoid) => new Promise((res) => {
+        TailorPointer.at(box, words, { on: true, own: true, stay: true, now: true, avoid });
+        setTimeout(() => {
+          const host = document.querySelector("[data-sj-pointer]");
+          const t = [...host.shadowRoot.querySelectorAll("*")].find((n) => n.textContent === words && !n.children.length);
+          const r = t.getBoundingClientRect();
+          TailorPointer.hide();
+          res({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width });
+        }, 400);
+      });
+      return place([chat]).then((one) => place([chat, other]).then((both) => { box.remove(); return { one, both }; }));
+    });
+    const hits = (r, k) => r.left < k.right && k.left < r.right && r.top < k.bottom && k.top < r.bottom;
+    const chat = { left: 600, top: 0, right: 1200, bottom: 800 }, other = { left: 0, top: 330, right: 600, bottom: 800 };
+    assert(out.both.w > 0, "label drawn");
+    assert(hits(out.one, other), "with the chat alone it sits under the arrow: " + JSON.stringify(out.one));
+    assert(!hits(out.both, chat) && !hits(out.both, other), "given both, it keeps off both: " + JSON.stringify(out.both));
+  });
   await browser.close();
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

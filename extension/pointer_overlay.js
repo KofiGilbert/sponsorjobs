@@ -316,15 +316,16 @@
     // (2026-12-18) the places are looked at in slices of at most SLICE_MS, so a big page never
     // stalls (Autofill types into it meanwhile); between slices the label is out of sight, never
     // on words, and it shows where the search ends
-    const key = [m.x, m.y, w, h, ml, mt, vw, vh, keepOff ? keepOff.left + ":" + keepOff.top : ""].join(",");
+    const key = [m.x, m.y, w, h, ml, mt, vw, vh, keepOff ? keepOff.map((k) => k.left + ":" + k.top).join(";") : ""].join(",");
     if (hunt && hunt.key === key) { tag.style.visibility = "hidden"; return; }   // already looking for this very place
     stopHunt();
     huntOn(hunt = { gen: clearSpot(m, w, h, ml, mt, vw, vh), key, t: null });
   }
   let fitAt = 0, fitBest = null, fitAgain = null, hunt = null;
-  // (2026-12-25) a box the label keeps off as well (opts.avoid: Maud's chat when she points from it)
+  // (2026-12-25) boxes the label keeps off as well (opts.avoid, one box or a list: Maud's chat when
+  // she points from it, the app's left bar)
   let keepOff = null;
-  const offHits = (L, T, w, h) => !!keepOff && L < keepOff.right && keepOff.left < L + w && T < keepOff.bottom && keepOff.top < T + h;
+  const offHits = (L, T, w, h) => !!keepOff && keepOff.some((k) => L < k.right && k.left < L + w && T < k.bottom && k.top < T + h);
   const SLICE_MS = 1.2;
   function stopHunt() { if (hunt) { clearTimeout(hunt.t); hunt = null; } }
   function huntOn(hh) {
@@ -515,8 +516,9 @@
     if (!visible(rect)) return false;
     const m = Object.assign(spot(rect, !!(opts && opts.on)), { label });
     stay = !!(opts && opts.stay);
-    const av = opts && opts.avoid;
-    keepOff = av && av.right > av.left && av.bottom > av.top ? { left: +av.left, top: +av.top, right: +av.right, bottom: +av.bottom } : null;
+    const av = opts && opts.avoid ? [].concat(opts.avoid) : [];
+    const boxes = av.filter((k) => k && k.right > k.left && k.bottom > k.top).map((k) => ({ left: +k.left, top: +k.top, right: +k.right, bottom: +k.bottom }));
+    keepOff = boxes.length ? boxes : null;
     if (opts && opts.now) { queue.length = 0; clearTimeout(timer); timer = null; show(m, opts.glide); return true; }
     queue.push(m);
     while (queue.length > MAX_QUEUE) queue.shift();

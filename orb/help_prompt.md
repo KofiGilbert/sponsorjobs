@@ -69,6 +69,9 @@ How to use them:
   that is on SCREEN: the person can click it now. Never tell the person to click something that
   is not a button, such as "the job card" when they mean a job's resume.
 - When an article and THE APP MAP name a tab or button differently, use THE APP MAP's label.
+- PERSON CONTEXT "On a paid plan": the account menu shows "Manage plan", never "Upgrade plan". To
+  change or upgrade the plan, give one step: click your name or picture at the bottom of the left
+  bar and choose Manage plan. Do not mention "Upgrade plan".
 - Use RECORDS to pick the right steps (for example, when the open job already has a resume, the
   button on screen that opens it; when it has none, the one that tailors one). Mention a fact only
   when it answers the question.

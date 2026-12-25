@@ -198,6 +198,7 @@ def test_the_pointer_never_lands_under_maud_s_own_chat():
     assert "M.under(n, box, maudWide(n), maudPart(id))" in pa and "M.clearOf(el, box, maudWide(el)" in pa and 'skip("under the chat")' in pa
     mp = _fn(APP, "maudPt")
     assert "avoid })" in mp and "covered: (n, id)" in mp
+    assert 'document.querySelector(".sidebar")' in mp, "the label keeps off the left bar too"
     assert "setBounds" not in pa and "orbMove" not in pa
 
 
@@ -235,3 +236,10 @@ def test_website_maud_never_points():
     assert "cannot open or point at anything for the visitor" in b.WEBSITE
     gen = (ROOT / "worker" / "src" / "site_kb.generated.ts").read_text(encoding="utf-8")
     assert gen == b.render(), "run python3 scripts/build_site_kb.py"
+
+
+def test_on_a_plan_maud_names_only_manage_plan():
+    prompt = (ROOT / "orb" / "help_prompt.md").read_text(encoding="utf-8")
+    assert 'PERSON CONTEXT "On a paid plan": the account menu shows "Manage plan", never "Upgrade plan"' in prompt
+    assert 'Do not mention "Upgrade plan".' in prompt
+    assert H.person_context({"access": "paid"}).startswith("On a paid plan.")
