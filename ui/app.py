@@ -15002,7 +15002,11 @@ def account_status():
     if refused and not email:
         extra["signin_refused"] = refused         # Google said who, the broker said not invited
     if st != 200 or not data:
-        return jsonify({"email": None, "reachable": st != 0, **extra})
+        # No answer is not a sign-out: this computer remembers it is signed in, so Maud stays.
+        # `online` tells the person's own connection apart from an outage of ours.
+        silent = st == 0 or st >= 500
+        return jsonify({"email": None, "reachable": st != 0, "linked": silent and bool(_cred(_ACCT_LINKED)),
+                        "online": st != 0 or _machine_online(), **extra})
     return jsonify({"email": email, "reachable": True, **extra})
 
 
