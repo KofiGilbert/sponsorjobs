@@ -4,7 +4,8 @@
  *
  * Every other test runs from source; this one opens what people download. Anna signs in, saves her
  * details, asks Maud something, has a form filled, and signs out; Ben signs in on the same computer and
- * must see nothing of hers in any page or file; Anna signs in again and finds everything; deleting her
+ * must see nothing of hers in any page or file, then meets the app as a new person does: his resume is
+ * read behind a bar that only moves on, and Maud's hello is silent until he starts the tour; Anna signs in again and finds everything; deleting her
  * account leaves nothing. The company server is a stand-in on this computer (broker.py): no AI is used
  * and nothing is sent. Its own data folder, profile and ports, so an app that is open is not touched.
  * Never submits: the form says so if anybody presses its button.
@@ -120,6 +121,61 @@ async function autofill(form) {
   check("nothing was sent", !!v && v.title !== "SENT");
 }
 
+const skip = async () => { const k = page.locator("#onboard button:visible", { hasText: /^Skip$/ }).first(); if (!(await k.count())) return false; await k.click(); await wait(500); return true; };
+const step = () => page.evaluate(() => { const s = [...document.querySelectorAll(".ob-step")].find((x) => !x.hidden); return s ? s.dataset.obStep : ""; });
+
+async function addResume(file, employer) {            // the first questions, and his resume
+  await page.waitForSelector("#onboard:not([hidden])", { timeout: 30000 });
+  for (let i = 0; i < 6 && (await step()) !== "resume"; i++) if (!(await skip())) await wait(700);
+  await page.setInputFiles("#obFile", file);
+  const w = [], said = new Set();
+  for (let i = 0; i < 300; i++) {
+    const s = await page.evaluate(() => { const h = document.querySelector("#obRead"), e = document.querySelector("#obResumeErr"), f = h.querySelector("i"), t = h.querySelector(".imp-bar-say");
+      return { on: !h.hidden, w: f ? parseFloat(f.style.width || "-1") : -1, say: t ? t.textContent : "", err: e.hidden ? "" : e.innerText }; });
+    if (s.on) { w.push(s.w); if (s.say && !said.has(s.say)) { said.add(s.say); if (said.size === 2) await shot("4a-reading"); } }
+    if (s.err) { check("the resume is read", false, s.err); await shot("failed-resume"); return; }
+    if ((await step()) !== "resume") break;
+    await wait(150);
+  }
+  await wait(800); await shot("4b-details");
+  check("a bar shows while the resume is read, and only moves on", w.length > 5 && Math.max(...w) > 30 && w.every((v, i) => !i || v >= w[i - 1]), `${Math.min(...w)} to ${Math.max(...w)}: ${[...said].join(" / ")}`);
+  const kept = await call("/api/profile");
+  check("the resume is read into his profile", (await step()) !== "resume" && kept.text.includes(employer), await step());
+}
+
+async function hello() {                              // Maud's hello: silent until he starts the tour
+  for (let i = 0; i < 12 && (await skip()); i++);
+  const go = page.locator("#obDoneGo");
+  await go.waitFor({ state: "visible", timeout: 20000 }); await go.click();
+  let orb = null;
+  for (let i = 0; i < 60 && !orb; i++) { orb = pages().find((q) => /\/orb(\?|$)/.test(q.url())); if (!orb) await wait(500); }
+  if (!orb) { await shot("failed-hello"); check("Maud is on screen for the hello", false); return; }
+  const up = await orb.waitForSelector("#orbBubble .bb-hello", { timeout: 60000 }).then(() => true, () => false);
+  if (!up) { await shot("failed-hello"); check("Maud says hello", false); return; }
+  await wait(4000);
+  const voice = () => page.evaluate(() => (window.__maudVoice || []).map((x) => x.line + ":" + x.ev));
+  const cfg = () => json("/api/orb/config");
+  await orb.screenshot({ path: path.join(SHOTS, "maud-hello.png"), timeout: 10000 }).catch(() => {});
+  const quiet = await voice();
+  check("Maud's hello is silent", quiet.length === 0, quiet.join(" "));
+  await orb.evaluate(() => { const r = document.querySelector("#orbBubble input[type=range]"); r.value = "30"; for (const e of ["input", "change"]) r.dispatchEvent(new Event(e, { bubbles: true })); });
+  await wait(1500);
+  const v = (await cfg()).volume;
+  check("the volume slider is there and is kept", v === 30, "" + v);
+  await orb.locator("#orbBubble button", { hasText: "Start the tour" }).click();
+  let on = [];
+  for (let i = 0; i < 40; i++) { await wait(500); on = await voice(); if (on.length) break; }
+  check("she speaks once Start the tour is pressed", on[0] === "welcome:playing", on.join(" "));
+  const first = await orb.waitForSelector("#orbBubble .bb-tourbar", { timeout: 30000 }).then(() => true, () => false);
+  await wait(1500);
+  await orb.screenshot({ path: path.join(SHOTS, "maud-tour.png"), timeout: 10000 }).catch(() => {});
+  await shot("4c-tour");
+  on = await voice();
+  check("the tour starts, with sound", first && on.includes("home:playing"), on.join(" "));
+  await orb.locator("#orbBubble .bb-mute").click(); await wait(800);
+  check("the speaker turns her off mid-tour", (await cfg()).muted === true);
+}
+
 (async () => {
   PORT = await freePort(); CDP = await freePort(); E = "http://127.0.0.1:" + PORT;
   broker = spawn(PY, [path.join(__dirname, "broker.py")], { cwd: ROOT, stdio: ["ignore", "pipe", "inherit"] });
@@ -131,7 +187,7 @@ async function autofill(form) {
     JOBS_FEED_URL: B.url + "/feed", JOBS_FIRST_CRAWL: "0", TAILOR_NO_WARMUP: "1" });
   if (process.env.CHECK_ENGINE_PYTHON) Object.assign(env, { TAILOR_PYTHON: process.env.CHECK_ENGINE_PYTHON, TAILOR_EDITION: "official" });   // a run from source
   const log = fs.openSync(path.join(RUN, "app.log"), "a");
-  spawn(exe, [...pre, "--user-data-dir=" + PROFILE, "--use-mock-keychain", ...(process.platform === "linux" ? ["--disable-gpu"] : [])],
+  spawn(exe, [...pre, "--user-data-dir=" + PROFILE, "--use-mock-keychain", "--mute-audio", ...(process.platform === "linux" ? ["--disable-gpu"] : [])],
     { env, stdio: ["ignore", log, log], detached: process.platform !== "win32" }).unref();
   const M = [B.mark, B.anna];
   try {
@@ -170,11 +226,14 @@ async function autofill(form) {
     const theirs = [path.join(DATA, "accounts", annaKey), path.join(PROFILE, "accounts", annaKey)];
     const left = [...filesWith(DATA, M, theirs), ...filesWith(PROFILE, M, theirs)];
     check("no file outside Anna's folder mentions her", left.length === 0, left.join(", "));
+    await addResume(B.resume, B.employer);
+    await hello();
     await signOut();
     await signIn(B.anna);
     check("Anna is back in her own folder", activeKey() === annaKey);
     const back = await readAll(B.routes), lost = hits(anna, M).filter((r) => !hits(back, M).includes(r));
     check("Anna finds everything again", lost.length === 0, lost.join(", "));
+    check("Anna sees nothing of Ben's in any page", hits(back, [B.employer]).length === 0, hits(back, [B.employer]).join(", "));
     await shot("5-anna-back");
     const del = await json("/api/account/delete", { email: B.anna, erase_local: true });
     check("the account is deleted", del.deleted === true && del.restart === true);
