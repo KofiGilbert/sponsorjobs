@@ -55,7 +55,7 @@ import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
 import { reverseGrant } from "./refunds";
-import { applySubscriptionEvent, customerOf, endLapsedStudentPrice, freeSwitchPreview, liveSub, paidAbove, portalUrl, previewSwitch, repriceAfterReversal, setCanceling, subById, subView, switchIsUp, switchPlan } from "./subscriptions";
+import { applySubscriptionEvent, customerOf, endLapsedStudentPrice, freeSwitchPreview, liveSub, paidAbove, periodPlan, portalUrl, previewSwitch, repriceAfterReversal, setCanceling, subById, subView, SwitchBusy, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import { createConversation, endConversation, transcript } from "./tavus";
 import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate } from "./support";
@@ -912,6 +912,14 @@ function productId(req: Request): string {
 const alreadySubscribed = () => json({ error: "you already have a plan; cancel it or let it end first",
                                       reason: "already_subscribed" }, 409);
 
+/** Is the period running now paid for? users.paid_until is the last paid renewal's end (0 on an
+ * account last granted before it was kept: then the end of its access). */
+async function periodPaid(db: D1Database, user: string, now: number): Promise<boolean> {
+  const u = await db.prepare("SELECT paid_until, pass_until FROM users WHERE user = ?").bind(user)
+    .first<{ paid_until: number; pass_until: number }>();
+  return (u?.paid_until || u?.pass_until || 0) > now;
+}
+
 /** Buy a renewing plan: {interval: "monthly" | "quarterly", consent: true, tier?: "pro"}. The client
  * names the interval, and "pro" when it wants Pro (2026-12-09, monthly only, never student-priced);
  * otherwise the price tier (student or standard) is picked HERE from the stored student check.
@@ -1007,33 +1015,46 @@ const billingSwitch = withBilling(async ({ req, env, now, nowMs }, b) => {
   if (tier === "student" && !studentEligible(await studentRow(env.DB, user), Math.max(now, row.current_period_end || 0))) {
     return json({ error: "confirm a school email first", reason: "student_required" }, 403);
   }
+  // The plan this period was paid at: while a change waits for the renewal it is the account's, not
+  // the subscription's. Up or down, the charge and what is given are all measured from it.
+  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
+  const paid = passActive(state, now) ? state.plan : null;
+  const base = periodPlan(row, paid);
+  // Back to a dearer plan paid for this period is "Keep Pro", free, never a second charge or a
+  // second allowance.
+  const keep = paidAbove(row, paid) === target;
+  const up = !keep && switchIsUp(base, target);
   // A renewal that failed is not paid for: a move up would charge only the difference for a period
   // the plan never paid. Update the card first (the billing portal), then switch.
-  if (row.status === "past_due" && switchIsUp(row.plan, target)) {
+  if (up && row.status === "past_due") {
     return json({ error: "your last payment failed; update your card first", reason: "payment_failed" }, 409);
+  }
+  // The same while a renewal is being charged: its payment grants the plan it was billed at, which
+  // would replace the upgrade. And without a running paid period there is nothing to upgrade.
+  if (up && (!paid || !(await periodPaid(env.DB, user, now)))) {
+    return json({ error: "your renewal is still going through; try again in a little while", reason: "renewal_pending" }, 409);
   }
   // {preview: true} on a move to a dearer plan: what it charges today, nothing changes yet.
   // The switch itself may pass back the preview's proration_date (if it is recent) so the charge
   // equals the amount shown.
   const pd = Number(bd.proration_date);
   const prorationDate = Number.isInteger(pd) && pd <= now && pd > now - 3600 ? pd : undefined;
-  // The plan paid for this period, while a move down waits for the renewal: going back to it is
-  // "Keep Pro", free (this period was paid at it), never a second charge or a second allowance.
-  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
-  const paid = passActive(state, now) ? state.plan : null;
-  const keep = paidAbove(row, paid) === target;
   try {
     if (bd.preview === true) {
-      if (keep || !switchIsUp(row.plan, target)) return json({ preview: freeSwitchPreview(row, target, now, keep) });
-      return json({ preview: await previewSwitch(b, row, target, now) });
+      if (!up) return json({ preview: freeSwitchPreview(row, target, now, keep, base) });
+      return json({ preview: await previewSwitch(b, row, target, now, base) });
     }
-    const after = await switchPlan(env, b, row, target, now, prorationDate, keep);
+    const after = await switchPlan(env, b, row, target, now, prorationDate, { base, stored: paid ?? base, keep });
     const { state: st2 } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
     return json({ subscription: subView(after, passActive(st2, now) ? st2.plan : null) });
   } catch (err) {
     if (err instanceof Error && /^stripe \S+ 402\b/.test(err.message)) {
       console.error("switch declined:", err.message);
       return json({ error: "your card was declined", reason: "payment_failed" }, 402);
+    }
+    if (err instanceof SwitchBusy) {
+      console.log(`switch: ${err.message}`);
+      return json({ error: "your plan is being changed; try again in a moment", reason: "busy" }, 409);
     }
     return stripeFailed("switch", err);
   }
