@@ -48,6 +48,7 @@ const IN = `<body style="margin:0"><input id="i" style="${BOX}">`;
     await page.focus("#plain"); assert.strictEqual(await T.ownFocus(io.js), true, "the page's box has the focus");
     await page.evaluate(() => document.getElementById("same").contentDocument.getElementById("i").focus()); assert.strictEqual(await T.ownFocus(io.js), true, "a same-origin frame's box");
     await page.evaluate(() => document.getElementById("far").focus()); assert.strictEqual(await T.ownFocus(io.js), false, "another site's frame has the focus");
+    await page.evaluate(() => { const d = document.getElementById("shutown"); d.tabIndex = 0; d.focus(); }); assert.strictEqual(await T.ownFocus(io.js), true, "a part of the page made to take the focus");
 
     // every way the shell presses or types: nothing goes to a frame of another site over the box
     await page.goto("http://127.0.0.1:" + site.address().port + "/over");

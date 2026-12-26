@@ -50,7 +50,8 @@ async function ownPoint(io, x, y) {
 
 // Keys: the focus, down through open shadow roots and frames the app can read, ends on something
 // of the page's own. An element that shows as focused while neither it nor anything in it that can
-// be read has the focus holds it out of sight, and is refused.
+// be read has the focus holds it out of sight, and is refused. (A box, a list or a button cannot hold
+// one, and does not match :focus while the window itself is behind another.)
 const FOCUS_JS = `(() => { let e = document.activeElement;
   for (let i = 0; e && i < 40; i++) {
     if (/^(IFRAME|FRAME|OBJECT|EMBED)$/.test(e.tagName)) {
@@ -61,7 +62,8 @@ const FOCUS_JS = `(() => { let e = document.activeElement;
     if (e.shadowRoot && e.shadowRoot.activeElement) { e = e.shadowRoot.activeElement; continue; }
     break;
   }
-  return !e || e === e.ownerDocument.body || e === e.ownerDocument.documentElement || e.matches(":focus"); })()`;
+  return !e || e === e.ownerDocument.body || e === e.ownerDocument.documentElement
+    || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(e.tagName) || e.matches(":focus"); })()`;
 async function ownFocus(js) {
   try { return (await js(FOCUS_JS)) === true; } catch (e) { return false; }
 }
