@@ -3,12 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
-import { allowedRedirect, CODE_FAILS_PER_DAY, CODE_FAILS_PER_NETWORK_PER_DAY, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, SENDS_PER_ADDRESS_PER_HOUR,
-  STATE_COOKIE } from "../src/signin";
+import { allowedRedirect, appPorts, CODE_FAILS_PER_DAY, CODE_FAILS_PER_NETWORK_PER_DAY, CODE_TTL_SECONDS, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, SENDS_PER_ADDRESS_PER_HOUR,
+  SENDS_PER_ADDRESS_PER_DAY, SENDS_PER_ADDRESS_PER_DAY_KNOWN, STATE_COOKIE } from "../src/signin";
 
 let v6seq = 0;
 import { call, env, freshIp, givePass, newAccount, resetMailBudget } from "./helpers";
-import { sha256Hex } from "../src/accounts";
+import { sha256Hex, TOKEN_TTL_SECONDS } from "../src/accounts";
+import { dayKey } from "../src/limits";
 import { DEFAULT_MAIL_DAILY_LIMIT, mailBudgets } from "../src/mail_budget";
 const BUDGET = mailBudgets(DEFAULT_MAIL_DAILY_LIMIT);
 
@@ -212,6 +213,108 @@ describe("e-mail code: issue", () => {
   });
 });
 
+describe("e-mail code: each network's share of an address's codes", () => {
+  /** `networks` networks each ask for as many codes as they are given; how many came. */
+  async function askFrom(email: string, networks: number, perNetwork = 6) {
+    let got = 0;
+    for (let n = 0; n < networks; n++) {
+      const ip = freshIp();
+      for (let i = 0; i < perNetwork; i++) if ((await start(email, ip)).status === 200) got++;
+    }
+    return got;
+  }
+  /** Sign in by code from this network (and device), so it is one the address has used. */
+  async function signIn(email: string, ip: string, device?: string) {
+    const { mails } = stubFetch();
+    const headers = { "CF-Connecting-IP": ip, ...(device ? { "X-SJ-Device": device } : {}) };
+    expect((await call("/account/email/start", { body: { email }, headers, env: MAIL })).status).toBe(200);
+    vi.restoreAllMocks();
+    const r = await call("/account/email/verify", { body: { email, code: codeIn(mails.find((m) => m.body.to[0] === email || m.body.to === email)!) }, headers, env: MAIL });
+    expect(r.status).toBe(200);
+    return r.data.token as string;
+  }
+  /** The next hour of the same day, so only the day's counts are left. */
+  const clearHour = () => env.DB.prepare("DELETE FROM send_limits").run();
+
+  it("three networks asking all they may still leave a first code for a new network", async () => {
+    stubFetch();
+    const email = freshEmail();
+    await askFrom(email, 3);
+    await clearHour();
+    expect((await start(email)).status).toBe(200);
+  });
+
+  it("a network that signed in to the address before still gets codes when others have used the day's", async () => {
+    const email = freshEmail(), home = freshIp();
+    await signIn(email, home);
+    stubFetch();
+    await askFrom(email, 25, 5);
+    expect((await start(email)).data.reason).toBe("rate_limited");
+    // in the same hour, and later the same day
+    expect((await start(email, home)).status).toBe(200);
+    await clearHour();
+    expect((await start(email, home)).status).toBe(200);
+    vi.restoreAllMocks();
+    await signIn(email, home);
+  });
+
+  it("so does the same device on another network, and a caller signed in as the address", async () => {
+    const email = freshEmail(), device = "ab".repeat(32);
+    const token = await signIn(email, freshIp(), device);
+    stubFetch();
+    await askFrom(email, 25, 5);
+    expect((await start(email)).status).toBe(429);
+    const away = (headers: Record<string, string>, t?: string) =>
+      call("/account/email/start", { body: { email }, token: t, headers: { "CF-Connecting-IP": freshIp(), ...headers }, env: MAIL });
+    expect((await away({ "X-SJ-Device": device })).status).toBe(200);
+    expect((await away({}, token)).status).toBe(200);
+    // another device, or a caller signed in as someone else, is not
+    expect((await away({ "X-SJ-Device": "cd".repeat(32) })).status).toBe(429);
+    const other = await signIn(freshEmail(), freshIp());
+    expect((await away({}, other)).status).toBe(429);
+  });
+
+  it("signing in to one address says nothing about another", async () => {
+    const mine = freshEmail(), theirs = freshEmail(), ip = freshIp();
+    await signIn(mine, ip);
+    stubFetch();
+    await askFrom(theirs, 25, 5);
+    await clearHour();
+    expect((await start(theirs, ip)).status).toBe(429);
+  });
+
+  it("an address never gets more than its day's ceiling, known networks included", async () => {
+    const email = freshEmail(), a = freshIp(), b = freshIp();
+    await signIn(email, a);                                     // 1
+    await signIn(email, b);                                     // 2
+    const { mails } = stubFetch();
+    await askFrom(email, 25, 5);
+    for (const ip of [a, b, a, b]) { await clearHour(); for (let i = 0; i < 5; i++) await start(email, ip); }
+    expect(mails.length + 2).toBe(SENDS_PER_ADDRESS_PER_DAY_KNOWN);
+  });
+
+  it("the codes and guesses an address can have a day allow no more than 35 compares", () => {
+    // past the day's guesses each code gets one more
+    expect(CODE_FAILS_PER_DAY + SENDS_PER_ADDRESS_PER_DAY_KNOWN).toBeLessThanOrEqual(35);
+    expect(SENDS_PER_ADDRESS_PER_DAY).toBeLessThan(SENDS_PER_ADDRESS_PER_DAY_KNOWN);
+    expect(CODE_TTL_SECONDS).toBe(600);
+  });
+
+  it("the record is hashed, ends with the token's lifetime, and is kept once per network", async () => {
+    const email = freshEmail(), ip = freshIp();
+    await signIn(email, ip);
+    await signIn(email, ip);
+    const rows = (await env.DB.prepare("SELECT key, day FROM limit_counts WHERE substr(key, 1, 11) = 'signedfrom:'").all<{ key: string; day: string }>())
+      .results.filter((r) => r.key.includes(":n:"));
+    const mine = [];
+    for (const r of rows) if (r.key.includes(await sha256Hex(email))) mine.push(r);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.key).not.toContain(ip);
+    expect(mine[0]!.key).not.toContain(await sha256Hex(ip));
+    expect(mine[0]!.day).toBe(dayKey(Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS));
+  });
+});
+
 describe("e-mail code: verify", () => {
   it("with no device token, a right code creates an account with that e-mail", async () => {
     const email = freshEmail();
@@ -240,9 +343,9 @@ describe("e-mail code: verify", () => {
     expect(r.data.reason).toBe("expired");
   });
 
-  it("new codes do not give more guesses: past 20 a day per address each code gets one try, and nobody is locked out", async () => {
+  it("new codes do not give more guesses: past 15 a day per address each code gets one try, and nobody is locked out", async () => {
     const email = freshEmail();
-    for (let round = 0; round < CODE_FAILS_PER_DAY / 5; round++) {
+    for (let round = 0; round < CODE_FAILS_PER_DAY / 5; round++) {   // each round from another network
       const code = await codeFor(email);
       const wrong = code === "000000" ? "111111" : "000000";
       for (let i = 0; i < 5; i++) expect((await verify(email, wrong)).data.reason).toBe("bad_code");
@@ -264,7 +367,8 @@ describe("e-mail code: verify", () => {
     const email = freshEmail();
     const owner = freshIp();
     const wrongFor = (c: string) => (c === "000000" ? "111111" : "000000");
-    for (const net of [freshIp(), freshIp()]) {
+    const [first, second] = [freshIp(), freshIp()];
+    for (const net of [first, second]) {
       for (let round = 0; round < CODE_FAILS_PER_NETWORK_PER_DAY / 5; round++) {
         const { mails } = stubFetch();
         await start(email, net);
@@ -272,8 +376,11 @@ describe("e-mail code: verify", () => {
         const c = codeIn(mails.at(-1)!);
         for (let i = 0; i < 5; i++) await verify(email, wrongFor(c), undefined, net);
       }
-      expect((await start(email, net)).data.reason).toBe("locked");     // that network waits
     }
+    expect((await start(email, first)).data.reason).toBe("locked");     // that network waits
+    // the second one met the address-wide count on the way: its last code got one guess
+    const n = await env.DB.prepare("SELECT n FROM limit_counts WHERE key = ?").bind(`codefail:${await sha256Hex(email)}`).first<{ n: number }>();
+    expect(n!.n).toBe(CODE_FAILS_PER_DAY);
     const { mails } = stubFetch();
     expect((await start(email, owner)).status).toBe(200);
     vi.restoreAllMocks();
@@ -488,17 +595,29 @@ describe("Google: start", () => {
       expect(r.status, bad).toBe(400);
     }
     const done = (port: string) => `http://localhost:${port}${GOOGLE_DONE_PATH}?via=tab&n=k#frag`;
-    for (const port of ["57000", "57010", "57100"]) {
-      expect(allowedRedirect(done(port), GOOGLE_DONE_PATH)).toBe(done(port).replace("#frag", ""));
-    }
-    expect(allowedRedirect(done("8123"), GOOGLE_DONE_PATH)).toBeNull();
+    expect(allowedRedirect(done("57000"), GOOGLE_DONE_PATH)).toBe(done("57000").replace("#frag", ""));
+    for (const port of ["57010", "57100", "8123"]) expect(allowedRedirect(done(port), GOOGLE_DONE_PATH), port).toBeNull();
     expect(allowedRedirect(done("8123"), GOOGLE_DONE_PATH, ["8123"])).not.toBeNull();
     // no redirect given: the desktop app's default page
     const d = await call("/account/google/start", { env: GOOGLE, headers: { "CF-Connecting-IP": freshIp() } });
     expect(d.status).toBe(302);
   });
 
-  it("honours APP_CALLBACK_PORTS in place of the default ports", async () => {
+  it("the deploy takes the installed app's port only, for Google and for GitHub", async () => {
+    expect(env.APP_CALLBACK_PORTS).toBe("57000");                    // wrangler.jsonc
+    for (const vars of [{}, { APP_CALLBACK_PORTS: "" }, { APP_CALLBACK_PORTS: undefined }]) {
+      for (const [port, status] of [["57000", 302], ["57010", 400], ["57100", 400]] as const) {
+        const to = (path: string) => encodeURIComponent(`http://127.0.0.1:${port}${path}`);
+        const g = await call(`/account/google/start?redirect=${to(GOOGLE_DONE_PATH)}`,
+                             { env: { ...GOOGLE, ...vars }, headers: { "CF-Connecting-IP": freshIp() } });
+        expect(g.status, `google ${port}`).toBe(status);
+        expect(allowedRedirect(`http://127.0.0.1:${port}/github/app/done`, "/github/app/done", appPorts(vars)) !== null, `github ${port}`)
+          .toBe(status === 302);
+      }
+    }
+  });
+
+  it("honours APP_CALLBACK_PORTS in place of the default port", async () => {
     const at = (port: string) => call(
       `/account/google/start?redirect=${encodeURIComponent(`http://127.0.0.1:${port}${GOOGLE_DONE_PATH}`)}`,
       { env: { ...GOOGLE, APP_CALLBACK_PORTS: "58000" }, headers: { "CF-Connecting-IP": freshIp() } });
@@ -531,6 +650,16 @@ describe("Google: callback", () => {
                                       redirect_uri: "https://broker.test/account/google/callback" });
     expect(google[0]!.code_verifier!.length).toBeGreaterThanOrEqual(43);
     expect(res.headers.get("Set-Cookie")).toMatch(/Max-Age=0/);
+  });
+
+  it("a Google sign-in is remembered for the address, like a code (signedInBefore)", async () => {
+    const email = freshEmail(), eh = await sha256Hex(email);
+    const count = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM limit_counts WHERE substr(key, 1, length(?1)) = ?1")
+      .bind(`signedfrom:${eh}:n:`).first<{ n: number }>())!.n;
+    await googleRoundTrip({ ...goodClaims(email), email_verified: false });
+    expect(await count()).toBe(0);
+    tokenFrom((await googleRoundTrip(goodClaims(email))).res);
+    expect(await count()).toBe(1);
   });
 
   it("an e-mail that already has an account logs in to it (the device switches)", async () => {

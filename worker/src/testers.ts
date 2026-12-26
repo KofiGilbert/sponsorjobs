@@ -3,9 +3,9 @@
 // The download stays public. While INVITE_ONLY is "1" (wrangler.jsonc) only an e-mail the owner put
 // on the invite list (admin dashboard, Testers) can CREATE an account, by the e-mail code or Google
 // (src/signin.ts). An account that already has its e-mail signs in as before, invited or not, so
-// nobody already in is ever locked out. The refusal comes only after the e-mail is proven (a right
-// code, or Google's verified e-mail): asking for a code answers the same for every address, so the
-// list cannot be read by trying addresses.
+// nobody already in is ever locked out. For the e-mail code the refusal comes when the code is asked
+// for (2026-12-25), so no e-mail goes to an address that could not sign in; for Google, after its
+// verified e-mail. An invited address and one with an account answer the same.
 //
 // An invited e-mail gets the Tester allowance instead of the free trial (src/trial.ts
 // startTrialIfEligible; the caps are src/metering.ts testerCaps, editable on the Testers page).
@@ -38,7 +38,7 @@ export async function isInvited(db: D1Database, email: string): Promise<boolean>
   return Boolean(await db.prepare("SELECT 1 AS ok FROM tester_invites WHERE email = ?").bind(e).first());
 }
 
-/** May this proven e-mail sign in? Always when an account already has it, or the switch is off;
+/** May this e-mail sign in? Always when an account already has it, or the switch is off;
  * otherwise only when it is invited. A failed lookup refuses (the switch is on, so closed is the
  * safe side), and an existing account never gets that far. */
 export async function maySignIn(env: Env, email: string): Promise<boolean> {

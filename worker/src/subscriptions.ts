@@ -26,7 +26,7 @@
 import { wasDeleted } from "./account_delete";
 import { emailOf } from "./accounts";
 import { emailHtml } from "./email_layout";
-import { type Billing, billingFor, planForPrice, stripeCall } from "./billing";
+import { type Billing, billingFor, planForPrice, StripeError, stripeCall } from "./billing";
 import type { Env } from "./env";
 import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { PLANS, priceCents, SUBSCRIPTION_PLANS, subscriptionPlan } from "./metering";
@@ -159,6 +159,15 @@ export function paidAbove(r: SubRow, paidPlan: string | null | undefined): strin
   const paid = PLANS[paidPlan], cur = PLANS[r.plan];
   if (!paid?.tier || !cur?.tier || paid.interval !== cur.interval) return null;
   return switchIsUp(r.plan, paidPlan) ? paidPlan : null;
+}
+
+/** The plan this period was paid at, which a switch is measured from: the account's own plan
+ * (`paidPlan`, while its pass runs) when a change is waiting for the renewal, so it differs from the
+ * plan the subscription already names (in either direction: a move down, or a student price that
+ * ended). Otherwise the subscription's plan. */
+export function periodPlan(r: SubRow, paidPlan: string | null | undefined): string {
+  const paid = PLANS[paidPlan ?? ""], cur = PLANS[r.plan];
+  return paid?.tier && cur?.tier && paid.interval === cur.interval ? paid.name : r.plan;
 }
 
 /** What the app shows about a running plan: whether and when it renews, or when it ends. With the
@@ -427,12 +436,14 @@ export const switchIsUp = (from: string, to: string): boolean =>
   priceCents(PLANS[to]!) > priceCents(PLANS[from]!);
 
 /** The subscription's one item id, which a price change has to name. */
-async function itemOf(b: Billing, row: SubRow): Promise<string> {
+const itemOf = async (b: Billing, row: SubRow): Promise<string> => (await itemAndPrice(b, row)).item;
+
+async function itemAndPrice(b: Billing, row: SubRow): Promise<{ item: string; price: string }> {
   const cur = await stripeCall(b, "GET", `/subscriptions/${encodeURIComponent(row.id)}`);
   const items = Array.isArray(obj(cur.items).data) ? obj(cur.items).data.map(obj) : [];
   const item = idOf(items[0]);
   if (!item) throw new Error(`subscription ${row.id} has no item`);
-  return item;
+  return { item, price: priceOfItem(items[0]!) };
 }
 
 /** A card's brand and last 4 digits from a payment method or a legacy card source (expanded);
@@ -462,8 +473,8 @@ const SUB_EXPAND = ["default_payment_method", "default_source",
 
 /** The preview of a switch that charges nothing now (a move down, or back to the plan paid for):
  * the same shape as previewSwitch, without asking Stripe. */
-export function freeSwitchPreview(row: SubRow, target: string, now: number, keep: boolean) {
-  return { amount_due: 0, currency: "usd", proration_date: now, keep, plan: target, from_plan: row.plan,
+export function freeSwitchPreview(row: SubRow, target: string, now: number, keep: boolean, base = row.plan) {
+  return { amount_due: 0, currency: "usd", proration_date: now, keep, plan: target, from_plan: keep ? row.plan : base,
            remaining: null, unused: null, next_amount: priceCents(PLANS[target]!),
            next_date: row.current_period_end || null, card: null };
 }
@@ -473,83 +484,169 @@ export function freeSwitchPreview(row: SubRow, target: string, now: number, keep
  * so Stripe charges exactly the previewed amount. With it, for the confirm pop-up (2026-12-16):
  * the two proration lines (`remaining`: the new plan for the rest of the period; `unused`: the
  * credit for the old plan's unused time, negative), what renews when (`next_amount` in cents,
- * `next_date`), and the default card's brand and last 4 (`card`, null when there is none). */
-export async function previewSwitch(b: Billing, row: SubRow, target: string, now: number) {
-  const price = b.planPrices[target];
-  if (!price) throw new Error(`no price for ${target}`);
+ * `next_date`), and the default card's brand and last 4 (`card`, null when there is none).
+ *
+ * `base` is the plan this period was paid at (periodPlan). When a change waits for the renewal,
+ * Stripe's subscription already carries another price and its preview credits that one, so the
+ * credit is taken from a second preview, of a move to `base` at the same moment: the amount is the
+ * one switchPlan charges, from `base` to the new plan. */
+export async function previewSwitch(b: Billing, row: SubRow, target: string, now: number, base = row.plan) {
+  const price = b.planPrices[target], basePrice = b.planPrices[base];
+  if (!price || (base !== row.plan && !basePrice)) throw new Error(`no price for ${price ? base : target}`);
   const cur = await stripeCall(b, "GET", `/subscriptions/${encodeURIComponent(row.id)}?${SUB_EXPAND}`);
   const items = Array.isArray(obj(cur.items).data) ? obj(cur.items).data.map(obj) : [];
   const item = idOf(items[0]);
   if (!item) throw new Error(`subscription ${row.id} has no item`);
-  const inv = await stripeCall(b, "POST", "/invoices/create_preview", {
-    customer: row.customer || undefined,
-    subscription: row.id,
-    subscription_details: { items: [{ id: item, price }], proration_behavior: "always_invoice", proration_date: now },
-  });
-  const lines = Array.isArray(obj(inv.lines).data) ? obj(inv.lines).data.map(obj) : [];
-  const prorated = lines.filter(isProration);
+  const preview = async (to: string) => {
+    const inv = await stripeCall(b, "POST", "/invoices/create_preview", {
+      customer: row.customer || undefined,
+      subscription: row.id,
+      subscription_details: { items: [{ id: item, price: to }], proration_behavior: "always_invoice", proration_date: now },
+    });
+    const lines = Array.isArray(obj(inv.lines).data) ? obj(inv.lines).data.map(obj) : [];
+    return { inv, prorated: lines.filter(isProration) as Record<string, any>[] };
+  };
+  let { inv, prorated } = await preview(price);
+  if (base !== row.plan) {
+    // The new plan's line, and the unused time of the plan paid for (its own line, as a credit).
+    const plus = (l: Record<string, any>) => num(l.amount) > 0;
+    prorated = [...prorated.filter(plus),
+                ...(await preview(basePrice!)).prorated.filter(plus).map((l) => ({ ...l, amount: -num(l.amount) }))];
+  }
   const amount = prorated.length ? prorated.reduce((t: number, l: Record<string, any>) => t + num(l.amount), 0) : num(inv.amount_due);
   const customer = obj(cur.customer);
   const card = cardOf(cur.default_payment_method) || cardOf(cur.default_source)
     || cardOf(obj(customer.invoice_settings).default_payment_method) || cardOf(customer.default_source);
   return {
     amount_due: Math.max(0, amount), currency: String(inv.currency || "usd"), proration_date: now, keep: false,
-    plan: target, from_plan: row.plan,
+    plan: target, from_plan: base,
     remaining: prorationPart(prorated.filter((l: Record<string, any>) => num(l.amount) > 0), target),
-    unused: prorationPart(prorated.filter((l: Record<string, any>) => num(l.amount) < 0), row.plan),
+    unused: prorationPart(prorated.filter((l: Record<string, any>) => num(l.amount) < 0), base),
     next_amount: priceCents(PLANS[target]!),
     next_date: subPeriodEnd(cur) || row.current_period_end || null,
     card,
   };
 }
 
-export async function switchPlan(env: Env, b: Billing, row: SubRow, target: string, now: number,
-                                 prorationDate?: number, keep = false): Promise<SubRow | null> {
-  const price = b.planPrices[target];
-  const from = PLANS[row.plan], to = PLANS[target];
-  if (!price || !from || !to) throw new Error(`no price for ${target}`);
-  const item = await itemOf(b, row);
-  // `keep`: back to the plan already paid for this period (a move down undone before the renewal).
-  // Nothing is charged and nothing is added: this period was paid at that plan, and the account
-  // still has its allowance.
-  const up = !keep && switchIsUp(row.plan, target);
-  const sub = await stripeCall(b, "POST", `/subscriptions/${encodeURIComponent(row.id)}`, {
-    items: [{ id: item, price }],
-    metadata: { plan: target },
-    proration_behavior: up ? "always_invoice" : "none",
-    proration_date: up && prorationDate ? prorationDate : undefined,
-    payment_behavior: up ? "error_if_incomplete" : undefined,
-  });
-  if (up) {
-    // Stripe charges the price difference for the time left in the period, so the extra allowance
-    // is the same share of the difference.
-    const share = periodShareLeft(sub, row, from.days, prorationDate ?? now);
-    const packages = Math.round(Math.max(0, to.packages - from.packages) * share);
-    const seconds = Math.round(Math.max(0, to.avatarSecondsIncluded - from.avatarSecondsIncluded) * share);
-    const db = env.DB;
-    const stmts = [db.prepare(
-      "UPDATE users SET plan = ?1, pass_packages = MAX(0, pass_packages) + ?2, pass_seconds = MAX(0, pass_seconds) + ?3 " +
-      "WHERE user = ?4 AND plan = ?5",
-    ).bind(target, packages, seconds, row.user, row.plan)];
-    // The upgrade is paid by the invoice always_invoice just created (the subscription's latest
-    // invoice). Its grant is recorded under that invoice in the same batch, before the account
-    // changes, so a refund or dispute of the prorated charge takes back exactly this upgrade: the
-    // extra allowance as far as unspent and, for a whole refund or a dispute, the plan itself for
-    // the rest of the period (src/refunds.ts); a dispute that is won gives it back.
-    const invoice = idOf(sub.latest_invoice);
-    if (invoice) {
-      stmts.unshift(db.prepare(
-        `INSERT INTO paid_grants(payment_intent, user, kind, plan, from_plan, seconds, packages, days, period_end, chain, at)
-         SELECT ?1, user, 'upgrade', ?2, ?3, ?4, ?5, 0, ?6, grant_epoch, ?7 FROM users WHERE user = ?8 AND plan = ?3
-         ON CONFLICT(payment_intent) DO NOTHING`,
-      ).bind(`invoice:${invoice}`, target, row.plan, seconds, packages, subPeriodEnd(sub) || row.current_period_end,
-             now, row.user));
-    } else {
-      console.error(`subscription ${row.id}: the upgrade to ${target} named no invoice; a refund of it cannot be matched`);
-    }
-    await db.batch(stmts);
+/** Another switch of the same subscription is running, or it changed since it was read. */
+export class SwitchBusy extends Error {}
+
+/** One switch at a time for a subscription whose waiting change has to be undone first (two calls
+ * to Stripe). The lock is a processed_events row, dropped at the end; one left behind by a call
+ * that died is taken over after two minutes. */
+async function withSwitchLock<T>(db: D1Database, subId: string, fn: () => Promise<T>): Promise<T> {
+  const key = `switching:${subId}`, at = Math.floor(Date.now() / 1000);
+  const got = await db.prepare("INSERT INTO processed_events(key, at) VALUES(?1, ?2) " +
+                               "ON CONFLICT(key) DO UPDATE SET at = excluded.at WHERE at < ?2 - 120 RETURNING key").bind(key, at).first();
+  if (!got) throw new SwitchBusy(`subscription ${subId}: a switch is already running`);
+  try {
+    return await fn();
+  } finally {
+    await db.prepare("DELETE FROM processed_events WHERE key = ?").bind(key).run();
   }
-  return upsertFromSub(env.DB, sub, row.user, target, Math.max(now, row.event_at), now);
+}
+
+/** What a switch starts from besides the subscription's row. `base`: the plan this period was paid
+ * at (periodPlan). `stored`: the plan on the account right now (users.plan). `keep`: back to the
+ * plan already paid for (a move down undone before the renewal): nothing is charged and nothing is
+ * added, since this period was paid at that plan and the account still has its allowance. */
+export interface SwitchFrom { base?: string; stored?: string; keep?: boolean }
+
+export async function switchPlan(env: Env, b: Billing, row: SubRow, target: string, now: number,
+                                 prorationDate?: number, o: SwitchFrom = {}): Promise<SubRow | null> {
+  const base = o.base ?? row.plan, stored = o.stored ?? base;
+  const price = b.planPrices[target], basePrice = b.planPrices[base], rowPrice = b.planPrices[row.plan];
+  const from = PLANS[base], to = PLANS[target];
+  if (!price || !from || !to) throw new Error(`no price for ${target}`);
+  const path = `/subscriptions/${encodeURIComponent(row.id)}`;
+  const reprice = (item: string, plan: string, p: string) =>
+    stripeCall(b, "POST", path, { items: [{ id: item, price: p }], metadata: { plan }, proration_behavior: "none" });
+  if (o.keep || !switchIsUp(base, target)) {
+    // From the renewal, with nothing charged or credited now.
+    const sub = await reprice(await itemOf(b, row), target, price);
+    return upsertFromSub(env.DB, sub, row.user, target, Math.max(now, row.event_at), now);
+  }
+  const upgrade = async (item: string): Promise<Record<string, any>> => {
+    const sub = await stripeCall(b, "POST", path, {
+      items: [{ id: item, price }],
+      metadata: { plan: target },
+      proration_behavior: "always_invoice",
+      proration_date: prorationDate || undefined,
+      payment_behavior: "error_if_incomplete",
+    });
+    await grantUpgrade(env.DB, row, base, stored, target, sub, prorationDate ?? now, now);
+    return sub;
+  };
+  if (base === row.plan) {
+    const sub = await upgrade(await itemOf(b, row));
+    return upsertFromSub(env.DB, sub, row.user, target, Math.max(now, row.event_at), now);
+  }
+  // A change waits for the renewal, so Stripe's subscription already carries another price than the
+  // one this period was paid at, and Stripe prorates from the price it carries. Put the paid price
+  // back first (nothing charged), then upgrade: the charge is the difference from the plan paid for.
+  if (!basePrice || !rowPrice) throw new Error(`no price for ${basePrice ? row.plan : base}`);
+  return withSwitchLock(env.DB, row.id, async () => {
+    const { item, price: current } = await itemAndPrice(b, row);
+    if (current !== rowPrice) throw new SwitchBusy(`subscription ${row.id} changed since it was read`);
+    await reprice(item, base, basePrice);
+    let sub: Record<string, any>;
+    try {
+      sub = await upgrade(item);
+    } catch (err) {
+      // Refused (a declined card): the waiting change goes back as it was. An unclear failure is
+      // left alone; Stripe's own events then say what the subscription became.
+      if (err instanceof StripeError && err.status < 500) {
+        try {
+          await upsertFromSub(env.DB, await reprice(item, row.plan, rowPrice), row.user, row.plan, justNow(), now);
+        } catch (again) {
+          console.error(`subscription ${row.id}: the waiting change to ${row.plan} was not put back:`,
+                        again instanceof Error ? again.message : again);
+        }
+      }
+      throw err;
+    }
+    // Stamped after both calls, so the first call's event, whenever it arrives, is the older one.
+    return upsertFromSub(env.DB, sub, row.user, target, justNow(), now);
+  });
+}
+
+const justNow = () => Math.floor(Date.now() / 1000) + 1;
+
+/** Give what an upgrade's prorated charge paid for: the dearer plan, and the extra allowance for the
+ * share of the period still to run at `at`, on top of what the account has left. `base` is the plan
+ * the charge was measured from, `stored` the plan on the account. */
+async function grantUpgrade(db: D1Database, row: SubRow, base: string, stored: string, target: string,
+                            sub: Record<string, any>, at: number, now: number): Promise<void> {
+  const from = PLANS[base]!, to = PLANS[target]!;
+  // Stripe charges the price difference for the time left in the period, so the extra allowance
+  // is the same share of the difference.
+  const share = periodShareLeft(sub, row, from.days, at);
+  const packages = Math.round(Math.max(0, to.packages - from.packages) * share);
+  const seconds = Math.round(Math.max(0, to.avatarSecondsIncluded - from.avatarSecondsIncluded) * share);
+  const stmts = [db.prepare(
+    "UPDATE users SET plan = ?1, pass_packages = MAX(0, pass_packages) + ?2, pass_seconds = MAX(0, pass_seconds) + ?3 " +
+    "WHERE user = ?4 AND plan = ?5",
+  ).bind(target, packages, seconds, row.user, stored)];
+  // The upgrade is paid by the invoice always_invoice just created (the subscription's latest
+  // invoice). Its grant is recorded under that invoice in the same batch, before the account
+  // changes, so a refund or dispute of the prorated charge takes back exactly this upgrade: the
+  // extra allowance as far as unspent and, for a whole refund or a dispute, the plan itself for
+  // the rest of the period (src/refunds.ts); a dispute that is won gives it back.
+  const invoice = idOf(sub.latest_invoice);
+  if (invoice) {
+    stmts.unshift(db.prepare(
+      `INSERT INTO paid_grants(payment_intent, user, kind, plan, from_plan, seconds, packages, days, period_end, chain, at)
+       SELECT ?1, user, 'upgrade', ?2, ?3, ?4, ?5, 0, ?6, grant_epoch, ?7 FROM users WHERE user = ?8 AND plan = ?9
+       ON CONFLICT(payment_intent) DO NOTHING`,
+    ).bind(`invoice:${invoice}`, target, base, seconds, packages, subPeriodEnd(sub) || row.current_period_end,
+           now, row.user, stored));
+  } else {
+    console.error(`subscription ${row.id}: the upgrade to ${target} named no invoice; a refund of it cannot be matched`);
+  }
+  const res = await db.batch(stmts);
+  if ((res[res.length - 1]!.meta.changes ?? 0) === 0) {
+    console.error(`subscription ${row.id}: the upgrade to ${target} found the account on another plan than ${stored}; not given`);
+  }
 }
 
 /** After a reversal moved the account between an upgrade's two plans (`from` -> `to`: back down on a

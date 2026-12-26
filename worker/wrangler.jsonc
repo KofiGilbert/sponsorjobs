@@ -128,7 +128,8 @@
     "HELP_UNLIMITED_ACCOUNTS": "acct_a0936ee49ddf7572",
     // All help answers together, per Chicago day: input plus output tokens, cache reads included
     // (src/metering.ts HELP_POOL_DAILY_TOKENS). Past it every help question gets the per-account
-    // limit's answer until the next day. Apply migrations/0040_help_pool.sql BEFORE deploying.
+    // limit's answer until the next day. Accounts that are not paying also have shares of it, per
+    // network and per account (HELP_*_SHARE). Apply migrations/0040_help_pool.sql BEFORE deploying.
     "HELP_POOL_DAILY_TOKENS": "10000000",
     // "1" accepts the X-Tailor-User dev header in place of a token. Never in production.
     "DEV_HEADER_AUTH": "0",
@@ -137,6 +138,10 @@
     // already has its e-mail always signs in. "0": open sign-up. Apply migrations/0035_testers.sql
     // BEFORE deploying with "1", or every new e-mail is refused until it is applied.
     "INVITE_ONLY": "1",
+    // The app's loopback ports a Google or GitHub sign-in may return to (src/signin.ts): the
+    // installed app's only. For the dev app or the test engine run a local broker with their ports:
+    // npx wrangler dev --var APP_CALLBACK_PORTS:57000,57010,57100
+    "APP_CALLBACK_PORTS": "57000",
     // What is on sale (src/metering.ts, owner decision 2026-11-25). "0" = only the two monthly
     // plans are sold. "1" sells the every-3-months plans (or the retired one-time passes) again.
     // Off stops NEW sales only: a subscription already on one of them keeps renewing as before.

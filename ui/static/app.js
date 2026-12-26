@@ -15848,8 +15848,8 @@
   }
   function siErr(id, msg) { const el = $("#" + id); if (!el) return; el.textContent = msg || ""; el.hidden = !msg; }
   // Invite-only (2026-12-17, worker/src/testers.ts): a new email that is not on the invite list is
-  // refused after the code or Google proves it. Back on the first step: one plain line, and our
-  // address with Copy.
+  // refused when the code is asked for, or after the code or Google. On the first step: one plain
+  // line, and our address with Copy.
   function siInvite(show) {
     const b = $("#signinInvite"); if (!b) return;
     if (show) { siStep("signinStart"); siErr("signinErr", ""); }
@@ -15946,14 +15946,16 @@
   }, true);
   $("#menuSignin")?.addEventListener("click", () => openSignin(null));
 
-  // Step 1: email -> a 6-digit code.
+  // Step 1: email -> a 6-digit code. False when the email is not invited: the first step says so.
   async function sendCode() {
     const r = await fetch("/api/account/email/start", { method: "POST", headers: { "Content-Type": "application/json" },
                                                         body: JSON.stringify({ email: siEmail }) });
     const d = await r.json().catch(() => ({}));
+    if (d.error_code === "invite_required") { clearInterval(siTimer); siInvite(true); return false; }
     if (!r.ok || d.error) throw new Error(d.error || T("signin.sendFailed", "Couldn't send the code. Try again."));
     siResendAt = Date.now() + 30000;
     tickResend();
+    return true;
   }
   function tickResend() {
     const b = $("#signinResend"); if (!b) return;
@@ -15974,7 +15976,7 @@
     go.disabled = true; go.textContent = T("signin.sending", "Sending code...");
     siEmail = email;
     try {
-      await sendCode();
+      if (!(await sendCode())) return;
       $("#signinSentTo").textContent = email;
       clearDigits(); siErr("signinCodeErr", ""); $("#signinCodeStatus").hidden = true;
       siStep("signinCode");
@@ -15984,7 +15986,7 @@
   });
   $("#signinResend")?.addEventListener("click", async () => {
     siErr("signinCodeErr", "");
-    try { await sendCode(); const s = $("#signinCodeStatus"); s.textContent = T("signin.resent", "New code sent."); s.hidden = false; clearDigits(); digits()[0]?.focus(); }
+    try { if (!(await sendCode())) return; const s = $("#signinCodeStatus"); s.textContent = T("signin.resent", "New code sent."); s.hidden = false; clearDigits(); digits()[0]?.focus(); }
     catch (err) { siErr("signinCodeErr", err.message); }
   });
   $("#signinBack")?.addEventListener("click", () => { clearInterval(siTimer); siStep("signinStart"); $("#signinEmail")?.focus(); });

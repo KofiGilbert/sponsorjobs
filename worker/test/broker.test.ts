@@ -10,6 +10,7 @@ const addTrialTokens = (id: string, n: number) =>
 import { dayOf, monthResets, periodOf } from "../src/metering";
 import { call, env, freshIp, givePass, newAccount, okReply, stubAnthropic } from "./helpers";
 import { networkKey } from "../src/limits";
+import { RESUME_CHAT_TOOLS } from "../src/tools";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -373,12 +374,39 @@ describe("/llm/complete tool use (the resume chat agent)", () => {
     const { id, token } = await newAccount();
     await addTrialTokens(id, 399_000);                                    // 1k under the trial's cap
     const { sent } = stubAnthropic(toolReply());
-    const tools = Array.from({ length: 4 }, (_, i) => ({ ...TOOL, name: `t${i}`, description: "d".repeat(7_000) }));
+    const tools = ["github_status", "list_repos", "resume_snapshot", "fill_page"]
+      .map((name) => ({ ...TOOL, name, description: "d".repeat(7_000) }));
     expect((await call("/llm/complete", { token, body: { prompt: "hi", tools } })).status).toBe(402);
     expect(sent).toHaveLength(0);
     // the same tools on a fresh account go through
     const fresh = await newAccount();
     expect((await call("/llm/complete", { token: fresh.token, body: { prompt: "hi", tools } })).status).toBe(200);
+  });
+
+  it("without a paid plan only the resume chat's own tools run, whatever the call says it is for", async () => {
+    const { token } = await newAccount();                                 // on the free trial
+    const { sent } = stubAnthropic(toolReply());
+    const step = { ...TOOL, name: "click" };
+    for (const label of [{}, { purpose: "" }, { purpose: "tailor" }, { purpose: "orb" }, { purpose: "autofill" }, { purpose: "agent" }]) {
+      for (const tools of [[step], [TOOL, step]]) {
+        const r = await call("/llm/complete", { token, body: { prompt: "hi", tools, ...label } });
+        expect(r.status, JSON.stringify(label)).toBe(402);
+        expect(r.data.reason, JSON.stringify(label)).toBe("paid_only");
+      }
+    }
+    expect(sent).toHaveLength(0);
+    // the resume chat sends no label
+    expect((await call("/llm/complete", { token, body: { prompt: "hi", tools: [TOOL] } })).status).toBe(200);
+    // a paid plan runs any of the app's tools
+    const paid = await newAccount({ trial: false });
+    await givePass(paid.id);
+    expect((await call("/llm/complete", { token: paid.token, body: { prompt: "hi", tools: [step], purpose: "agent" } })).status).toBe(200);
+    expect((await call("/llm/complete", { token: paid.token, body: { prompt: "hi", tools: [step] } })).status).toBe(200);
+  });
+
+  it("the resume chat's tool names are the app's (agent/resume_chat.py TOOLS)", () => {
+    expect(env.TEST_CHAT_TOOLS.length).toBeGreaterThan(5);
+    expect([...RESUME_CHAT_TOOLS].sort()).toEqual([...env.TEST_CHAT_TOOLS].sort());
   });
 
   it("meters cache writes and reads as input", async () => {

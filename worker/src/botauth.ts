@@ -376,7 +376,7 @@ async function runCovers(db: D1Database, user: string, run: unknown, site: strin
 
 /** POST /agent/sign {method, authority, path, site, run} -> {signature_input, signature, signature_agent,
  * expires}. `site` is the apply run's application host and `run` the id /agent/run gave for it;
- * the authority must be on that site or a hiring system's own host. */
+ * the authority must be that site's host or a hiring system's application host. */
 export async function agentSign(req: Request, env: Env, now: number): Promise<Response> {
   const key = keyFrom(env);
   if (!key) return notConfigured();
@@ -392,7 +392,7 @@ export async function agentSign(req: Request, env: Env, now: number): Promise<Re
   const s = normaliseAuthority(b.site);
   let site: string | null = null;
   if (!isAtsHost(authority)) {
-    if (!s || isProhibitedHost(s) || !onSite(authority, s)) {
+    if (!s || isProhibitedHost(s) || !onSite(authority, s) || !isCareerSite(s)) {
       return refuse("not_apply_site", 403, "only a job application site of an apply run is signed");
     }
     site = siteKey(s);
