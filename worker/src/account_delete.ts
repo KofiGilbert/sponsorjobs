@@ -140,8 +140,8 @@ export async function deleteAccount(env: Env, accountId: string, now: number,
   for (const k of school) stmts.push(db.prepare("DELETE FROM send_limits WHERE key = ?").bind(k));
   // the day's document count (src/documents.ts): a number, but it names the account
   stmts.push(db.prepare("DELETE FROM limit_counts WHERE key = ?").bind(`doc:${accountId}`));
-  // the student code's daily counts (src/student.ts), keyed by the id's hash
-  stmts.push(db.prepare("DELETE FROM limit_counts WHERE key IN (?, ?)").bind(`stusend:${uh}`, `stufail:${uh}`));
+  // the student code's daily counts (src/student.ts) and the day's help answers, keyed by the id's hash
+  stmts.push(db.prepare("DELETE FROM limit_counts WHERE key IN (?, ?, ?)").bind(`stusend:${uh}`, `stufail:${uh}`, `helpacct:${uh}`));
   if (email) {
     stmts.push(
       db.prepare("DELETE FROM signin_codes WHERE email = ?").bind(email),

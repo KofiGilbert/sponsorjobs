@@ -1,18 +1,20 @@
 // Security batch 2 (2026-12-22): AI spend on the company key.
 //   #2  the free help route has a daily ceiling for every account together, and its system prompt is
-//       the server's copy of the help articles, not whatever the client sends;
+//       the server's copy of the help articles, not whatever the client sends; a network and a
+//       free account have a share of the day (2026-12-25);
 //   #6  message content blocks are only the kinds the app sends (no image or document blocks);
 //   #16 / #17  the free pool's daily budget (the deploy's value or the admin's) is part of the
 //       guarded hold, so parallel trial calls cannot pass it;
-//   #23 the input estimate counts a token for each non-ASCII character.
+//   #23 the input estimate counts words, digits, symbols and non-ASCII characters by their kind.
 // Anthropic is stubbed.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sha256Hex } from "../src/accounts";
 import { HELP_SYSTEM_PROMPT } from "../src/help_prompt";
 import { estimateTokens } from "../src/messages";
-import { chicagoDayOf, dayOf, HELP_LIMIT_MESSAGE } from "../src/metering";
+import { chicagoDayOf, dayOf, HELP_ACCOUNT_SHARE, HELP_DAILY_LIMIT, HELP_LIMIT_MESSAGE, HELP_NETWORK_SHARE, HELP_POOL_DAILY_TOKENS } from "../src/metering";
 import { SITE_SYSTEM_PROMPT } from "../src/site_kb.generated";
 import { FREE_POOL_CAP_KEY, FREE_POOL_USER } from "../src/store";
-import { call, env, newAccount, okReply, stubAnthropic } from "./helpers";
+import { call, env, freshIp, givePass, newAccount, okReply, signedInAccount, stubAnthropic } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -103,8 +105,8 @@ describe("#2 help answers: the server's prompt and a daily ceiling for everyone"
   });
 
   it("parallel help questions from many accounts cannot pass the ceiling together", async () => {
-    await setHelpPool(0);
-    const cap = 2 * HELP_HOLD + 10;
+    const cap = 1_000_000, before = cap - 2 * HELP_HOLD - 10;       // room for two
+    await setHelpPool(before);
     const accts = await Promise.all(Array.from({ length: 6 }, () => newAccount()));
     const sent = slowAnthropic();
     const rs = await Promise.all(accts.map((a) => ask(a.token, {}, { HELP_POOL_DAILY_TOKENS: String(cap) })));
@@ -123,6 +125,91 @@ describe("#2 help answers: the server's prompt and a daily ceiling for everyone"
     expect((await ask(a.token)).status).toBe(502);
     expect(await helpPool()).toBe(500);
     await setHelpPool(0);
+  });
+});
+
+describe("help answers: each network's and each free account's share of the day", () => {
+  const POOL = 1_000_000;                                            // shares: network 200,000, account 80,000
+  const at = (ip: string, token: string, extra: Record<string, unknown> = {}, e: Record<string, string> = {}) =>
+    call("/llm/complete", { token, headers: { "CF-Connecting-IP": ip }, env: { HELP_POOL_DAILY_TOKENS: String(POOL), ...e }, body: {
+      purpose: "help", messages: [{ role: "user", content: QUESTION }], max_tokens: 2000, ...extra } });
+  const LIMITED = { error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit: 20, used: 20, left: 0 };
+  /** Ask from `ip` with fresh signed-in free accounts, two questions each, until one is refused. */
+  async function useUp(ip: string) {
+    for (let n = 0; n < 40; n++) {
+      const a = await signedInAccount();
+      for (let i = 0; i < 2; i++) if ((await at(ip, a.token)).status !== 200) return a;
+    }
+    throw new Error("never refused");
+  }
+  beforeEach(async () => { await env.DB.prepare("DELETE FROM limit_counts WHERE key LIKE 'help%'").run(); await setHelpPool(0); });
+
+  it("one network's free accounts stop at their share; everyone else still gets answers", async () => {
+    stubAnthropic(okReply("answer", 18_000, 500));
+    const ip = freshIp();
+    const last = await useUp(ip);
+    expect(await helpPool()).toBeLessThanOrEqual(POOL / 5);
+    const r = await at(ip, (await signedInAccount()).token);
+    expect(r.status).toBe(429);
+    expect(r.data).toEqual(LIMITED);
+    // the refused question is not counted, and the same account gets its answer elsewhere
+    const n = await helpN(last.id);
+    expect((await at(freshIp(), last.token)).status).toBe(200);
+    expect(await helpN(last.id)).toBe(n + 1);
+    // a paying account on that network is not held to it
+    const paid = await signedInAccount();
+    await givePass(paid.id);
+    expect((await at(ip, paid.token)).status).toBe(200);
+    expect((await at(ip, last.token, {}, { HELP_UNLIMITED_ACCOUNTS: last.id })).status).toBe(200);
+  });
+
+  it("one free account's answers stop at its own share, however long the questions are", async () => {
+    stubAnthropic(okReply("answer", 25_000, 500));
+    const a = await signedInAccount();
+    const got: number[] = [];
+    for (let i = 0; i < 5; i++) got.push((await at(freshIp(), a.token)).status);
+    expect(got).toEqual([200, 200, 200, 429, 429]);
+    expect((await at(freshIp(), (await signedInAccount()).token)).status).toBe(200);
+  });
+
+  it("accounts with no e-mail share one part of the day, from any number of networks", async () => {
+    stubAnthropic(okReply("answer", 18_000, 500));
+    let refused = false;
+    for (let n = 0; n < 40 && !refused; n++) refused = (await at(freshIp(), (await newAccount()).token)).status === 429;
+    expect(refused).toBe(true);
+    expect(await helpPool()).toBeLessThanOrEqual(POOL / 5);
+    expect((await at(freshIp(), (await signedInAccount()).token)).status).toBe(200);
+  });
+
+  it("the shares are settled to the real use, and given back when the call fails or the pool is used up", async () => {
+    const shares = async () => (await env.DB.prepare("SELECT n FROM limit_counts WHERE key LIKE 'help%' ORDER BY key").all<{ n: number }>()).results.map((r) => r.n);
+    const a = await signedInAccount(), ip = freshIp();
+    stubAnthropic(okReply("answer", 900, 40));
+    expect((await at(ip, a.token)).status).toBe(200);
+    expect(await shares()).toEqual([940, 940]);
+    vi.restoreAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubAnthropic({ status: 400, body: { type: "error", error: { type: "invalid_request_error", message: "bad" } } });
+    expect((await at(ip, a.token)).status).toBe(502);
+    expect(await shares()).toEqual([940, 940]);
+    await setHelpPool(POOL);
+    expect((await at(ip, a.token)).status).toBe(429);
+    expect(await shares()).toEqual([940, 940]);
+  });
+
+  it("the usual pool leaves a network room for a class of people asking, and an account all its questions", () => {
+    const question = estimateTokens(HELP_SYSTEM_PROMPT) + 1_000;       // an answered question, about
+    expect((HELP_POOL_DAILY_TOKENS * HELP_NETWORK_SHARE) / 100 / question).toBeGreaterThan(70);
+    expect((HELP_POOL_DAILY_TOKENS * HELP_ACCOUNT_SHARE) / 100 / question).toBeGreaterThan(HELP_DAILY_LIMIT * 1.4);
+  });
+
+  it("no address is kept: the network is hashed with the day", async () => {
+    stubAnthropic(okReply("answer"));
+    const ip = freshIp();
+    expect((await at(ip, (await signedInAccount()).token)).status).toBe(200);
+    const keys = (await env.DB.prepare("SELECT key FROM limit_counts WHERE key LIKE 'help%'").all<{ key: string }>()).results.map((r) => r.key).join(" ");
+    expect(keys).not.toContain(ip);
+    expect(keys).not.toContain(await sha256Hex(ip));
   });
 });
 

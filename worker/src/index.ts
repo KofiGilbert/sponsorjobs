@@ -12,8 +12,8 @@
 // Privacy, as in the Python broker: nothing here stores prompts, resumes or replies. D1 holds
 // only account ids, token hashes and usage counts.
 
-import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
-import { networkKey } from "./limits";
+import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken, sha256Hex } from "./accounts";
+import { giveBack, networkKey, type Slot, takeAll } from "./limits";
 import { checkDocuments } from "./documents";
 import { checkImage, takeImage, type CheckedImage } from "./images";
 import { DeleteBlocked, deleteAccount, wasDeleted } from "./account_delete";
@@ -39,7 +39,7 @@ import {
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   trialCallSafety, trialCaps, trialInterviewGiveBack, trialInterviewsUsed, trialView, recordedAllowance,
-  chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_POOL_DAILY_TOKENS, HELP_PURPOSE, helpModel,
+  chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_ACCOUNT_SHARE, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_NETWORK_SHARE, HELP_NO_EMAIL_SHARE, HELP_POOL_DAILY_TOKENS, HELP_PURPOSE, helpModel,
 } from "./metering";
 import {
   addCreditLotOnce, addCreditOnce, avatarBalance, type AvatarHold, avatarSessionOwner, chargeableSeconds, consumeAvatar,
@@ -210,7 +210,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     help: purposeIn === HELP_PURPOSE, tools: Array.isArray(b.tools) && b.tools.length > 0, purpose: purposeIn });
   if (docRefusal) return json(docRefusal.body, docRefusal.status);
   // Maud's help answers: free for every account, counted per Chicago day, never metered here.
-  if (purposeIn === HELP_PURPOSE) return helpComplete(env, user, b, messages, now, nowMs);
+  if (purposeIn === HELP_PURPOSE) return helpComplete(req, env, user, b, messages, now, nowMs);
   // (2026-12-24) Autofill's look at one stubborn box: one PNG of that box (src/images.ts), checked
   // and counted before anything is metered or sent
   let image: CheckedImage | null;
@@ -377,6 +377,18 @@ async function upstreamFailure(env: Env, err: unknown, model: string, now: numbe
   return new Response(JSON.stringify(payload), { status: 503, headers: { "content-type": "application/json", ...headers } });
 }
 
+/** The shares of a day's help pool that a call from an account that is not paying counts against
+ * (src/metering.ts HELP_*_SHARE). The network and the account are kept only as hashes. */
+async function helpShares(req: Request, user: string, day: string, pool: number, hasEmail: boolean): Promise<Slot[]> {
+  const cap = (pct: number) => Math.floor((pool * pct) / 100);
+  const net = networkKey(req.headers.get("CF-Connecting-IP") || "unknown");
+  return [
+    { key: `helpnet:${await sha256Hex(`${day}:${net}`)}`, cap: cap(HELP_NETWORK_SHARE) },
+    { key: `helpacct:${await sha256Hex(user)}`, cap: cap(HELP_ACCOUNT_SHARE) },
+    ...(hasEmail ? [] : [{ key: "helpnoemail", cap: cap(HELP_NO_EMAIL_SHARE) }]),
+  ];
+}
+
 /** /llm/complete with purpose "help": Maud answers a question about how the app works from the
  * help articles the app sends as its (cached) system prompt (2026-12-16). Any account may ask,
  * whatever its plan or trial state: no paywall, and nothing is taken from the trial's resumes, a
@@ -386,7 +398,7 @@ async function upstreamFailure(env: Env, err: unknown, model: string, now: numbe
  * and never a temperature (Claude Haiku 5.5 and Sonnet 5.5 refuse one). The answer names the model
  * that wrote it, and a refusal comes back as stop_reason "refusal" with no text (Haiku 5.5 has no
  * fallback model) for the app to answer in its own words. */
-async function helpComplete(env: Env, user: string, b: Record<string, unknown>, messages: Message[] | null,
+async function helpComplete(req: Request, env: Env, user: string, b: Record<string, unknown>, messages: Message[] | null,
                             now: number, nowMs: number): Promise<Response> {
   let ta: ToolArgs;
   try {
@@ -421,10 +433,11 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
   const day = chicagoDayOf(nowMs);
   // (2026-12-21) paying accounts (a plan or pay-as-you-go credit) get HELP_DAILY_LIMIT_PAID a day.
   // HELP_DAILY_LIMIT (an eval run) overrides both.
-  let paid = false;
+  let paid = false, hasEmail = true;
   try {
     const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
     paid = passActive(state, now) || (state.creditCents ?? 0) > 0;
+    hasEmail = Boolean(state.hasEmail);
   } catch { /* the lower limit */ }
   const limit = env.HELP_DAILY_LIMIT ? intVar(env.HELP_DAILY_LIMIT, HELP_DAILY_LIMIT)
     : paid ? HELP_DAILY_LIMIT_PAID : HELP_DAILY_LIMIT;
@@ -438,7 +451,18 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
   // and settled to the real use after. Accounts in HELP_UNLIMITED_ACCOUNTS count too. Past the
   // ceiling the answer is the per-account limit's, word for word.
   const hold = Math.max(1, Math.floor(estimateTokens(prompt) + estimateTokens(sysText) + messagesTokens(messages))) + wantOut;
-  if (!(await reserveHelpPool(env.DB, day, hold, intVar(env.HELP_POOL_DAILY_TOKENS, HELP_POOL_DAILY_TOKENS)))) {
+  const pool = intVar(env.HELP_POOL_DAILY_TOKENS, HELP_POOL_DAILY_TOKENS);
+  // An account that is not paying also takes it from its own, its network's and (with no e-mail)
+  // the no-e-mail accounts' share of the pool, in one all-or-nothing batch first.
+  const shares = paid || unlimited ? [] : await helpShares(req, user, day, pool, hasEmail);
+  const noon = Date.parse(`${day}T12:00:00Z`) / 1000;       // so the counters' day is the Chicago day
+  const settle = async (spent: number) => {
+    await settleHelpPool(env.DB, day, hold, spent);
+    await giveBack(env.DB, shares, noon, hold - spent);
+  };
+  const shared = await takeAll(env.DB, shares, noon, hold);
+  if (!shared || !(await reserveHelpPool(env.DB, day, hold, pool))) {
+    if (shared) await giveBack(env.DB, shares, noon, hold);
     await returnHelp(env.DB, user, day);
     return json({ error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit, used: limit, left: 0 }, 429);
   }
@@ -449,10 +473,10 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
                                                    maxTokens: wantOut, effort: "low" });
   } catch (err) {
     await returnHelp(env.DB, user, day);
-    await settleHelpPool(env.DB, day, hold, 0);
+    await settle(0);
     return upstreamFailure(env, err, model, now);
   }
-  await settleHelpPool(env.DB, day, hold, out.input_tokens + out.output_tokens);
+  await settle(out.input_tokens + out.output_tokens);
   await recordOk(env, now);
   await addSpend(env, out.cost_micro, now);
   await addHelpTokens(env.DB, user, day, out.input_tokens, out.output_tokens);

@@ -128,7 +128,8 @@
     "HELP_UNLIMITED_ACCOUNTS": "acct_a0936ee49ddf7572",
     // All help answers together, per Chicago day: input plus output tokens, cache reads included
     // (src/metering.ts HELP_POOL_DAILY_TOKENS). Past it every help question gets the per-account
-    // limit's answer until the next day. Apply migrations/0040_help_pool.sql BEFORE deploying.
+    // limit's answer until the next day. Accounts that are not paying also have shares of it, per
+    // network and per account (HELP_*_SHARE). Apply migrations/0040_help_pool.sql BEFORE deploying.
     "HELP_POOL_DAILY_TOKENS": "10000000",
     // "1" accepts the X-Tailor-User dev header in place of a token. Never in production.
     "DEV_HEADER_AUTH": "0",

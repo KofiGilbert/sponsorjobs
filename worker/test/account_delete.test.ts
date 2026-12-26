@@ -33,8 +33,8 @@ async function fillEverything(id: string, email: string) {
     db.prepare("INSERT INTO send_limits(key, hour, n) VALUES(?, 1, 1), (?, 1, 1), (?, 1, 1), (?, 1, 1)")
       .bind(`e:${eh}`, `ei:${eh}:abc`, `su:${uh}`, `se:school_${id}`),
     db.prepare("INSERT INTO limit_counts(key, day, n) VALUES(?, '2026-12-16', 1), (?, '2026-12-16', 1), (?, '2026-12-16', 1), " +
-               "(?, '2026-12-16', 1), (?, '2026-12-16', 1), (?, '2026-12-16', 1), (?, '2026-12-16', 1), (?, '2027-06-16', 1)")
-      .bind(`codefail:${eh}`, `codefailnet:${eh}:abc`, `codesend:${eh}`, `codesendmore:${eh}`, `codesendfrom:${eh}:abc`, `signedfrom:${eh}:n:abc`, `stusend:${uh}`, `stufail:${uh}`),
+               "(?, '2026-12-16', 1), (?, '2026-12-16', 1), (?, '2026-12-16', 1), (?, '2026-12-16', 1), (?, '2027-06-16', 1), (?, '2026-12-16', 1)")
+      .bind(`codefail:${eh}`, `codefailnet:${eh}:abc`, `codesend:${eh}`, `codesendmore:${eh}`, `codesendfrom:${eh}:abc`, `signedfrom:${eh}:n:abc`, `stusend:${uh}`, `stufail:${uh}`, `helpacct:${uh}`),
     db.prepare("INSERT INTO oauth_states(state_hash, redirect, account_id, verifier, expires) VALUES(?, 'r', ?, 'v', ?)").bind(`st_${id}`, id, t + 600),
     db.prepare("INSERT INTO mail_aliases(local, user, forward_to, created_at) VALUES(?, ?, ?, ?)").bind(`l_${id}`, id, email, t),
     db.prepare("INSERT INTO mail_events(user, kind, at) VALUES(?, 'code', ?)").bind(id, t),
