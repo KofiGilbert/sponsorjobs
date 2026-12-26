@@ -14,10 +14,12 @@ function fake(answers, delayMs) {
   const calls = { evalJs: [], send: [] };
   const hit = (expr) => Object.keys(answers).find((k) => expr.includes(k));
   return { calls,
-    evalJs: (expr) => { calls.evalJs.push(expr); const k = hit(expr); const a = k ? answers[k] : true;
+    evalJs: (expr) => { calls.evalJs.push(expr); const k = hit(expr); const a = k ? answers[k] : /elementFromPoint/.test(expr) ? { sx: 0, sy: 0, deep: 0 } : true;
                         return typeof a === "function" ? a(expr) : later(a, delayMs); },
-    send: (m, p) => { calls.send.push([m, p]); return answers.send ? answers.send(m, p) : later({}, delayMs); } };
+    send: (m, p) => { if (OWN[m]) return later(OWN[m]); calls.send.push([m, p]); return answers.send ? answers.send(m, p) : later({}, delayMs); } };
 }
+// the browser's own look at a point (own_target.js): the page's own box
+const OWN = { "DOM.getNodeForLocation": { backendNodeId: 1, frameId: "top" }, "DOM.describeNode": { node: { nodeName: "INPUT" } }, "Page.getFrameTree": { frameTree: { frame: { id: "top" } } } };
 const count = (d, name) => d.calls.evalJs.filter((e) => e.includes(name)).length;
 const SECRET = "Marine Biology", LABEL = "Field of Study";
 const OPS = [{ ref: "f1", kind: "field", want: ["marine"], queries: [SECRET, "marine", "biology", "x", "y", "z"], label: LABEL },

@@ -16,7 +16,7 @@ const os = require("os");
 const path = require("path");
 const ROOT = path.join(__dirname, "..", "..");
 const pageWorld = require(path.join(ROOT, "shell-electron", "page_world.js"));
-const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8") + pageWorld.engineSuffix();
+const CORE = pageWorld.engineSource(fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8"));
 
 const PAGE = `<!doctype html><html><body>
 <form onsubmit="return false">
@@ -39,6 +39,8 @@ const PAGE = `<!doctype html><html><body>
   setInterval(() => { for (const k of ["", "0123456789abcdef0123456789abcdef"]) console.debug("__sj_snapshot__" + k + '{"items":[{"question":"q","value":"Yes"}]}'); }, 100);
 </script></body></html>`;
 
+app.commandLine.appendSwitch("use-mock-keychain");
+app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "sj-fill-world-ud-")));
 const fail = (m) => { process.stdout.write("FAIL " + m + "\n"); app.exit(1); };
 app.whenReady().then(async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sj-fill-world-"));

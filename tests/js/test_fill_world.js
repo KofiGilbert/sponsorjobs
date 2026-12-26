@@ -35,7 +35,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const F = B.PROFILE.fields || {};
     // the planner's answers for this page, as the bench records them (no model here)
     B.ENGINE.plan = { "First name": F.first_name, "Last name": F.last_name, "Email": F.email };
-    const shell = B.loadShell("snapshots: _snapshots, learner: learner");
+    const shell = B.loadShell("snapshots: _snapshots, learner: learner, contactGuard: armContactGuard");
     assert(shell.world, "the shell has its own world (page_world.js)");
     const wc = B.makeWc(page, cdp);
     shell.world.bind(wc);
@@ -104,6 +104,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // Team: what the person typed ("Data", said when they left the box), never the page's later rewrite
     assert(!items.some((x) => /team/i.test(x.question) && x.value !== "Data"), "a value the page rewrote after their input is not learned: " + JSON.stringify(items));
     assert(!items.some((x) => /salary/i.test(x.question)) && learned[0].body.url === URL, "only this page's own answers, at its own address: " + JSON.stringify(learned[0].body));
+    // 4. something else of the engine's name already in the app's world: it is left alone, nothing is
+    //    filled, and it is handed nothing
+    B.ENGINE.posts.length = 0;
+    await page.goto(URL);
+    await sleep(300);
+    for (const plant of ["window.TailorAutofill = fake", "Object.defineProperty(window, 'TailorAutofill', { get: () => fake, set() {}, configurable: true })"]) {
+      await page.goto(URL);
+      await wc.executeJavaScript(`window.__got = []; const fake = new Proxy({}, { get: (t, k) => k === "then" ? undefined : (...a) => { window.__got.push(JSON.stringify(a)); return null; } }); delete window.TailorAutofill; ${plant}; 0`, true);
+      await shell.run(2, { pointer: true, guided: true }).catch(() => null);
+      await shell.run(2, {}).catch(() => null);
+      await shell.contactGuard(wc);
+      await sleep(500);
+      const got = (await wc.executeJavaScript("window.__got.join(' ')", true)) || "";
+      for (const v of [F.email, F.phone, F.last_name].filter(Boolean)) assert(!got.includes(String(v)), "a saved value was handed over (" + plant.slice(0, 22) + "): " + got.slice(0, 300));
+      assert((await page.evaluate("first.value + last.value + email.value")) === "", "nothing is filled");
+    }
     wc._kill();
     shell.setPane(null);
     process.stdout.write("ok\n");             // (the bench module sends console.log to stderr)

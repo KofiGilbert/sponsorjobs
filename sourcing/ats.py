@@ -138,6 +138,8 @@ def fetch_with_backoff(fetch, url: str, sleep=time.sleep, *, retries: int = 2,
     raise RuntimeError("unreachable")                 # pragma: no cover
 
 
+# "&#" and thousands of digits: no character, and more than Python turns into a number.
+_LONG_ENTITY = re.compile(r"&#[0-9]{4000,};?")
 # html_to_text reads at most this many characters (a job page is fetched up to 1.5 MB).
 MAX_HTML = 2_000_000
 _TAG_ATTRS = 2000                   # the longest tag body the tag patterns below look across
@@ -170,6 +172,31 @@ def drop_blocks(s: str, tags: tuple[str, ...]) -> str:
     return "".join(out)
 
 
+def ld_json_blocks(page: str, opener=None):
+    """The text of each <script type="application/ld+json"> block of a page, in order, in one pass.
+    ``opener``: what the opening tag must say, when more than the media type."""
+    opener = opener or _LD_TYPE
+    s, i = page or "", 0
+    while True:
+        m = _SCRIPT_OPEN.search(s, i)
+        end = s.find(">", m.end()) if m else -1
+        if end < 0:
+            return
+        i = end + 1
+        if not opener.search(s, m.end() + 1, end):
+            continue
+        close = _SCRIPT_CLOSE.search(s, i)
+        if not close:
+            return
+        yield s[i:close.start()]
+        i = close.end()
+
+
+_SCRIPT_OPEN = re.compile(r"<script", re.I)
+_SCRIPT_CLOSE = re.compile(r"</script>", re.I)
+_LD_TYPE = re.compile(r"application/ld\+json", re.I)
+
+
 def _strip_tags(s: str) -> str:
     """Each <...> tag to a space. Only text up to the last '>' can hold a tag, so a '<' with no
     '>' after it is never scanned to the end of the text again and again."""
@@ -198,6 +225,7 @@ def html_to_text(s: str) -> str:
     # Guarded so it only touches affected text (a stray real backslash in prose is left alone).
     if "\\n" in s or "\\t" in s or "\\r" in s:
         s = s.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n").replace("\\t", " ")
+    s = _LONG_ENTITY.sub("\ufffd", s)
     prev = None
     for _ in range(3):                      # decode entities to stable (handles single + double)
         if s == prev:
@@ -219,7 +247,8 @@ def html_to_text(s: str) -> str:
     # emphasis markers and horizontal-rule lines that would otherwise render as literal asterisks
     # ("*Location:*", a line of "*****"). Bullets ("* item", "- item") are kept, normalised to "• ".
     s = re.sub(r"(?m)^[ \t]*([*_=-])\1{2,}[ \t]*$", "", s)          # ***/---/___ rules -> gone
-    s = re.sub(r"\*\*+([^*\n]+?)\*\*+", r"\1", s)                    # **bold** / ***strong***
+    # (?<!...): a run of the same character is tried once, from its start, never from every place in it
+    s = re.sub(r"(?<!\*)\*\*+([^*\n]+?)\*\*+", r"\1", s)             # **bold** / ***strong***
     s = re.sub(r"(?<![*\w])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![*\w])", r"\1", s)   # *emphasis* (not "* bullet")
     s = re.sub(r"(?m)^[ \t]*[*\-·▪‣][ \t]+", "• ", s)              # markdown bullet marker -> "• "
     s = re.sub(r"[ \t]+", " ", s)
@@ -228,7 +257,7 @@ def html_to_text(s: str) -> str:
     # blank line below (Abbott's postings do this). Pull the text back up so it renders as one
     # bullet, not a stray "•" followed by an orphan paragraph.
     s = re.sub(r"(?m)^•[ \t]*\n(?:[ \t]*\n)*(?=[^\s•])", "• ", s)
-    s = re.sub(r"\n\n+(?=• )", "\n", s)                             # a list hugs its items (no blank gaps)
+    s = re.sub(r"(?<!\n)\n\n+(?=• )", "\n", s)                      # a list hugs its items (no blank gaps)
     s = re.sub(r"\n{3,}", "\n\n", s)
     return s.strip()
 

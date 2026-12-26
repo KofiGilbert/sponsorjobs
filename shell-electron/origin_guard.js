@@ -128,19 +128,31 @@ const APP_DOCUMENT = /^\/api\/(?:cv\.(?:pdf|docx|png)|record\/\d+\/(?:cover_lett
 // tour opens it in the pane and runs the real Autofill on it. Exactly this one page.
 const TOUR_FORM = /^\/static\/tour\/apply-form\.html$/;
 
-// May openInPane load this address? Any http(s) page off the engine's origin; on it, only a
-// document the app made (or the tour's practice form).
-function paneMayOpen(url, server) {
-  const o = originOf(url);
-  if (!o) return false;
-  let engine = o === originOf(server);
+// The engine answers on every loopback name for its port.
+function isEngine(url, server) {
+  if (!originOf(url)) return false;
+  if (sameOrigin(url, server)) return true;
   try {
     const u = new URL(url), s = new URL(server);
-    // The engine answers on every loopback name for its port.
-    if (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && (u.port || "80") === (s.port || "80")) engine = true;
-    return !engine || APP_DOCUMENT.test(u.pathname) || TOUR_FORM.test(u.pathname);
+    return (/^127\.\d+\.\d+\.\d+$/.test(u.hostname) || /(^|\.)localhost\.?$/.test(u.hostname) || ["[::1]", "0.0.0.0"].includes(u.hostname)) && (u.port || "80") === (s.port || "80");
   } catch (e) { return false; }
 }
 
+// May openInPane load this address? Any http(s) page off the engine's origin; on it, only a
+// document the app made (or the tour's practice form).
+function paneMayOpen(url, server) {
+  if (!originOf(url)) return false;
+  if (!isEngine(url, server)) return true;
+  const path = new URL(url).pathname;
+  return APP_DOCUMENT.test(path) || TOUR_FORM.test(path);
+}
+
+// May a page in the pane (``from``) go to this address, by a link, a new window, a redirect or a
+// frame? A site never reaches the engine; the app's own document there may show another one.
+function pageMayOpen(url, server, from) {
+  if (!originOf(url)) return false;
+  return !isEngine(url, server) || (isEngine(from, server) && paneMayOpen(url, server));
+}
+
 module.exports = { originOf, sameOrigin, isFromApp, guardIpc, debugPort, sessionCookieName, sessionCookie,
-                   mediaAllowed, MEDIA_PERMISSIONS, TAVUS_ORIGIN, callRoomOrigin, paneMediaGrant, paneMayOpen };
+                   mediaAllowed, MEDIA_PERMISSIONS, TAVUS_ORIGIN, callRoomOrigin, paneMediaGrant, paneMayOpen, pageMayOpen, isEngine };

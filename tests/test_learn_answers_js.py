@@ -49,3 +49,11 @@ def test_the_shell_holds_the_page_while_the_app_fills_and_says_nothing():
         src = (ROOT / f).read_text(encoding="utf-8")
         assert "earlier answer" not in src and "Learned 1 answer" not in src, f
     assert "assist:learned" not in (ROOT / "shell-electron/guided.js").read_text(encoding="utf-8")
+
+
+@browser
+def test_only_what_the_person_set_is_kept_as_their_answer():
+    env = dict(os.environ, SJ_PLAYWRIGHT_DIR=str(_playwright_dir()))
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_learn_person_only.js")], capture_output=True,
+                         text=True, timeout=240, env=env)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout[-2000:] + out.stderr[-2000:]

@@ -40,6 +40,7 @@ const LETTER_MS = Number(process.env.SJ_AGENT_LETTER_MS) > 0 ? Number(process.en
 const { caps: fillCaps, fillOutcome, fillLogLine } = require("./fill_budget");
 const { paneGoneError } = require("./pane_guard");
 const { SENT_PROBE_JS, sentVerdict } = require("./sent_watch");
+const { ownPoint, ownFocus } = require("./own_target");
 const FILL_OVERALL_MS = Math.max(PANE_MS, fillCaps(process.env).overall);
 const FILL_MS = FILL_OVERALL_MS + Math.min(10000, Math.round(FILL_OVERALL_MS / 4));
 // A page with nothing to do on it (a skeleton, "Loading", no fields) for this long is a hang.
@@ -270,14 +271,15 @@ const dlog = (what, obj) => {
   } catch (e) { /* debugging only */ }
 };
 // The deterministic ready gate (section 14): why a view cannot be the review page, or "".
-function notReady(viewText) {
+// ``sendName``: the words of a button on this page the run refused to press as the one that sends.
+function notReady(viewText, sendName) {
   const t = String(viewText || "");
   if (/^\*?\[\d+\]<input type=password\b/m.test(t)) return "the page has a password box";
   const lines = t.split("\n").filter((ln) => /^\*?\[\d+\]</.test(ln));
   const name = (ln) => { const m = /^\*?\[\d+\]<(?:button|a|input)[^>]*>([^<]*)</.exec(ln); if (m) return m[1].trim();
                          const l = /label="((?:[^"\\]|\\.)*)"/.exec(ln); return l ? l[1] : ""; };
   const names = lines.map(name).filter(Boolean);
-  const hasSubmit = names.some((n) => SUBMIT_ANY_RE.test(n));
+  const hasSubmit = names.some((n) => SUBMIT_ANY_RE.test(n) || (!!sendName && n === sendName));
   const hasEmail = /^\*?\[\d+\]<input type=email\b/m.test(t);
   if (!hasSubmit && names.some((n) => SIGNIN_BTN_RE.test(n)) && hasEmail) return "the page is a sign-in or create-account form";
   if (!hasSubmit) return "the page shows no Submit control";
@@ -1086,7 +1088,7 @@ function createAgent(deps) {
     const cdp = deps.frames.electronCdp(wc.debugger);
     const close = () => { cdp.dispose(); release(); };
     try {
-      const ctxs = [];
+      let ctxs = [];
       for (const ctx of await deps.frames.crossOriginFrames(cdp)) {
         const d = await deps.applyDecision(ctx.url, "");
         if (!d.fill) continue;                              // a prohibited board's frame: hands off
@@ -1096,6 +1098,7 @@ function createAgent(deps) {
           ctxs.push(ctx);
         } catch (e) { /* the frame navigated away */ }
       }
+      if (ctxs.length && deps.frames.seenFrames) ctxs = await deps.frames.seenFrames(cdp, ctxs, (x) => wc.executeJavaScript(x, true));
       if (!ctxs.length) { close(); return null; }
       return { cdp, ctxs, close, eval: (ctx, expr) => guard(deps.frames.evalIn(cdp, ctx, expr), PANE_MS, "frame").catch(() => null) };
     } catch (e) { close(); return null; }
@@ -1143,7 +1146,8 @@ function createAgent(deps) {
   const TEXT_JS = (i) => `(() => { const el = window.TailorAgent.element(${i});
     return el ? String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().slice(0, 80) : ""; })()`;
   // The page's own reading of the element: its form's Submit, by type or by words (agent_view.js).
-  const FINAL_JS = (i) => `(() => { const T = window.TailorAgent; return T && T.finalSubmit && T.finalSubmit(${i}) ? "final-submit" : ""; })()`;
+  // ``held``: this application already holds answers, even when this page shows no field (a Review page).
+  const FINAL_JS = (i, held) => `(() => { const T = window.TailorAgent; return T && T.finalSubmit && T.finalSubmit(${i}, { held: ${!!held} }) ? "final-submit" : ""; })()`;
   // The upload goes into the chosen field's OWN box: the element itself, a file input inside it,
   // the label's control, or the one file input of its field group (up to three levels up, and
   // only while that group holds exactly one). Never "the page's first file input": once
@@ -1202,6 +1206,8 @@ function createAgent(deps) {
   // A real pointer and keyboard for the main frame, through CDP: Workday's prompt widgets and
   // other React controls ignore a programmatic value and a synthetic click, and honour what a
   // person's mouse and keys do. The in-page act() stays the fallback (and the frame path).
+  // each goes only to the page's own controls (own_target.js); otherwise the in-page act() does it
+  const ioOf = (wc) => ({ js: (e) => wc.executeJavaScript(e, true), send: (m, p) => cmd(wc.debugger, m, p) });
   async function realClick(wc, index) {
     const release = deps.acquireDebugger(wc);
     if (!release) return null;
@@ -1243,6 +1249,7 @@ function createAgent(deps) {
         return { x, y, w: b.width, h: b.height }; })()`, true);
       if (!r || !(r.w > 0 && r.h > 0)) return null;
       const dbg = wc.debugger;
+      if (!(await ownPoint(ioOf(wc), r.x, r.y))) return null;
       await cmd(dbg, "Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y });
       await cmd(dbg, "Input.dispatchMouseEvent", { type: "mousePressed", x: r.x, y: r.y, button: "left", clickCount: 1 });
       await cmd(dbg, "Input.dispatchMouseEvent", { type: "mouseReleased", x: r.x, y: r.y, button: "left", clickCount: 1 });
@@ -1278,9 +1285,11 @@ function createAgent(deps) {
       if (!at) return null;
       const dbg = wc.debugger;
       if (at.w > 0 && at.h > 0) {
+        if (!(await ownPoint(ioOf(wc), at.x, at.y))) return null;
         await cmd(dbg, "Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 });
         await cmd(dbg, "Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 });
       }
+      if (!(await ownFocus(ioOf(wc).js))) return null;
       for (const ch of digits) {
         await cmd(dbg, "Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
         await cmd(dbg, "Input.dispatchKeyEvent", { type: "keyUp", key: ch });
@@ -1310,7 +1319,9 @@ function createAgent(deps) {
         const P = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(P, "value").set.call(el, "");
         try { el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" })); } catch (e) {} })()`, true).catch(() => null);
+      let k = 0;
       for (const ch of String(text)) {
+        if (k++ % 8 === 0 && !(await ownFocus(ioOf(wc).js))) return null;
         await cmd(dbg, "Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
         await cmd(dbg, "Input.dispatchKeyEvent", { type: "keyUp", key: ch });
       }
@@ -1392,7 +1403,7 @@ function createAgent(deps) {
     const authBtn = !ctx && a.op === "click" && (authForm(v.text) || {}).button === a.index;
     if (!ctx && a.op === "click") {
       const label = await wc.executeJavaScript(TEXT_JS(a.index), true).catch(() => "");
-      const final = await wc.executeJavaScript(FINAL_JS(a.index), true).catch(() => "");
+      const final = await wc.executeJavaScript(FINAL_JS(a.index, a.held), true).catch(() => "");
       if (!authBtn && (submitWords(label) || final === "final-submit")) return { ok: false, note: "submit-guard" };
       // (2026-12-03, Tyson Foods' "Take Assessment") an assessment or test is the person's own to
       // take: never started, answered or sent for them
@@ -1498,8 +1509,8 @@ function createAgent(deps) {
     if (a.op === "click") {
       const label = await (ctx ? fr.eval(ctx, TEXT_JS(a.index))
                                : wc.executeJavaScript(TEXT_JS(a.index), true).catch(() => ""));
-      const final = await Promise.resolve(ctx ? fr.eval(ctx, FINAL_JS(a.index))
-                                              : wc.executeJavaScript(FINAL_JS(a.index), true)).catch(() => "");
+      const final = await Promise.resolve(ctx ? fr.eval(ctx, FINAL_JS(a.index, a.held))
+                                              : wc.executeJavaScript(FINAL_JS(a.index, a.held), true)).catch(() => "");
       if (!authBtn && (submitWords(label) || final === "final-submit")) return { ok: false, note: "submit-guard" };
       const social = socialRefused(label || lineName(line), v.text);
       if (social) return { ok: false, note: "refused: " + social };
@@ -2829,7 +2840,7 @@ function createAgent(deps) {
       const pageUrl = (extra && extra.pageUrl) || where();
       if (extra && extra.pageUrl) { extra = Object.assign({}, extra); delete extra.pageUrl; }
       parked.set(String(recordId), { epoch: paneEpoch, pageUrl, opts: Object.assign({}, opts, { resume: null, mode: "single", batchAt: null, expectSig: "", expectAnswers: null, expectLines: null }), kind,
-                                     state: { history, portals, portalNew, startedAt, runAnswers, runOrigins, knownSeen, eeoTried, terms, page, hosts: Array.from(hosts), adopted,
+                                     state: { history, portals, portalNew, startedAt, runAnswers, runOrigins, knownSeen, eeoTried, terms, holds, page, hosts: Array.from(hosts), adopted,
                                               plan, spent, checkedPages, await: awaitInfo, formReached, authOf } });
       if (kind === "captcha" || kind === "person") {
         await deps.postApp("/api/autoapply/agent/park", { record_id: recordId, kind, message, page_url: pageUrl, run: runOpts(opts), batch: quick }).catch(() => null);
@@ -3169,6 +3180,7 @@ function createAgent(deps) {
         await delay(400);
         await deps.waitPaneLoad();
         await settle(wc, before);
+        holds.start.add(pagePath(applyUrl));
       }
       pendingNudges.push("The person signed in to their own account on this site. Carry on with the application; never sign in, create an account or reset a password here.");
       history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(the person signed in)"], results: ["signed in; continue"] });
@@ -3249,6 +3261,16 @@ function createAgent(deps) {
     const mailOpened = new Set();        // hosts whose emailed link was opened this run
     const runUrls = new Set();           // every page this application has been on (back never leaves it)
     const stepSeen = new Map();          // page + actions -> times: the same step again is no progress
+    // (2026-12-25) Does the application hold answers by now? From the first field filled (by the walk,
+    // Autofill before this run, or a step) a button that would send or leave the form is the person's
+    // (agent_view.js sendsHeldForm), on a Review page with no field too. The pages seen before that
+    // (the job page) keep their Apply, also when the run opens the job again.
+    const holds = (S && S.holds) || { any: !!opts.held, start: new Set() };
+    const noteHeld = (u) => { holds.any = true; holds.start.delete(pagePath(u)); };
+    const heldOn = (u) => holds.any && !holds.start.has(pagePath(u));
+    // the page's own sending button in its words, once the run was refused it (any language)
+    const sendSeen = { path: "", name: "" };
+    const sendOn = (u) => (sendSeen.name && sendSeen.path === pagePath(u) ? sendSeen.name : "");
     let formReached = !!(S && S.formReached); // a page with fields of its own was seen: a closed-job check is moot
     let manualTaken = false;             // Workday's Apply Manually was taken by the shell (once per run)
     const phoneFixed = new Set();        // pages whose phone the shell retyped
@@ -3314,6 +3336,7 @@ function createAgent(deps) {
           await delay(400);
           await deps.waitPaneLoad();
           await settle(wc, before);
+          holds.start.add(pagePath(applyUrl));
           note = "opened the job again";
           if (name === "sign in again") pendingNudges.push("Sign in again with the saved account ({{portal_email}}, {{portal_password}}) when the site asks, then carry on.");
         } else if (name === "create account" || name === "reset password") {
@@ -3796,6 +3819,7 @@ function createAgent(deps) {
         pageHashes.push(pageHash);
         ladder.lastHash = pageHash.slice(0, 60);
         if (filled) { ladder.key = ""; }                      // progress: a new problem starts a fresh ladder
+        if (filled) noteHeld(url); else if (!holds.any && !insideView(v.text)) holds.start.add(pagePath(url));
         runUrls.add(url);
         curV = v;
         if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && !auth(hostOf(url)).guest && signinWall(v.text, url)) { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
@@ -4105,7 +4129,7 @@ function createAgent(deps) {
             view: v.text, filled_this_step: filled, left, nudges, blocker: sig.blocker || "",
             history: history.slice(-12), email_code: emailCode, answers: runAnswers,
             plan, observations: observations.splice(0), reflect, image, last_step: overBudget || step >= MAX_STEPS,
-            portal_new: portalNew.has(hostOf(url)),
+            portal_new: portalNew.has(hostOf(url)), send_button: sendOn(url),
             deferred: deferredOpen().map((d) => d.question), auto: quiet,
           }), STEP_BRAIN_MS, "brain");
         } catch (e) { if (e && e.stopped) throw e; reply = null; }
@@ -4190,7 +4214,7 @@ function createAgent(deps) {
         if (done && done.outcome === "ready_to_submit") {
           // (Section 14) Deterministic first: a sign-in page, a password box or a page with no
           // Submit control is never the review page, whatever the model said.
-          const no = notReady(v.text);
+          const no = notReady(v.text, sendOn(url));
           // (2026-11-18) "Ready" on a sign-in form whose button is called Submit: the shell signs
           // in itself with the saved account (twice at most per site), one attempt on the ladder.
           if (no && authForm(v.text) && portals.has(hostOf(url)) && auth(hostOf(url)).shellSignins < 2) {
@@ -4951,7 +4975,9 @@ function createAgent(deps) {
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
           narrate();
+          if (heldOn(url)) a.held = true;
           const r = await act(wc, fr, v, a, opts.resumePath || "");
+          if (r && r.ok && (FILL_OPS.has(a.op) || (a.op === "click" && /^\*?\[\d+\]<(radio|checkbox)\b/.test(viewLine(v.text, a.index)))) && !/^(portal_|email_code)/.test(String(a.placeholder || "")) && !isSigninView(v.text) && !isCreateView(v.text)) noteHeld(url);
           // (2026-12-14, The Home Depot) the same control pressed twice with nothing changed: never a
           // third press. Its own link (on the job page, a web page that is no sign-in, account,
           // payment page or LinkedIn) is loaded in the pane once; with none, the page is the person's.
@@ -5076,6 +5102,7 @@ function createAgent(deps) {
           }
           dlog("step " + step + " act " + (a.proof ? [a.op, a.index, "(answer)"].join("|") : h) + " ->", r && r.picked ? Object.assign({}, r, { picked: "(picked)" }) : r);
           if (!(r && r.ok)) { stepFailed = true; if (r && r.note === "submit-guard") { submitTried = true;
+            sendSeen.path = pagePath(url); sendSeen.name = v.frameOf.has(a.index) ? "" : lineName(viewLine(v.text, a.index));
             if (resend && opts.expectSig && reviewSig(v.text) !== opts.expectSig) {
               const why = refillChanged(ans, opts.expectAnswers, recordId);
               dlog("review page differs", JSON.stringify({ why: why || "(the same answers)", diff: opts.expectLines ? reviewDiff(opts.expectLines, reviewLines(v.text)) : "(no earlier lines kept)" }));
@@ -5531,6 +5558,10 @@ function createAgent(deps) {
       const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, label: (el.innerText || el.value || "").trim() };
     })()`, true).catch(() => null);
     if (!box) return { ok: false, reason: "no-submit-button" };
+    const release = deps.acquireDebugger(wc);
+    const own = !!release && await ownPoint(ioOf(wc), box.x, box.y);
+    if (release) release();
+    if (!own) return { ok: false, reason: "no-submit-button" };
     disarmReadyWatch();
     const zoom = wc.getZoomFactor ? wc.getZoomFactor() : 1;
     const x = Math.round(box.x * zoom), y = Math.round(box.y * zoom);
@@ -5892,6 +5923,8 @@ function socialRefused(label, viewText) {
 
 // The brain's tools the shell runs itself (section 12); the rest go to the page's act().
 const TOOL_OPS = new Set(["read_page", "find", "inspect", "list_options", "read_errors", "screenshot", "wait_for", "back", "reload", "reopen_job"]);
+// The steps that put an answer on the page.
+const FILL_OPS = new Set(["type", "select", "upload"]);
 // A click that moves on to the next page: the page check runs before it, once per page.
 const NEXT_RE = /^(next|continue|save (and|&) continue|save and proceed|proceed|review|next step|save)$/i;
 // (2026-12-03, Capital One) what a page that changed under a call says (the old document went with

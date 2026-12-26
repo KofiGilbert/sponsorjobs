@@ -475,6 +475,7 @@ async function walkRun(deps) {
       let w = await cjs(`window.TailorAutofill.walkTo(${q(ref)})`, 3000);
       if (!w || !w.ok) { done.add(ref); continue; }
       if (w.covered) return stopFor(w.covered);
+      if (w.unseen) { dbg("a box out of the person's sight: left alone"); done.add(ref); continue; }
       if (!c.top) {
         // a frame cannot tell whether its field is in the person's sight (the top page may be
         // scrolled away from the frame): measured from the top page, scrolled there when it is not

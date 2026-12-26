@@ -41,6 +41,11 @@ def test_main_js_never_allows_a_child_window():
     assert 'action: "allow", overrideBrowserWindowOptions: popupPolicy.childOptions(win)' in pane
     assert 'if (act === "child")' in pane and "appDriving: appDriving()" in pane
     assert "originGuard.sameOrigin(url, SERVER)" in pane and '"will-redirect"' in pane
+    # a page in the pane never opens the app's own address: a new window, a link, a redirect, a frame
+    assert "valid: originGuard.pageMayOpen(url, SERVER, wc.getURL())" in pane
+    for ev in ("will-navigate", "will-redirect"):
+        assert f'wc.on("{ev}", (e, url) => {{ onReturn(e, url); keepOut(e, url); }});' in pane
+    assert 'wc.on("will-frame-navigate", (e) => { if (!e.isMainFrame) keepOut(e, e.url); });' in pane
     app_win = MAIN[MAIN.index("win.webContents.setWindowOpenHandler("):]
     assert 'action: "allow"' not in app_win[:app_win.index("});")]
     pol = (ROOT / "shell-electron" / "popup_policy.js").read_text(encoding="utf-8")

@@ -68,7 +68,8 @@ async function crossOriginFrames(cdp) {
 
     const top = await cdp.send("Page.getFrameTree", {});
     await walk(undefined, top && top.frameTree, null);
-    for (const sid of iframeSessions) {
+    // the frames attached before this look too (frameSessions): they are announced only once
+    for (const sid of new Set([...(cdp.frameSessions ? cdp.frameSessions() : []), ...iframeSessions])) {
       try {
         const t = await cdp.send("Page.getFrameTree", {}, sid);
         // An out-of-process frame is cross-site to its parent by construction.
@@ -179,6 +180,28 @@ async function tagOwner(cdp, ctx) {
   return false;
 }
 
+// (2026-12-25) The frames the person can see, of those opened (the engine in each): one drawn out of
+// sight on the page around it (autofill_core.js outOfSight), or inside one that is, is not theirs to
+// have filled. ``topJs(expr)`` runs in the top page, where the engine is too.
+async function seenFrames(cdp, ctxs, topJs) {
+  const around = new Map(), hidden = new Set();
+  for (const ctx of ctxs) {
+    const ask = "window.TailorAutofill && window.TailorAutofill.frameUnseen ? window.TailorAutofill.frameUnseen(" + JSON.stringify(ctx.prefix) + ") : null";
+    await tagOwner(cdp, ctx);
+    let un = await Promise.resolve(topJs(ask)).catch(() => null);
+    for (const o of ctxs) {                          // a frame inside another one's page
+      if (un === true || un === false) break;
+      if (o === ctx) continue;
+      if (o.sessionId && o.sessionId !== ctx.sessionId) await tagOwner(cdp, Object.assign({}, ctx, { sessionId: o.sessionId })).catch(() => false);
+      un = await evalIn(cdp, o, ask).catch(() => null);
+      if (un === true || un === false) around.set(ctx, o);
+    }
+    if (un === true) hidden.add(ctx);
+  }
+  const out = (c, n) => hidden.has(c) || (n < 20 && around.has(c) && out(around.get(c), n + 1));
+  return ctxs.filter((c) => !out(c, 0));
+}
+
 // The pointer's overlay in the frame (for its site-window checks), its moves relayed to the shell.
 async function injectPointerRelay(cdp, ctx, pointerSource) {
   const has = await evalIn(cdp, ctx, "(() => { const d = Object.getOwnPropertyDescriptor(window, 'TailorPointer'); return !!(d && d.value); })()");
@@ -249,8 +272,26 @@ function withLimit(p, ms, method) {
   return Promise.race([Promise.resolve(p), late]).finally(() => clearTimeout(t));
 }
 
+// (2026-12-25) The sessions of the frames in their own process, kept for as long as the debugger is
+// attached. The browser announces such a frame once, when it appears: while the frames of one
+// application stayed held for the person (main.js holdGuideFrames), the next application's frame
+// appeared with nobody listening, was never found, and its form stayed empty.
+const _frameSessions = new WeakMap();
+function frameSessionsOf(dbg) {
+  let live = _frameSessions.get(dbg);
+  if (live) return live;
+  _frameSessions.set(dbg, live = new Set());
+  dbg.on("message", (_e, method, params) => {
+    if (method === "Target.attachedToTarget" && params && params.targetInfo && params.targetInfo.type === "iframe") live.add(params.sessionId);
+    else if (method === "Target.detachedFromTarget" && params) live.delete(params.sessionId);
+  });
+  dbg.on("detach", () => live.clear());
+  return live;
+}
+
 // Electron's webContents.debugger as the adapter above.
 function electronCdp(dbg, limits) {
+  const sessions = frameSessionsOf(dbg);
   const fns = new Set();
   const relay = (_e, method, params, sessionId) => { for (const fn of fns) fn(method, params, sessionId); };
   dbg.on("message", relay);
@@ -263,9 +304,10 @@ function electronCdp(dbg, limits) {
     },
     on: (fn) => fns.add(fn),
     off: (fn) => fns.delete(fn),
+    frameSessions: () => [...sessions],
     dispose: () => { try { dbg.removeListener("message", relay); } catch (e) { /* gone */ } },
   };
 }
 
 module.exports = { WORLD, crossOriginFrames, evalIn, injectEngine, injectAgentView, uploadInFrame, routeOps,
-                   prefixFor, electronCdp, cdpLimit, withLimit, CDP_MS, CDP_AWAIT_MS, originOf, tagOwner, injectPointerRelay, walkContexts, reopenFrame, axTagRequired };
+                   prefixFor, electronCdp, cdpLimit, withLimit, CDP_MS, CDP_AWAIT_MS, originOf, tagOwner, seenFrames, injectPointerRelay, walkContexts, reopenFrame, axTagRequired };

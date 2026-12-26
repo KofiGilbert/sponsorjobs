@@ -955,14 +955,15 @@ _SIGNIN_BTN = re.compile(r"^(sign ?in|log ?in|create (an )?account|sign ?up|regi
 _SUBMIT_ANY = re.compile(r"\bsubmit\b|\bsend application\b|\breview and submit\b|\bcomplete application\b", re.I)
 
 
-def not_ready(view: str, lines: dict | None = None) -> str:
-    """Why this view cannot be handed over at Submit, or "" when it can."""
+def not_ready(view: str, lines: dict | None = None, send_button: str = "") -> str:
+    """Why this view cannot be handed over at Submit, or "" when it can. ``send_button``: the words of
+    the button on this page the shell refused to press as the one that sends (any language)."""
     text = str(view or "")
     if re.search(r"^\*?\[\d+\]<input type=password\b", text, re.M):
         return "the page has a password box"
     lines = lines if lines is not None else view_lines(text)
     names = [_line_name(ln) for ln in lines.values()]
-    has_submit = any(_SUBMIT_ANY.search(n) for n in names if n)
+    has_submit = any(_SUBMIT_ANY.search(n) or n == send_button for n in names if n)
     has_email = bool(re.search(r"^\*?\[\d+\]<input type=email\b", text, re.M))
     if not has_submit and has_email and any(_SIGNIN_BTN.match(n) for n in names if n):
         return "the page is a sign-in or create-account form"
@@ -1127,7 +1128,7 @@ def step(req: dict, llm, applicant: dict, portal: dict | None = None, *, placeho
             out.update({"fatal": fatal, "message": unavailable_message(fatal)})
         return out
     if reply.get("done") and reply["done"].get("outcome") == "ready_to_submit":
-        why = not_ready(req.get("view") or "", lines)
+        why = not_ready(req.get("view") or "", lines, str(req.get("send_button") or ""))
         if why:                                  # the gate, before anything else
             return {"ok": True, "memory": reply["memory"], "evaluation": reply["evaluation"], "summary": "",
                     "plan": reply.get("plan") or [], "actions": [], "done": None, "notes": ["ready_to_submit refused: " + why],

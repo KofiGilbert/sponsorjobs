@@ -5849,14 +5849,17 @@ def _guess_company_domain(company: str, host: str = "", path: str = "") -> str:
 def _domain_is_its_own_site(domain: str) -> bool:
     """True when https://domain answers as ITSELF: it does not redirect to another registrable
     domain (umbrella.com -> umbrella.cisco.com) and is not a for-sale parking page. Used before
-    the favicon fallback, which would otherwise show whatever site the domain points at."""
+    the favicon fallback, which would otherwise show whatever site the domain points at. Only public
+    addresses are asked, redirects included (sourcing/netguard.py)."""
     import urllib.error
     import urllib.request
+
+    from sourcing import netguard
     req = urllib.request.Request("https://" + domain + "/",
                                  headers={"User-Agent": "resume-agent/1.0 (job board logos)"})
     body = b""
     try:
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with netguard.open_public(req, timeout=6) as r:
             final = r.geturl()
             body = r.read(65536)
     except urllib.error.HTTPError as e:              # a 403 from a bot wall still names the site
@@ -8922,7 +8925,7 @@ def _legal_facts(lib=None) -> tuple[str, list]:
     return " ".join(parts), bg
 
 
-def _legal_pick(question: str, options, lib=None, company: str = "", worked_here=None):
+def _legal_pick(question: str, options, lib=None, company: str = "", worked_here=None, job_country: str = "US"):
     """(value, origin) for a choice question the engine's rules left open, when the saved work
     authorization or a saved background answer settles it by meaning (autoapply/legalai.py).
     (2026-12-14, Primerica: "Are you an active or former Primerica Agent?") a question that names
@@ -8942,7 +8945,8 @@ def _legal_pick(question: str, options, lib=None, company: str = "", worked_here
         if history_no:
             history = (f"{company} appears in none of the person's jobs on their resume and saved profile; nothing "
                        f"saved says they had any other role with {company}.")
-    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth(), history=history, history_no=history_no)
+    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth(), history=history, history_no=history_no,
+                             job_country=job_country)
     if not v:
         return None
     if topic == "employer_history":
@@ -9066,12 +9070,15 @@ def autofill_email_step():
 @app.post("/api/autoapply/background/capture")
 @_guard
 def autoapply_background_capture():
-    """(2026-11-26) The person submitted a form: the shell sends what its choice questions held just
-    before the submit ({record_id, url, items: [{question, value, options}]}). Each one the model
+    """(2026-11-26) The person submitted a form: the shell sends what they chose in its choice
+    questions ({record_id, url, items: [{question, value, options}]}). Each one the model
     reads as a background question (autoapply/legalai.py) is saved as the person's own answer,
     "Background: <question>", so a later form with the same meaning is answered from it (unless
-    they asked to be asked every time). Never a guess: only what was on the page they sent."""
-    from autoapply import legalai
+    they asked to be asked every time). Never a guess: only what was on the page they sent. It
+    never replaces a different answer they saved: that one waits for their yes on the memory page
+    (applicant/learned.py hold)."""
+    from applicant import learned
+    from autoapply import answers, legalai
     b = request.json or {}
     items = [it for it in (b.get("items") or [])[:60] if isinstance(it, dict)]
     saved = 0
@@ -9084,7 +9091,16 @@ def autoapply_background_capture():
                 continue
             if legalai.topic(q, opts) != "background":
                 continue
-            lib.save(legalai.BG_PREFIX + q[:300], v, "you")
+            q = legalai.BG_PREFIX + q[:300]
+            cur = lib.get_key(answers.normalize(q)) or {}
+            had = str(cur.get("answer") or "").strip()
+            if had and cur.get("source") == "you":
+                if had != v:
+                    url = str(b.get("url") or "")
+                    learned.hold(getattr(lib, "store", None), q, v, ref=learned.ref_for(learned.site_of(url), ""),
+                                 site=learned.site_of(url), why="replaces")
+                continue
+            lib.save(q, v, "you")
             saved += 1
     finally:
         lib.close()
@@ -17555,7 +17571,7 @@ def autoapply_plan():
                     res.suggest[f.ref] = got[1]
                 continue                                 # (2026-12-11) saved-answers-only: the person's
             if f.options and (f.type or "").lower() in ("select", "radio", "combobox"):
-                got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here)
+                got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here, ctx.job_country)
                 if got:
                     res.left.remove(f)
                     res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin=got[1], sensitive=True))
@@ -17566,7 +17582,7 @@ def autoapply_plan():
             from autoapply.planner import names_company as _names_co
             for f in list(res.rest):
                 if f.options and (f.type or "").lower() in ("select", "radio", "combobox") and _names_co(f.label, company):
-                    got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here)
+                    got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here, ctx.job_country)
                     if got:
                         res.rest.remove(f)
                         res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin=got[1], sensitive=True))
@@ -18683,7 +18699,7 @@ def autoapply_agent_ask():
                 if k:
                     it["answer"], it["origin"] = k
                 elif it["page_options"] and not _QC.saved_only(it["question"], it["page_options"]):
-                    k = _legal_pick(it["question"], it["page_options"], lib)
+                    k = _legal_pick(it["question"], it["page_options"], lib, job_country=country)
                     if k:
                         it["answer"], it["origin"] = k
             # Before anything is asked: what the person's saved facts answer (one call per page,
@@ -20333,7 +20349,7 @@ def autoapply_agent_step():
         "plan": b.get("plan") or [], "observations": b.get("observations") or [],
         "nudges": [str(n)[:300] for n in (b.get("nudges") or []) if str(n).strip()][:4],
         "reflect": b.get("reflect") if isinstance(b.get("reflect"), dict) else None,
-        "last_step": bool(b.get("last_step")), "image": image,
+        "last_step": bool(b.get("last_step")), "send_button": str(b.get("send_button") or "")[:80], "image": image,
         "portal": {"account": bool(portal), "new": bool(b.get("portal_new"))},
         # (2026-11-19) an Auto run: nobody to ask, so an unknown is a flagged best guess (autoapply/guess.py)
         "auto": bool(b.get("auto")),

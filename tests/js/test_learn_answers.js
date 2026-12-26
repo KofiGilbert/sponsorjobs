@@ -49,8 +49,8 @@ async function main() {
     // the person: a handed-over text box, a list, a react-select list, a correction, a click only
     await page.click("#shift_len");
     await page.keyboard.type("8 hours");
-    await page.click("#shift");
-    await page.selectOption("#shift", "Night");
+    await page.focus("#shift");
+    await page.keyboard.type("Night");              // a real choice (selectOption is a script's)
     await page.click("#team .select__control");
     await page.click("#team .select__option >> text=Platform");
     await page.click("#heard", { clickCount: 3 });

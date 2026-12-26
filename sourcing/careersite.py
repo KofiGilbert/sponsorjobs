@@ -40,7 +40,7 @@ from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree as ET
 
 from . import careersite_readers as readers
-from .ats import _job, html_to_text
+from .ats import _job, html_to_text, ld_json_blocks
 
 SOURCE = "careersite"
 UA = "SponsorJobsBot/1.0 (+https://sponsorjobs.ai; jobs crawler, obeys robots.txt)"
@@ -433,7 +433,7 @@ def job_urls(host: Host, *, max_urls: int = DEFAULT_MAX_URLS, log=None) -> list[
 # JobPosting JSON-LD
 # ----------------------------------------------------------------------------------------- #
 
-_LD = re.compile(r"<script[^>]+type\s*=\s*[\"']application/ld\+json[\"'][^>]*>(.*?)</script>", re.I | re.S)
+_LD_TAG = re.compile(r"type\s*=\s*[\"']application/ld\+json[\"']", re.I)
 
 
 def _as_list(v) -> list:
@@ -464,7 +464,7 @@ def extract_jobposting(page_html: str) -> dict | None:
 def jobpostings_ld(page_html: str, first: bool = False) -> list[dict]:
     """Every schema.org JobPosting object in a page's JSON-LD blocks, in page order."""
     out = []
-    for block in _LD.findall(page_html or ""):
+    for block in ld_json_blocks(page_html, _LD_TAG):
         doc = None
         # Raw first: a description holding escaped markup (Accenture: &quot; inside a JSON
         # string) breaks once unescaped. Unescaped second, for sites that entity-encode the block.

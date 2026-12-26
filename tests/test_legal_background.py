@@ -135,6 +135,21 @@ def test_background_answers_are_saved_on_submit_shown_and_edited(client):
     assert page["background"] == []
 
 
+def test_a_submitted_answer_never_replaces_a_saved_one(client):
+    A, c = client
+    legalai.configure(A._DATA / "legal.json", model=Model(lambda u: "background", 0))
+    send = lambda v: c.post("/api/autoapply/background/capture", json={"url": "https://x.test/apply", "items": [
+        {"question": FELONY, "value": v, "options": ["Yes", "No"]}]}).get_json()
+    assert send("No") == {"ok": True, "saved": 1}
+    assert send("No") == {"ok": True, "saved": 0}        # the same answer: nothing new
+    assert send("Yes") == {"ok": True, "saved": 0}       # another one waits for their yes
+    assert A._legal_facts()[1] == [(FELONY, "No")]
+    from applicant import learned
+    st = A._brain()
+    if st is not None:
+        assert [(p["value"], p["why"]) for p in learned.pending(st)] == [("Yes", "replaces")]
+
+
 def test_always_ask_me_keeps_the_saved_background_answers_out(client):
     A, c = client
     lib = A._answer_lib()
@@ -184,3 +199,101 @@ def test_a_background_pick_must_rest_on_a_saved_answer_about_the_same_subject(mo
     assert legalai.pick(FELONY, ["Yes", "No"], "", saved)[0] is None
     model("background", 2, basis=None)
     assert legalai.pick(FELONY, ["Yes", "No"], "", [("Have you been convicted of a felony?", "No")])[0] is None
+
+
+# ------------------------------------------- the question's own words name the fact it is answered from
+CITIZEN = "Do you hold U.S. citizenship by birth or naturalization?"
+CITIZEN_WA = {"countries": {"US": {"status": "us_citizen"}}}
+GREEN_WA = {"countries": {"US": {"status": "green_card"}}}
+YN = ["Yes", "No"]
+
+
+def _wa_pick(model, question, pick, kind, wa=OPT, options=None, **kw):
+    legalai.configure(None, model=model("work_authorization", pick, kind=kind))      # nothing cached between picks
+    return legalai.pick(question, options or YN, "In the US: F-1 student on OPT.", [], wa=wa, **kw)[0]
+
+
+@pytest.mark.parametrize("question, kind", [
+    (CITIZEN, "authorized"), (CITIZEN, "sponsor_future"),
+    ("Do you have a green card?", "authorized"), ("Are you a lawful permanent resident?", "sponsor_any"),
+    ("Is employer sponsorship something you would need later on?", "authorized"),
+    ("\u00bfEs usted ciudadano de los Estados Unidos?", "authorized"),
+    ("Do you possess clearance to begin?", "authorized"),              # names no such fact
+])
+def test_the_named_fact_must_be_the_one_the_question_asks(model, question, kind):
+    assert _wa_pick(model, question, 1, kind) is None
+
+
+def test_the_matching_fact_still_answers(model):
+    assert _wa_pick(model, CITIZEN, 2, "citizen") == "No"
+    assert _wa_pick(model, CITIZEN, 1, "citizen", wa=CITIZEN_WA) == "Yes"
+    assert _wa_pick(model, CITIZEN, 1, "citizen", wa=GREEN_WA) is None
+    assert _wa_pick(model, "Do you have a green card?", 1, "pr", wa=GREEN_WA) == "Yes"
+    assert _wa_pick(model, "Is employer sponsorship something you would need later on?", 1, "sponsor_future") == "Yes"
+    assert _wa_pick(model, "Would a U.S. employer have to sponsor you at present?", 2, "sponsor_now") == "No"
+    assert _wa_pick(model, "Tell us your immigration situation", 1, "status", options=["F-1 (OPT/CPT)", "H-1B"]) == "F-1 (OPT/CPT)"
+
+
+@pytest.mark.parametrize("question, pick, kind", [
+    ("Are you not a U.S. citizen?", 2, "citizen"),                      # asked the other way round
+    ("Is your spouse a U.S. citizen?", 2, "citizen"),                   # someone else
+    ("Have you ever been a U.S. citizen?", 2, "citizen"),               # another time
+    ("Have you applied for U.S. citizenship?", 2, "citizen"),
+    ("Would you need sponsorship at present?", 1, "sponsor_future"),    # now, not later
+    ("Are you a U.S. citizen or in need of sponsorship?", 2, "citizen"),  # two facts in one
+])
+def test_a_question_the_fact_does_not_settle_is_left(model, question, pick, kind):
+    assert _wa_pick(model, question, pick, kind) is None
+
+
+def test_an_option_that_states_another_fact_is_not_used(model):
+    opts = ["I am a U.S. citizen", "I am authorized to work"]
+    assert _wa_pick(model, "Which describes your right to work in the US?", 1, "authorized", options=opts) is None
+    assert _wa_pick(model, "Which describes your right to work in the US?", 2, "authorized", options=opts) == opts[1]
+
+
+def test_a_legal_question_is_never_answered_from_the_work_history(model):
+    for q in ("Are you authorized to work for Acme?", "Have you been convicted of a crime against Acme?"):
+        model("employer_history", 2)
+        assert legalai.pick(q, YN, "", [], wa=OPT, history="Acme appears in none of the jobs", history_no=True)[0] is None
+
+
+@pytest.mark.parametrize("question, saved", [
+    ("Have you ever been convicted of a felony?", "Have you ever been convicted of a misdemeanor?"),
+    ("Have you ever been convicted of a misdemeanor?", "Have you ever been convicted of a felony?"),
+    ("Have you ever been convicted of a felony or misdemeanor?", "Have you ever been convicted of a felony?"),
+    ("Have you ever been convicted of a felony?", "Have you ever been arrested for or charged with a felony?"),
+    ("Have you ever been convicted of a crime?", "Have you ever been convicted of a misdemeanor?"),
+    ("Have you ever been convicted of a felony?", "Have you been convicted of a felony in the last 7 years?"),
+    ("Can you certify that you have not been convicted of a felony?", "Have you ever been convicted of a felony?"),
+    ("Are you prohibited from possessing a firearm?", "Are you legally able to possess a firearm?"),
+    ("Has anyone in your household been convicted of a felony?", "Have you ever been convicted of a felony?"),
+    ("Have you been discharged from a previous employer?", "Have you been discharged from the military?"),
+])
+def test_a_saved_background_answer_only_answers_the_same_kind_of_question(model, question, saved):
+    model("background", 2)
+    assert legalai.pick(question, YN, "", [(saved, "No")])[0] is None
+
+
+@pytest.mark.parametrize("question, saved", [
+    ("Have you ever been convicted of a felony offence?", FELONY),
+    ("Have you been convicted of a felony in the past seven (7) years?", "Were you convicted of a felony in the last 7 years?"),
+    ("Have you been convicted of a felony in the last 7 years?", "Have you ever been convicted of a felony?"),   # never: not then either
+    ("Are you a fugitive from justice?", "Are you now a fugitive from justice?"),
+    ("Are you prohibited from possessing a firearm?", "Are you barred from having a firearm?"),
+])
+def test_a_saved_background_answer_answers_the_same_question_in_other_words(model, question, saved):
+    model("background", 2)
+    assert legalai.pick(question, YN, "", [(saved, "No")])[0] == "No"
+
+
+def test_a_yes_at_any_time_says_nothing_about_a_shorter_time(model):
+    model("background", 1)
+    assert legalai.pick("Have you been convicted of a felony in the last 7 years?", YN, "",
+                        [("Have you ever been convicted of a felony?", "Yes")])[0] is None
+
+
+def test_the_jobs_country_decides_when_the_question_names_none(model):
+    q = "Do you hold citizenship here?"
+    assert _wa_pick(model, q, 1, "citizen", wa=CITIZEN_WA) == "Yes"
+    assert _wa_pick(model, q, 1, "citizen", wa=CITIZEN_WA, job_country="CA") is None

@@ -146,6 +146,7 @@ def test_favicon_fallback_needs_the_domain_to_be_its_own_site(dom, monkeypatch):
 
     import urllib.request
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr("sourcing.netguard.open_public", fake_urlopen)
     assert A._fetch_logo("umbrella.com") == (None, None)
     assert not any("duckduckgo" in u for u in asked)
     assert A._fetch_logo("parked.com") == (None, None)
@@ -153,6 +154,48 @@ def test_favicon_fallback_needs_the_domain_to_be_its_own_site(dom, monkeypatch):
     asked.clear()
     assert A._fetch_logo("cisco.com") == (b"I" * 500, "image/x-icon")   # curated: no probe
     assert "https://cisco.com/" not in asked
+
+
+def test_the_own_site_check_asks_public_addresses_only(dom, monkeypatch):
+    """The first address and every redirect go through sourcing/netguard.py."""
+    import io
+    import socket
+    import urllib.request
+
+    import ui.app as A
+    from sourcing import netguard
+    reached = []
+
+    class _Sock(socket.socket):
+        def connect(self, addr):
+            reached.append(addr[0])
+            raise OSError("no network in this test")
+    monkeypatch.setattr(socket, "socket", _Sock)
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda host, port, *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.10", port))])
+    assert A._domain_is_its_own_site("made-up-company.com") is False
+    assert reached == []                                     # a name on the local network: not asked
+
+    asked = []
+
+    def answer(self, req):
+        asked.append(req.full_url)
+        import email.message
+        h = email.message.Message()
+        to = {"https://a-made-up.com/": "http://192.168.1.10/", "https://b-made-up.com/": "ftp://files.b-made-up.com/",
+              "https://c-made-up.com/": "https://www.c-made-up.com/"}.get(req.full_url)
+        if to:
+            h["Location"] = to
+        r = urllib.request.addinfourl(io.BytesIO(b"<title>Home</title>"), h, req.full_url, 302 if to else 200)
+        r.msg = "x"
+        return r
+    monkeypatch.setattr(netguard._PublicHTTPSHandler, "https_open", answer)
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", answer)
+    assert A._domain_is_its_own_site("a-made-up.com") is False
+    assert A._domain_is_its_own_site("b-made-up.com") is False
+    assert reached == []
+    assert A._domain_is_its_own_site("c-made-up.com") is True   # an ordinary redirect still works
+    assert asked[-1] == "https://www.c-made-up.com/"
 
 
 def test_logo_route_passes_the_host(dom, monkeypatch):

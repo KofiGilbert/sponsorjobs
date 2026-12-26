@@ -30,7 +30,7 @@ const PRELUDE = "(() => { for (const n of " + JSON.stringify(OWN_NAMES) + ") { "
   + "{ value: undefined, writable: true, configurable: true, enumerable: false }); } })(); void 0;\n";
 
 // The key on the engine's console lines (learn, snapshot, needs). Random per run of the app; it
-// is handed to the engine inside WORLD_ID (engineSuffix) and never written to the page.
+// is handed to the engine inside WORLD_ID (engineSource) and never written to the page.
 const CHANNEL = crypto.randomBytes(16).toString("hex");
 
 function run(wc, code, gesture) {
@@ -44,10 +44,23 @@ function bind(wc) {
   return wc;
 }
 
-// Appended to the engine's source wherever the shell loads it (the top page and its frames).
-function engineSuffix() {
-  return "\n;(() => { const T = window.TailorAutofill; if (T && T.setChannel) T.setChannel(" + JSON.stringify(CHANNEL) + "); })();\n";
+// The engine the shell loaded, marked: a fixed property of the world's window, under a name made
+// from this run's key, holds the engine itself. OURS_JS answers true only for that engine; an
+// object of that name put there by anything else is not it.
+const MARK = "__sj_" + crypto.createHash("sha256").update(CHANNEL).digest("hex").slice(0, 32);
+const OURS_JS = "(() => { const o = Object.getOwnPropertyDescriptor(window, 'TailorAutofill'), m = Object.getOwnPropertyDescriptor(window, " + JSON.stringify(MARK) + "); "
+  + "return !!(o && o.value && m && !m.configurable && !m.writable && m.value === o.value); })()";
+
+// The engine's source as the shell loads it (the top page and its frames): something else of the
+// engine's name stops it, the engine already there stays, and a new one is marked and gets the key.
+function engineSource(core) {
+  return "if (!" + OURS_JS + ") {\n(() => { const o = Object.getOwnPropertyDescriptor(window, 'TailorAutofill'); if (o && (o.value || o.get || o.set)) throw new Error('another TailorAutofill is here'); })();\n"
+    + core + "\n;(() => { const o = Object.getOwnPropertyDescriptor(window, 'TailorAutofill'), T = o && o.value; if (!T) return; "
+    + "Object.defineProperty(window, " + JSON.stringify(MARK) + ", { value: T }); if (T.setChannel) T.setChannel(" + JSON.stringify(CHANNEL) + "); })();\n}\n";
 }
+// An expression that hands the engine the person's saved details: null, and nothing handed over,
+// when the engine there is not the shell's own.
+function handOver(expr) { return OURS_JS + " ? (" + expr + ") : null"; }
 
 // A console line of the engine, by kind ("learn", "snapshot", "needs"): its payload text when it
 // carries the key, else null. A page can write any console line; it cannot write this key.
@@ -99,4 +112,4 @@ async function evaluate(wc, params) {
   } finally { cdp.dispose(); }
 }
 
-module.exports = { WORLD_ID, CHANNEL, bind, run, said, engineSuffix, worldContext, evaluate, OWN_NAMES };
+module.exports = { WORLD_ID, CHANNEL, bind, run, said, engineSource, handOver, worldContext, evaluate, OWN_NAMES };

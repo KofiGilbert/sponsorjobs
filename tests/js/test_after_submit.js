@@ -12,6 +12,7 @@
 //     ui/static/pane_sync.js), and a pane coming into view always has its size override cleared.
 // Everyone and every site here is made up.
 "use strict";
+const ownButton = require("./own_button.js");
 const os = require("os");
 const fs = require("fs");
 const path = require("path");
@@ -111,6 +112,7 @@ function fakePane(P) {
     listeners: (ev) => (handlers[ev] || []).length,
     navigationHistory: { canGoBack: () => false, goBack: () => {}, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: P.url }) },
     sendInputEvent: (ev) => { if (ev.type === "mouseUp") { P.clicks.push(P.url); P.url = DONE; P.page = "done"; } },
+    debugger: ownButton.debugger,
     executeJavaScript: async (expr) => {
       if (expr.includes("__sjSubmitWatch")) {
         P.probes++;
@@ -122,6 +124,8 @@ function fakePane(P) {
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
       if (expr.includes("__tailorQuiet.at")) return "5000|complete";
       if (expr.includes("pageSignature")) return P.page === "review" ? { labels: ["review"] } : { success: true };
+      if (ownButton.hit(expr)) return ownButton.hit(expr);
+      if (expr.includes("submitButton()")) P.atSend = true;
       if (expr.includes("submitButton()")) return { x: 100, y: 100, label: "Submit" };
       if (expr.includes("termsItems")) return [];
       if (expr.includes("crossOriginFrames")) return 0;
@@ -150,7 +154,7 @@ function setup(o) {
     autofillCore: () => "", agentViewSource: () => "",
     runAutoApplyOnPane: async () => ({ ok: true, filled: (o.fills || []).length, left: [], answers: o.fills || [] }),
     sendProgress: (info) => progress.push(JSON.parse(JSON.stringify(info))),
-    acquireDebugger: () => null, frames: {},
+    acquireDebugger: ownButton.acquire(P), frames: {},
     applyDecision: async () => ({ fill: true, click_submit: false }),
     stopSuccessWatch: () => { stoppedWatch.n++; },
     isNewPage: () => true, attachResume: async () => false,

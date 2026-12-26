@@ -19,7 +19,7 @@ def test_force_only_skips_the_cover_check_never_the_guards():
     body = VIEW[VIEW.index("async function doClick(el, opts)"):VIEW.index("function pickResult(")]
     assert body.index('note: "submit-guard"') < body.index("opts && opts.force ? null : covered(target)")
     assert body.index("policyLink(el)") < body.index("opts && opts.force")
-    assert 'if (op === "click") return await doClick(el, { force: !!action.force, plain: !!action.plain });' in VIEW
+    assert 'if (op === "click") return await doClick(el, { force: !!action.force, plain: !!action.plain, held: !!action.held });' in VIEW
 
 
 def test_custom_apply_retries_with_a_real_pointer_only_after_no_visible_change():

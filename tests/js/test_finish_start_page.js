@@ -113,6 +113,24 @@ const FINISH = { url: URL1, company: "Acme", lane: "assisted", autonomous: true,
     const s = await run("https://accounts.google.com/signin/v2", URL1);
     assert(steps(s.posts).length === 0 && s.r.reason !== "left-site", "Google sign-in: the person's " + JSON.stringify(s.r));
   }
+  // ---- a finish on a form Autofill filled tells the page so with each press (the page then leaves
+  // a button that would send the form to the person); on the job page the press is as before
+  {
+    const press = async (opts) => {
+      const review = "Review\n[9]<button>Postuler</button>";
+      const s = setup(review, (Pp, b, all) => (steps(all).length >= 2 ? READY : ok([{ op: "click", index: 9 }])));
+      await s.agent.run(22, Object.assign({}, FINISH, opts));
+      const first = s.P.acts.find((x) => /"op":"click","index":9/.test(x)) || "";
+      return { held: /"held":true/.test(first), pressed: !!first };
+    };
+    const a = await press({ held: true }), b = await press({});
+    assert(a.pressed && a.held, "a filled form: the press says so " + JSON.stringify(a));
+    assert(b.pressed && !b.held, "the job page: a plain press " + JSON.stringify(b));
+    // the page refused the button: with it named, the page counts as ready for the person
+    const A0 = require(path.join(__dirname, "..", "..", "shell-electron", "agent.js"));
+    const v = "Review\n[9]<button>Postuler</button>";
+    assert(A0.notReady(v) && !A0.notReady(v, "Postuler") && A0.notReady(v, "Envoyer"), "ready on a page whose send button is in another language");
+  }
   // ---- the same employer under another of its names (Amazon's atoz-login.amazon.work) ----------
   const A = require(path.join(__dirname, "..", "..", "shell-electron", "agent.js"));
   const se = A.sameEmployer;

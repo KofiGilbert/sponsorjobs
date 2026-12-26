@@ -171,6 +171,7 @@ def _sources(monkeypatch, *, fh=None, apistemic=None, ddg=None, calls=None, own_
             return own_site(url)
         raise AssertionError(f"unexpected request {url}")
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr("sourcing.netguard.open_public", urlopen)
 
 
 def test_a_real_website_is_asked_first_and_counts_as_trusted(A, monkeypatch):

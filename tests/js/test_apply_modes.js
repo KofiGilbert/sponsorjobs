@@ -10,6 +10,7 @@
 //  3. SEND ALL: every ready application goes through the same Send as the bar's, one at a time,
 //     as the person's own send, and a captcha stops the list.
 "use strict";
+const ownButton = require("./own_button.js");
 const os = require("os");
 const fs = require("fs");
 const path = require("path");
@@ -33,6 +34,7 @@ function fakePane(P) {
     reload: () => {}, getZoomFactor: () => 1,
     navigationHistory: { canGoBack: () => false, goBack: () => {}, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: P.url }) },
     sendInputEvent: (ev) => { if (ev.type === "mouseUp") { P.clicks.push(P.url); if (!P.captchaOn(P.url)) P.sent.add(P.url); } },
+    debugger: ownButton.debugger,
     executeJavaScript: async (expr) => {
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
       if (expr.includes("__tailorQuiet.at")) return "5000|complete";
@@ -40,6 +42,8 @@ function fakePane(P) {
         if (P.clicks.includes(P.url) && P.captchaOn(P.url)) return { blocker: "captcha" };
         return P.sent.has(P.url) ? { success: true } : { labels: ["review"] };
       }
+      if (ownButton.hit(expr)) return ownButton.hit(expr);
+      if (expr.includes("submitButton()")) P.atSend = true;
       if (expr.includes("submitButton()")) return { x: 100, y: 100, label: "Submit" };
       if (expr.includes("termsItems")) return [];
       if (expr.includes("crossOriginFrames")) return 0;
@@ -72,7 +76,7 @@ function setup(o) {
     runAutoApplyOnPane: async () => ({ ok: true, filled: 0, left: [] }),
     sendProgress: (info) => progress.push(JSON.parse(JSON.stringify(info))),
     setQuiet: (on) => quiet.push(on),
-    acquireDebugger: () => null, frames: {},
+    acquireDebugger: () => (P.noLook ? null : ownButton.acquire(P)()), frames: {},
     applyDecision: async (u) => ({ fill: true, click_submit: u.includes(AUTO_HOST) }),
     isNewPage: () => true, attachResume: async () => false,
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] }
@@ -110,6 +114,12 @@ const realAsks = (posts) => of(posts, "/api/autoapply/agent/ask").filter((b) => 
 
 (async () => {
   // ---- 1. AUTO: a quiet batch --------------------------------------------------------------
+  { // (2026-12-25) what is under the button cannot be looked up: nothing is pressed
+    const s = setup({ mode: "auto" });
+    s.P.noLook = true;
+    const r = await s.agent.batch([{ recordId: 1, url: "https://" + AUTO_HOST + "/o/analyst", lane: "auto", autonomous: true, company: "Acme" }], { quiet: true });
+    assert(!r.results[0].submitted && s.P.clicks.length === 0, "not pressed " + JSON.stringify(r));
+  }
   {
     const s = setup({ mode: "auto" });
     const r = await s.agent.batch([

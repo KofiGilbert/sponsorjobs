@@ -877,6 +877,11 @@ async function tickReal(drv, ref, want) {
 function cdpDriver(wc, o) {
   o = o || {};
   const send = (m, p) => wc.debugger.sendCommand(m, p);
+  // only to the page's own controls (own_target.js): anything else is not pressed or typed, and
+  // the routine's own read-back then says the box did not take it
+  const { ownPoint, ownFocus } = require("./own_target");
+  const io = { js: (e) => wc.executeJavaScript(e, true), send };
+  let isDown = false;
   const KEYS = {
     Backspace: { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 },
     Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" },
@@ -885,6 +890,7 @@ function cdpDriver(wc, o) {
   return {
     js: (expr) => wc.executeJavaScript(`(async () => (${expr}))()`, true),
     click: async (x, y) => {
+      if (!(await ownPoint(io, x, y))) return;
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
@@ -892,9 +898,16 @@ function cdpDriver(wc, o) {
     // a press in its parts, each read between (pressRow): over it, down, up; ``held`` moves with
     // the button down
     move: (x, y, held) => send("Input.dispatchMouseEvent", Object.assign({ type: "mouseMoved", x, y }, held ? { button: "left", buttons: 1 } : {})),
-    down: (x, y) => send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 }),
-    up: (x, y) => send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 }),
+    down: async (x, y) => {
+      isDown = await ownPoint(io, x, y);
+      if (isDown) await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+    },
+    up: async (x, y) => {
+      if (isDown) await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+      isDown = false;
+    },
     key: async (k) => {
+      if (!(await ownFocus(io.js))) return;
       const up1 = String(k).toUpperCase();
       const ev = /^\d$/.test(k) ? { key: k, code: "Digit" + k, windowsVirtualKeyCode: 48 + Number(k), nativeVirtualKeyCode: 48 + Number(k), text: k, unmodifiedText: k }
         : /^[a-z]$/i.test(k) ? { key: k, code: "Key" + up1, windowsVirtualKeyCode: up1.charCodeAt(0), nativeVirtualKeyCode: up1.charCodeAt(0), text: k, unmodifiedText: k.toLowerCase(),
@@ -905,7 +918,7 @@ function cdpDriver(wc, o) {
       const up = Object.assign({}, ev); delete up.text; delete up.unmodifiedText;
       await send("Input.dispatchKeyEvent", Object.assign({ type: "keyUp" }, up));
     },
-    insert: (text) => send("Input.insertText", { text: String(text) }),
+    insert: async (text) => { if (await ownFocus(io.js)) await send("Input.insertText", { text: String(text) }); },
     alive: () => !wc.isDestroyed() && (!o.alive || o.alive()),
     log: o.log || (() => {}),
     memo: o.memo || null,

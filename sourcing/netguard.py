@@ -124,7 +124,25 @@ class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(_PublicHTTPSConnection, req, context=self._context)
 
 
+class _PublicRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not url_ok(newurl):
+            raise OSError("refused: the redirect does not go to a public address")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def public_opener(*handlers) -> urllib.request.OpenerDirector:
     """A urllib opener that only ever connects to public addresses (see the module doc)."""
+    if not any(isinstance(h, urllib.request.HTTPRedirectHandler)
+               or (isinstance(h, type) and issubclass(h, urllib.request.HTTPRedirectHandler)) for h in handlers):
+        handlers = (_PublicRedirect, *handlers)
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), _PublicHTTPHandler,
                                        _PublicHTTPSHandler, *handlers)
+
+
+def open_public(req: urllib.request.Request, timeout: float = 10):
+    """``urlopen`` for an address the app did not write itself: public addresses only, the first
+    one and every redirect."""
+    if not url_ok(req.full_url):
+        raise OSError("refused: not a public address")
+    return public_opener().open(req, timeout=timeout)

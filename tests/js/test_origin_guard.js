@@ -22,6 +22,19 @@ for (const bad of [
 assert(G.originOf("https://example.com/a") === "https://example.com", "an https origin");
 assert(G.originOf("mailto:a@b.c") === null && G.originOf("chrome://settings") === null, "only http(s) has an origin here");
 
+// ---- pageMayOpen: what a page in the pane may go to ---------------------------------------------
+{
+  const site = "https://jobs.example.com/apply", doc = SERVER + "/api/cv.pdf";
+  for (const u of [SERVER + "/", SERVER + "/api/state", doc, "http://localhost:57000/", "http://[::1]:57000/x", "http://127.0.0.2:57000/", "http://127.1:57000/", "http://x.localhost:57000/"]) {
+    assert(!G.pageMayOpen(u, SERVER, site), "a site never opens the app's address: " + u);
+    assert(!G.pageMayOpen(u, SERVER, ""), "nor a page not known: " + u);
+  }
+  assert(G.pageMayOpen("https://example.com/", SERVER, site) && G.pageMayOpen("http://127.0.0.1:8080/", SERVER, site), "any other address");
+  assert(G.pageMayOpen(doc, SERVER, SERVER + "/static/tour/apply-form.html"), "one of the app's documents to another");
+  assert(!G.pageMayOpen(SERVER + "/", SERVER, doc), "never the app page itself");
+  assert(!G.pageMayOpen("javascript:1", SERVER, site), "only the web");
+}
+
 // ---- isFromApp: the sender's frame shows the app ------------------------------------------------
 const ev = (url) => ({ senderFrame: { url } });
 assert(G.isFromApp(ev(SERVER + "/"), SERVER), "the app window");

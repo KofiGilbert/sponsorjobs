@@ -40,6 +40,8 @@ const windowFit = require("./window_fit");
 const leavePolicy = require("./leave_policy");
 const browserIdentity = require("./browser_identity");
 const dropUpload = require("./drop_upload");
+const ownTarget = require("./own_target");            // real presses and keys: the page's own controls only
+const paneIo = (wc) => ({ js: (e) => wc.executeJavaScript(e, true), send: (m, p) => wc.debugger.sendCommand(m, p) });
 const sessionKeepMod = require("./session_keep");
 const signinVault = require("./signin_vault");
 const signinAuto = require("./signin_auto");
@@ -444,7 +446,7 @@ function ensurePane() {
     while (externalAt.length && now - externalAt[0] > 60000) externalAt.shift();
     // (2026-12-14, The Home Depot) the link the agent's own click just pressed, on the job page
     const link = _appLink && now - _appLink.at < APP_LINK_MS && popupPolicy.sameLink(url, _appLink.href) ? _appLink : null;
-    const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
+    const act = popupPolicy.decide({ valid: originGuard.pageMayOpen(url, SERVER, wc.getURL()), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
                                      appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet,
                                      appLink: !!link, jobStage: !!(link && link.jobStage), linkedin: popupPolicy.isLinkedIn(url),
                                      gesture: now - personInputAt < popupPolicy.GESTURE_MS, externalRecent: externalAt.length });
@@ -464,11 +466,12 @@ function ensurePane() {
     try {
       const cwc = child.webContents;
       siteIdentity().apply(cwc, details && details.url);   // a window the site opened reports as the pane does
-      cwc.setWindowOpenHandler(({ url }) => { if (originGuard.originOf(url) && !opensInOwnBrowser(url)) cwc.loadURL(url); return { action: "deny" }; });
+      cwc.setWindowOpenHandler(({ url }) => { if (originGuard.pageMayOpen(url, SERVER, "") && !opensInOwnBrowser(url)) cwc.loadURL(url); return { action: "deny" }; });
       // never the app's own address, never anything but the web
-      const stay = (e, url) => { if (!originGuard.originOf(url) || originGuard.sameOrigin(url, SERVER)) e.preventDefault(); };
+      const stay = (e, url) => { if (!originGuard.pageMayOpen(url, SERVER, "")) e.preventDefault(); };
       cwc.on("will-navigate", stay);
       cwc.on("will-redirect", stay);
+      cwc.on("will-frame-navigate", (e) => { if (!e.isMainFrame && originGuard.isEngine(e.url, SERVER)) e.preventDefault(); });
     } catch (e) { /* the window closed at once */ }
   });
   // (2026-11-26, audit case 35) every page the pane reaches: another job lets the application go
@@ -492,8 +495,12 @@ function ensurePane() {
     if (gerr) { e.preventDefault(); closePane(); send("signin:return", { error: gerr[1] }); return; }
     if (/[?&]signin=error\b/.test(url)) { e.preventDefault(); closePane(); send("signin:return", { error: "signin_failed" }); }
   };
-  wc.on("will-navigate", onReturn);
-  wc.on("will-redirect", onReturn);
+  // a page in the pane never opens the app's own address: not by a link, a redirect or a frame
+  // (a document the app itself showed there may move to another one)
+  const keepOut = (e, url) => { if (originGuard.isEngine(url, SERVER) && !originGuard.pageMayOpen(url, SERVER, wc.getURL())) e.preventDefault(); };
+  wc.on("will-navigate", (e, url) => { onReturn(e, url); keepOut(e, url); });
+  wc.on("will-redirect", (e, url) => { onReturn(e, url); keepOut(e, url); });
+  wc.on("will-frame-navigate", (e) => { if (!e.isMainFrame) keepOut(e, e.url); });
   // (2026-12-06, Kofi) the page going to a sign-in service (Google Careers' Apply, a site's "Sign in
   // with Google" route) loads here like any page: the person signs in in the app. The apply agent
   // never types there (agent.js idpName: it stops and hands the sign-in to the person).
@@ -946,7 +953,7 @@ function autofillCore() {
     ? path.join(process.resourcesPath, "autofill_core.js")
     : path.join(__dirname, "..", "extension", "autofill_core.js");
   // the engine gets the key for its console lines to the shell (page_world.js said)
-  _coreSource = fs.readFileSync(p, "utf8") + pageWorld.engineSuffix();
+  _coreSource = pageWorld.engineSource(fs.readFileSync(p, "utf8"));
   return _coreSource;
 }
 
@@ -1644,7 +1651,7 @@ async function fixPhone(wc, recordId) {
   const p = await fetchAutofillPayload(recordId);
   if (!p || !p.fields || wc.isDestroyed()) return { typed: 0 };
   await wc.executeJavaScript(autofillCore(), true).catch(() => null);
-  const keys = await wc.executeJavaScript(`window.TailorAutofill.phoneRetype(${JSON.stringify(p.fields)})`, true).catch(() => []);
+  const keys = await wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.phoneRetype(${JSON.stringify(p.fields)})`), true).catch(() => []);
   if (!Array.isArray(keys) || !keys.length) return { typed: 0 };
   const r = await typeKeyOps(wc, keys, 8000);
   return { typed: r.landed || 0, of: keys.length };
@@ -1653,10 +1660,10 @@ async function checkPrefill(wc, recordId) {
   const p = await fetchAutofillPayload(recordId);
   if (!p || !p.fields || wc.isDestroyed()) return { ok: false, issues: [] };
   await wc.executeJavaScript(autofillCore(), true).catch(() => null);
-  const fixed = await wc.executeJavaScript(`(async () => { const T = window.TailorAutofill;
+  const fixed = await wc.executeJavaScript(pageWorld.handOver(`(async () => { const T = window.TailorAutofill;
     const c = T.enforceContact(${JSON.stringify(p.fields)}); const h = await T.checkHistory(${JSON.stringify(p)}, true);
-    return { contact: c.email + c.phone + c.address, history: h.fixed, labels: c.labels }; })()`, true).catch(() => null);
-  const issues = await wc.executeJavaScript(`window.TailorAutofill.prefillIssues(${JSON.stringify(p)})`, true).catch(() => []);
+    return { contact: c.email + c.phone + c.address, history: h.fixed, labels: c.labels }; })()`), true).catch(() => null);
+  const issues = await wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.prefillIssues(${JSON.stringify(p)})`), true).catch(() => []);
   return { ok: true, fixed: fixed || { contact: 0, history: 0, labels: [] }, issues: Array.isArray(issues) ? issues : [] };
 }
 
@@ -1667,7 +1674,7 @@ function armContactGuard(wc) {
   fetchAutofillPayload().then((p) => {
     if (!p || !p.fields || wc.isDestroyed()) return;
     return wc.executeJavaScript("!!window.TailorAutofill", true).then((has) => has ? wc.executeJavaScript(
-      `window.TailorAutofill.guardContact && window.TailorAutofill.guardContact(${JSON.stringify(p.fields)}, 15000)`, true) : null);
+      pageWorld.handOver(`window.TailorAutofill.guardContact && window.TailorAutofill.guardContact(${JSON.stringify(p.fields)}, 15000)`), true) : null);
   }).catch(() => null);
 }
 
@@ -1698,7 +1705,7 @@ async function attachViaChooser(wc, filePath, label) {
       return no;
     } catch (e) { return ""; }
   };
-  try { ok = await require("./chooser").uploadViaChooser(cdp, pt, filePath, 4000, refuse); } catch (e) { ok = false; } finally { release(); }
+  try { ok = await require("./chooser").uploadViaChooser(cdp, pt, filePath, 4000, refuse, (x, y) => ownTarget.ownPoint(paneIo(wc), x, y)); } catch (e) { ok = false; } finally { release(); }
   if (ok) {
     try { uploads.noteUpload(uploadLog, { name: path.basename(filePath), path: filePath, size: fs.statSync(filePath).size }); } catch (e) { /* noted or not */ }
   }
@@ -1845,7 +1852,7 @@ async function openFrameSession(wc) {
   const cdp = frames.electronCdp(wc.debugger);
   const close = () => { cdp.dispose(); release(); };
   try {
-    const ctxs = [];
+    let ctxs = [];
     for (const ctx of await frames.crossOriginFrames(cdp)) {
       const d = await applyDecision(ctx.url, "");
       if (!d.fill) continue;                               // a prohibited board's frame: hands off
@@ -1865,6 +1872,7 @@ async function openFrameSession(wc) {
         ctxs.push(ctx);
       } catch (e) { /* the frame navigated away mid-way */ }
     }
+    ctxs = await frames.seenFrames(cdp, ctxs, (x) => wc.executeJavaScript(x, true));
     if (!ctxs.length) { close(); return null; }
     return { cdp, ctxs, close,
              // a frame that never answers answers null after ms (default FRAME_EVAL_MS)
@@ -1932,12 +1940,13 @@ async function typeReal(wc, ref, text, o) {
       const ch = chars[i];
       if (ch === "\n" || ch === "\r" || ch === "\t") break;
       if (!alive()) return null;                     // a newer fill has the page: not one key more
+      if (i % 8 === 0 && !(await ownTarget.ownFocus(paneIo(wc).js))) return null;
       await send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
       if (per && i < burst) await new Promise((r) => setTimeout(r, per));
     }
     if (i < chars.length) {
-      if (!alive()) return null;
+      if (!alive() || !(await ownTarget.ownFocus(paneIo(wc).js))) return null;
       await send("Input.insertText", { text: chars.slice(i).join("") });
     }
     if (!alive()) return null;
@@ -2236,7 +2245,7 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
                                   name: (payload.fields && payload.fields.name) || "", first_name: (payload.fields && payload.fields.first_name) || "",
                                   last_name: (payload.fields && payload.fields.last_name) || "", middle_name: (payload.fields && payload.fields.middle_name) || "",
                                   city: (payload.fields && payload.fields.city) || "", zip: (payload.fields && payload.fields.zip) || "" } };
-        const got = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`, true), 15000);
+        const got = await fillKeys.capped(wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`), true), 15000);
         return Array.isArray(got) ? got : [];
       } : null,
     // (2026-12-24) Maud's eyes: one look at a box both tries could not fill (eyes.js), at most
@@ -2626,7 +2635,7 @@ async function runAutoApplyOnPane(recordId, opts) {
     // frame's form is never filled out of sight
     const noFrameFill = !!opts.guided && !walked;
     const fillExpr = (budgetMs) => (havePayload
-      ? `(window.TailorAutofill.setTrace(${!!debugLine}), window.TailorAutofill.setPointer(${pointer && !walked}), window.TailorAutofill.fillAsync(${JSON.stringify(payload)}, ${JSON.stringify({ budgetMs })}))` : "null");
+      ? pageWorld.handOver(`(window.TailorAutofill.setTrace(${!!debugLine}), window.TailorAutofill.setPointer(${pointer && !walked}), window.TailorAutofill.fillAsync(${JSON.stringify(payload)}, ${JSON.stringify({ budgetMs })}))`) : "null");
     const pres = [];
     let searchTrouble = [];                              // labels of lists whose search did not finish
     if (havePayload && !walked) {
@@ -2831,7 +2840,7 @@ async function runAutoApplyOnPane(recordId, opts) {
     // ours a few seconds later (Ashby put the resume's email back). Guarded in the page for a
     // while; nothing waits for it.
     if (applied.uploaded && havePayload && !walked) {
-      wc.executeJavaScript(`window.TailorAutofill.guardContact(${JSON.stringify(payload.fields || {})}, 15000)`, true).catch(() => null);
+      wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.guardContact(${JSON.stringify(payload.fields || {})}, 15000)`), true).catch(() => null);
     }
     await armCorrections(wc); armSuccessWatch(wc, url, recordId);
     noteFilled(recordId, wc.getURL() || url, true);
@@ -2974,7 +2983,7 @@ async function dropResume(wc, filePath) {
   const release = acquireDebugger(wc);
   if (!release) return false;                         // DevTools holds the page: the resume is theirs
   let r = null;
-  try { r = await dropUpload.dropFile((m, p) => wc.debugger.sendCommand(m, p), pt, filePath); }
+  try { r = (await ownTarget.ownPoint(paneIo(wc), pt.x, pt.y)) ? await dropUpload.dropFile((m, p) => wc.debugger.sendCommand(m, p), pt, filePath) : null; }
   finally { release(); }
   if (!r || !r.ok) return false;
   await new Promise((res) => setTimeout(res, 1500));
@@ -3565,7 +3574,7 @@ async function finishAfterAutofill(o, r) {
   try {
     res = await agent.run(o.recordId, {
       url: o.url || wc.getURL() || "", resumePath: o.resumePath || "", lane: "assisted", autonomous: false,
-      company: o.company || "", finish: true, finishWhy: finishRules.WHY_WORDS[d.why] || "", startCost: Number(r && r.cost) || 0, runId: run.id,
+      company: o.company || "", finish: true, held: d.why !== "job-page", finishWhy: finishRules.WHY_WORDS[d.why] || "", startCost: Number(r && r.cost) || 0, runId: run.id,
       resume: { entry: null, state: null, samePage: true },
     });
   } catch (e) {

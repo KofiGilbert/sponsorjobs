@@ -23,6 +23,8 @@
 // The page-side parts are plain functions, sent as their source (FORM_JS, STATE_JS).
 "use strict";
 
+const { ownPoint } = require("./own_target");
+
 const CALL_MS = 3000;
 const WAIT_MS = 15000;            // the result of pressing Sign In
 const LINK_MS = 4000;             // the sign-in form after the Create Account page's "Sign In" link
@@ -224,6 +226,8 @@ async function realClick(driver, which) {
     await sleep(STABLE_STEP_MS);
   }
   if (!(at.w > 0 && at.h > 0)) return false;
+  // only the page's own control, never another site's frame drawn over it (own_target.js)
+  if ((await capped(ownPoint({ js: (e) => driver.evalJs(e), send: (m, p) => driver.send(m, p) }, at.x, at.y), CALL_MS)) !== true) return false;
   await capped(driver.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }), CALL_MS);
   await capped(driver.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 }), CALL_MS);
   await capped(driver.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 }), CALL_MS);
@@ -253,6 +257,7 @@ async function typeInto(driver, which, text, still) {
     try { el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" })); } catch (e) {} })()`), CALL_MS);
   for (const ch of String(text)) {
     if (still && !(await still())) return false;
+    if ((await capped(driver.evalJs(`document.activeElement === ${mark(which)}`), CALL_MS)) !== true) return false;
     const a = await capped(driver.send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch }), CALL_MS);
     if (a === TIMED_OUT) return false;
     await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: ch }), CALL_MS);
@@ -385,4 +390,4 @@ function failLine(site, why) {
 }
 const SIGNED_IN_LINE = "Signed in ✓";
 
-module.exports = { signIn, verdict, failLine, FORM_JS, STATE_JS, SIGNED_IN_LINE, signinFormPage, signinStatePage };
+module.exports = { signIn, typeInto, verdict, failLine, FORM_JS, STATE_JS, SIGNED_IN_LINE, signinFormPage, signinStatePage };
