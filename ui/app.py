@@ -5849,14 +5849,17 @@ def _guess_company_domain(company: str, host: str = "", path: str = "") -> str:
 def _domain_is_its_own_site(domain: str) -> bool:
     """True when https://domain answers as ITSELF: it does not redirect to another registrable
     domain (umbrella.com -> umbrella.cisco.com) and is not a for-sale parking page. Used before
-    the favicon fallback, which would otherwise show whatever site the domain points at."""
+    the favicon fallback, which would otherwise show whatever site the domain points at. Only public
+    addresses are asked, redirects included (sourcing/netguard.py)."""
     import urllib.error
     import urllib.request
+
+    from sourcing import netguard
     req = urllib.request.Request("https://" + domain + "/",
                                  headers={"User-Agent": "resume-agent/1.0 (job board logos)"})
     body = b""
     try:
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with netguard.open_public(req, timeout=6) as r:
             final = r.geturl()
             body = r.read(65536)
     except urllib.error.HTTPError as e:              # a 403 from a bot wall still names the site
