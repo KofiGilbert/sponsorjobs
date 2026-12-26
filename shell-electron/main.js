@@ -40,6 +40,8 @@ const windowFit = require("./window_fit");
 const leavePolicy = require("./leave_policy");
 const browserIdentity = require("./browser_identity");
 const dropUpload = require("./drop_upload");
+const ownTarget = require("./own_target");            // real presses and keys: the page's own controls only
+const paneIo = (wc) => ({ js: (e) => wc.executeJavaScript(e, true), send: (m, p) => wc.debugger.sendCommand(m, p) });
 const sessionKeepMod = require("./session_keep");
 const signinVault = require("./signin_vault");
 const signinAuto = require("./signin_auto");
@@ -1698,7 +1700,7 @@ async function attachViaChooser(wc, filePath, label) {
       return no;
     } catch (e) { return ""; }
   };
-  try { ok = await require("./chooser").uploadViaChooser(cdp, pt, filePath, 4000, refuse); } catch (e) { ok = false; } finally { release(); }
+  try { ok = await require("./chooser").uploadViaChooser(cdp, pt, filePath, 4000, refuse, (x, y) => ownTarget.ownPoint(paneIo(wc), x, y)); } catch (e) { ok = false; } finally { release(); }
   if (ok) {
     try { uploads.noteUpload(uploadLog, { name: path.basename(filePath), path: filePath, size: fs.statSync(filePath).size }); } catch (e) { /* noted or not */ }
   }
@@ -1932,12 +1934,13 @@ async function typeReal(wc, ref, text, o) {
       const ch = chars[i];
       if (ch === "\n" || ch === "\r" || ch === "\t") break;
       if (!alive()) return null;                     // a newer fill has the page: not one key more
+      if (i % 8 === 0 && !(await ownTarget.ownFocus(paneIo(wc).js))) return null;
       await send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
       if (per && i < burst) await new Promise((r) => setTimeout(r, per));
     }
     if (i < chars.length) {
-      if (!alive()) return null;
+      if (!alive() || !(await ownTarget.ownFocus(paneIo(wc).js))) return null;
       await send("Input.insertText", { text: chars.slice(i).join("") });
     }
     if (!alive()) return null;
@@ -2974,7 +2977,7 @@ async function dropResume(wc, filePath) {
   const release = acquireDebugger(wc);
   if (!release) return false;                         // DevTools holds the page: the resume is theirs
   let r = null;
-  try { r = await dropUpload.dropFile((m, p) => wc.debugger.sendCommand(m, p), pt, filePath); }
+  try { r = (await ownTarget.ownPoint(paneIo(wc), pt.x, pt.y)) ? await dropUpload.dropFile((m, p) => wc.debugger.sendCommand(m, p), pt, filePath) : null; }
   finally { release(); }
   if (!r || !r.ok) return false;
   await new Promise((res) => setTimeout(res, 1500));

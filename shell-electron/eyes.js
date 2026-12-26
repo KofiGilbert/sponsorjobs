@@ -439,6 +439,8 @@ function cdpOps(wc, acquire, o) {
   o = o || {};
   const { capped, TIMED_OUT } = require("./fill_keys");
   const send = (m, p) => wc.debugger.sendCommand(m, p || {});
+  const { ownPoint, ownFocus } = require("./own_target");
+  const io = { js: (e) => wc.executeJavaScript(e, true), send };
   const withDbg = async (fn) => {
     const rel = acquire ? acquire(wc) : null;
     if (acquire && !rel) return null;
@@ -459,6 +461,7 @@ function cdpOps(wc, acquire, o) {
       return { data: r.data, w, h };
     }),
     click: (x, y) => withDbg(async () => {
+      if (!(await ownPoint(io, x, y))) return false;
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
@@ -470,6 +473,7 @@ function cdpOps(wc, acquire, o) {
       return true;
     }),
     key: (ch) => withDbg(async () => {
+      if (!(await ownFocus(io.js))) return false;
       await send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
       return true;

@@ -40,6 +40,7 @@ const LETTER_MS = Number(process.env.SJ_AGENT_LETTER_MS) > 0 ? Number(process.en
 const { caps: fillCaps, fillOutcome, fillLogLine } = require("./fill_budget");
 const { paneGoneError } = require("./pane_guard");
 const { SENT_PROBE_JS, sentVerdict } = require("./sent_watch");
+const { ownPoint, ownFocus } = require("./own_target");
 const FILL_OVERALL_MS = Math.max(PANE_MS, fillCaps(process.env).overall);
 const FILL_MS = FILL_OVERALL_MS + Math.min(10000, Math.round(FILL_OVERALL_MS / 4));
 // A page with nothing to do on it (a skeleton, "Loading", no fields) for this long is a hang.
@@ -1204,6 +1205,8 @@ function createAgent(deps) {
   // A real pointer and keyboard for the main frame, through CDP: Workday's prompt widgets and
   // other React controls ignore a programmatic value and a synthetic click, and honour what a
   // person's mouse and keys do. The in-page act() stays the fallback (and the frame path).
+  // each goes only to the page's own controls (own_target.js); otherwise the in-page act() does it
+  const ioOf = (wc) => ({ js: (e) => wc.executeJavaScript(e, true), send: (m, p) => cmd(wc.debugger, m, p) });
   async function realClick(wc, index) {
     const release = deps.acquireDebugger(wc);
     if (!release) return null;
@@ -1245,6 +1248,7 @@ function createAgent(deps) {
         return { x, y, w: b.width, h: b.height }; })()`, true);
       if (!r || !(r.w > 0 && r.h > 0)) return null;
       const dbg = wc.debugger;
+      if (!(await ownPoint(ioOf(wc), r.x, r.y))) return null;
       await cmd(dbg, "Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y });
       await cmd(dbg, "Input.dispatchMouseEvent", { type: "mousePressed", x: r.x, y: r.y, button: "left", clickCount: 1 });
       await cmd(dbg, "Input.dispatchMouseEvent", { type: "mouseReleased", x: r.x, y: r.y, button: "left", clickCount: 1 });
@@ -1280,9 +1284,11 @@ function createAgent(deps) {
       if (!at) return null;
       const dbg = wc.debugger;
       if (at.w > 0 && at.h > 0) {
+        if (!(await ownPoint(ioOf(wc), at.x, at.y))) return null;
         await cmd(dbg, "Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 });
         await cmd(dbg, "Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 });
       }
+      if (!(await ownFocus(ioOf(wc).js))) return null;
       for (const ch of digits) {
         await cmd(dbg, "Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
         await cmd(dbg, "Input.dispatchKeyEvent", { type: "keyUp", key: ch });
@@ -1312,7 +1318,9 @@ function createAgent(deps) {
         const P = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(P, "value").set.call(el, "");
         try { el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" })); } catch (e) {} })()`, true).catch(() => null);
+      let k = 0;
       for (const ch of String(text)) {
+        if (k++ % 8 === 0 && !(await ownFocus(ioOf(wc).js))) return null;
         await cmd(dbg, "Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
         await cmd(dbg, "Input.dispatchKeyEvent", { type: "keyUp", key: ch });
       }
@@ -5549,6 +5557,10 @@ function createAgent(deps) {
       const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, label: (el.innerText || el.value || "").trim() };
     })()`, true).catch(() => null);
     if (!box) return { ok: false, reason: "no-submit-button" };
+    const release = deps.acquireDebugger(wc);
+    const own = !!release && await ownPoint(ioOf(wc), box.x, box.y);
+    if (release) release();
+    if (!own) return { ok: false, reason: "no-submit-button" };
     disarmReadyWatch();
     const zoom = wc.getZoomFactor ? wc.getZoomFactor() : 1;
     const x = Math.round(box.x * zoom), y = Math.round(box.y * zoom);

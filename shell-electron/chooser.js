@@ -18,7 +18,8 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ``refuse(backendNodeId)`` (optional) -> a reason string when the box the chooser opened for is
 // not the application's document box (a profile photo's, a chat's): then nothing is chosen.
-async function uploadViaChooser(cdp, pt, file, waitMs, refuse) {
+// ``own(x, y)`` (optional) -> false when what is at the point is not the page's own.
+async function uploadViaChooser(cdp, pt, file, waitMs, refuse, own) {
   if (!cdp || !pt || !file || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return false;
   let off = null;
   let done = null;
@@ -30,6 +31,7 @@ async function uploadViaChooser(cdp, pt, file, waitMs, refuse) {
     await cdp.send("Page.enable", {});
     await cdp.send("DOM.enable", {});
     await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true });
+    if (own && !(await own(pt.x, pt.y))) return false;            // not the page's own button (own_target.js)
     const at = { x: pt.x, y: pt.y, button: "left", clickCount: 1 };
     await cdp.send("Input.dispatchMouseEvent", Object.assign({ type: "mouseMoved" }, at, { button: "none", clickCount: 0 }));
     await cdp.send("Input.dispatchMouseEvent", Object.assign({ type: "mousePressed" }, at));
