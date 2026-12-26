@@ -8944,7 +8944,7 @@ function qsaSafe(sel, root) {
     return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
   }
 
-  // (2026-11-26) What the form's choice questions hold the moment the person presses the site's
+  // (2026-11-26) What the person chose in the form's choice questions, as it stands the moment the person presses the site's
   // Submit: the shell keeps it (a console line it alone reads) and, once the site confirms the
   // application (applied_watch.js onSubmitted), saves the background answers among them through
   // the engine. Armed once per page; never in the page's way.
@@ -8957,8 +8957,8 @@ function qsaSafe(sel, root) {
         for (const f of extractForm({})) {
           if (!f.options || !f.options.length) continue;
           const el = elByRef(f.ref);
-          if (!el) continue;
-          const v = tagOf(el) === "SELECT" ? ((el.options[el.selectedIndex] || {}).text || "") : (comboValue(el) || chosenPills(el).join(", "));
+          if (!el || !learnSaidHere(el)) continue;      // only what the person chose themselves
+          const v = tagOf(el) === "SELECT" ? ((el.options[el.selectedIndex] || {}).text || "") : (/^(radio|checkbox)$/.test(el.type || "") ? learnValue(learnUnit(el)) : comboValue(el) || chosenPills(el).join(", "));
           if (String(v || "").trim()) items.push({ question: cleanLabel(f.label).slice(0, 300), value: String(v).trim().slice(0, 200), options: f.options.slice(0, MAX_CHOICES) });
         }
         tellShell("snapshot", { url: location.href, items: items.slice(0, 60) });
@@ -9222,15 +9222,29 @@ function qsaSafe(sel, root) {
     } catch (e) { /* the title then */ }
     return cleanText(document.title || "").slice(0, 80);
   }
-  // What a field holds just after the person's own (trusted) input on it is what they said. Read
-  // at that input (a change), when the short wait after it ends (a list's choice lands a moment
-  // later, a site may tidy the format on leaving the box), and before anything is said.
+  // What a field holds just after the person's own (trusted) input on it is what they said. A box,
+  // a browser list, a radio or a checkbox is read at its input or change event; a later value counts
+  // only when it is the same answer in the site's own format. A site's own list shows its choice a
+  // moment after it is made, so it is read once more when the short wait after a choice ends (an
+  // option pressed, a key in the list), never after a press that only opens it.
   const LEARN_SAID_MS = 1500;
+  const LEARN_SITE_LIST = /^(combobox|listbutton|aria-radio)$/;
+  const learnPlain = (v) => String(v).toLowerCase().replace(/[.,]00(?!\d)/g, "").replace(/(^|\D)0+(?=\d)/g, "$1").replace(/[^\p{L}\p{N}]+/gu, "");
   function learnNoteSaid() {
     const now = Date.now();
     for (const rec of _learnUnits.values()) {
-      if (rec.touchAt && now - rec.touchAt <= LEARN_SAID_MS && rec.el && rec.el.isConnected) rec.said = learnValue(rec);
+      if (!rec.el || !rec.el.isConnected) continue;
+      if (rec.choseAt && now - rec.choseAt <= LEARN_SAID_MS) { rec.said = learnValue(rec); continue; }
+      if (!rec.said) continue;
+      const v = learnValue(rec);
+      if (v !== rec.said && learnPlain(v) && learnPlain(v) === learnPlain(rec.said)) rec.said = v;
     }
+  }
+  /** Does this control hold the answer the person gave it themselves? */
+  function learnSaidHere(el) {
+    learnNoteSaid();
+    const u = learnUnit(el), rec = u && _learnUnits.get(u.key);
+    return !!(rec && rec.said && learnValue(rec) === rec.said);
   }
   function learnSay(commit, held) {
     learnNoteSaid();
@@ -9271,13 +9285,15 @@ function qsaSafe(sel, root) {
       if (t && t.closest && inPopupList(t)) {
         const a = t.getRootNode && t.getRootNode().activeElement;
         const rec = (a && learnUnit(a) && learnTouch(a)) || _learnLastCombo;
-        if (rec) { rec.touchAt = Date.now(); learnSoon(); }
+        if (rec && e.type === "click") rec.choseAt = Date.now();
+        if (rec) learnSoon();
         return;
       }
       const rec = learnTouch(t);
       if (rec) {
-        rec.touchAt = Date.now();
-        if (e.type === "change") rec.said = learnValue(rec);
+        if (e.type === "input" || e.type === "change") rec.said = learnValue(rec);
+        else if (LEARN_SITE_LIST.test(rec.kind) ? e.type === "keydown" || (e.type === "click" && rec.kind === "aria-radio" && t !== rec.el)
+          : e.type === "click" && rec.kind === "checkbox" && tagOf(rec.el) !== "INPUT") rec.choseAt = Date.now();
       }
       if (rec && (e.type === "change" || e.type === "focusout" || e.type === "click")) learnSoon();
     } catch (err) { /* never in the page's way */ }
@@ -9290,7 +9306,7 @@ function qsaSafe(sel, root) {
       if (doc.__sjLearnArmed) continue;
       doc.__sjLearnArmed = true;
       n++;
-      for (const ev of ["pointerdown", "keydown", "change", "focusout", "click", "submit"]) doc.addEventListener(ev, learnOnEvent, true);
+      for (const ev of ["pointerdown", "keydown", "input", "change", "focusout", "click", "submit"]) doc.addEventListener(ev, learnOnEvent, true);
       try { (doc.defaultView || window).addEventListener("pagehide", () => learnSay(false), true); } catch (e) { /* fine */ }
     }
     return n > 0;

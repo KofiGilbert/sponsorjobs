@@ -135,6 +135,21 @@ def test_background_answers_are_saved_on_submit_shown_and_edited(client):
     assert page["background"] == []
 
 
+def test_a_submitted_answer_never_replaces_a_saved_one(client):
+    A, c = client
+    legalai.configure(A._DATA / "legal.json", model=Model(lambda u: "background", 0))
+    send = lambda v: c.post("/api/autoapply/background/capture", json={"url": "https://x.test/apply", "items": [
+        {"question": FELONY, "value": v, "options": ["Yes", "No"]}]}).get_json()
+    assert send("No") == {"ok": True, "saved": 1}
+    assert send("No") == {"ok": True, "saved": 0}        # the same answer: nothing new
+    assert send("Yes") == {"ok": True, "saved": 0}       # another one waits for their yes
+    assert A._legal_facts()[1] == [(FELONY, "No")]
+    from applicant import learned
+    st = A._brain()
+    if st is not None:
+        assert [(p["value"], p["why"]) for p in learned.pending(st)] == [("Yes", "replaces")]
+
+
 def test_always_ask_me_keeps_the_saved_background_answers_out(client):
     A, c = client
     lib = A._answer_lib()

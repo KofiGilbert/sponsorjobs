@@ -9067,12 +9067,15 @@ def autofill_email_step():
 @app.post("/api/autoapply/background/capture")
 @_guard
 def autoapply_background_capture():
-    """(2026-11-26) The person submitted a form: the shell sends what its choice questions held just
-    before the submit ({record_id, url, items: [{question, value, options}]}). Each one the model
+    """(2026-11-26) The person submitted a form: the shell sends what they chose in its choice
+    questions ({record_id, url, items: [{question, value, options}]}). Each one the model
     reads as a background question (autoapply/legalai.py) is saved as the person's own answer,
     "Background: <question>", so a later form with the same meaning is answered from it (unless
-    they asked to be asked every time). Never a guess: only what was on the page they sent."""
-    from autoapply import legalai
+    they asked to be asked every time). Never a guess: only what was on the page they sent. It
+    never replaces a different answer they saved: that one waits for their yes on the memory page
+    (applicant/learned.py hold)."""
+    from applicant import learned
+    from autoapply import answers, legalai
     b = request.json or {}
     items = [it for it in (b.get("items") or [])[:60] if isinstance(it, dict)]
     saved = 0
@@ -9085,7 +9088,16 @@ def autoapply_background_capture():
                 continue
             if legalai.topic(q, opts) != "background":
                 continue
-            lib.save(legalai.BG_PREFIX + q[:300], v, "you")
+            q = legalai.BG_PREFIX + q[:300]
+            cur = lib.get_key(answers.normalize(q)) or {}
+            had = str(cur.get("answer") or "").strip()
+            if had and cur.get("source") == "you":
+                if had != v:
+                    url = str(b.get("url") or "")
+                    learned.hold(getattr(lib, "store", None), q, v, ref=learned.ref_for(learned.site_of(url), ""),
+                                 site=learned.site_of(url), why="replaces")
+                continue
+            lib.save(q, v, "you")
             saved += 1
     finally:
         lib.close()
