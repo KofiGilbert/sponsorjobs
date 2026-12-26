@@ -51,7 +51,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from .ats import _UA, drop_blocks, html_to_text
+from .ats import _UA, drop_blocks, html_to_text, ld_json_blocks
 
 OPEN, CLOSED, UNKNOWN = "open", "closed", "unknown"
 TIMEOUT = 10
@@ -164,15 +164,9 @@ def page_text(body: str) -> str:
     return html_to_text(body)
 
 
-_JSONLD_RE = re.compile(r'(?is)<script[^>]+application/ld\+json[^>]*>(.*?)</script>')
-
-
 def has_job_posting(body: str) -> bool:
     """Does the page carry a schema.org JobPosting block (an open job's page usually does)?"""
-    for m in _JSONLD_RE.finditer(body or ""):
-        if re.search(r'"@type"\s*:\s*"JobPosting"', m.group(1)):
-            return True
-    return False
+    return any(re.search(r'"@type"\s*:\s*"JobPosting"', block) for block in ld_json_blocks(body))
 
 
 # --------------------------------------------------------------------------- the adapters
