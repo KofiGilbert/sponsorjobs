@@ -116,6 +116,7 @@ def _setup(tmp_path, monkeypatch, board):
     monkeypatch.setattr(app, "_LEARN_FILE", tmp_path / "aa_learn.json")   # skip reasons, lists
     monkeypatch.setattr(app, "_PREFS_PATH", tmp_path / "answers.json")    # the visa answer
     monkeypatch.setattr(app, "_board_rows", lambda: [dict(j) for j in board])
+    monkeypatch.setattr(app, "UPNEXT_BUDGET_S", 60.0)   # a slow test machine still scores every row
     tailored = []
 
     def fake_tailor(job, llm, tex, tname, scratch):
