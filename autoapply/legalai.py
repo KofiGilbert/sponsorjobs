@@ -133,15 +133,141 @@ def parse(raw: str, options: list) -> tuple[str | None, str]:
     return pick, topic
 
 
-# A word the background question and the saved one it rests on must share: the subject of the
-# question (felony, convicted, discharge...), never a filler word.
+# ---- what a question asks, read from its own words (2026-12-25). The model reads the wording and
+# picks an option; the words of the question decide which saved fact may stand behind that pick, never
+# the reason the model gives. A question whose words name no one fact is left for the person.
+def _rx(*parts) -> re.Pattern:
+    return re.compile("|".join(parts), re.I)
+
+
+_CITIZEN_W = _rx(r"citizen", r"naturali[sz]", r"ciudadan", r"citoyen", r"cidad[a\u00e3]", r"staatsb[u\u00fc]rger", r"staatsangeh")
+_PR_W = _rx(r"green ?card", r"permanent resid", r"resident alien", r"indefinite leave", r"settled status", r"residen(cia|te) permanente",
+            r"r[e\u00e9]sident permanent", r"resid[e\u00ea]ncia permanente", r"tarjeta verde", r"niederlassungserlaubnis")
+_SPONSOR_W = _rx(r"sponsor", r"patrocin", r"parrain", r"visa (support|transfer)", r"(need|requir)\w* (a |an |any )?(work |employment )?(visa|permit)")
+_TEMP_W = _rx(r"non-?\s?immigrant", r"temporary (visa|status|resident|worker)")
+_AUTH_W = _rx(r"authori[sz]", r"right to work", r"(eligib|entitl|permit|allow|able)\w*\b.{0,25}\b(work|employ)", r"legally (work|employ)", r"lawfully (work|employ)",
+              r"permission to work", r"autoriza[dc]", r"autoris[e\u00e9]", r"droit de travailler", r"derecho a trabajar", r"arbeitserlaubnis", r"arbeitsberechtig")
+_STATUS_W = _rx(r"immigration", r"visa", r"\bstatus\b", r"situation", r"estatus", r"visto", r"aufenthalt")
+_NO_SPONSOR_W = _rx(r"without .{0,40}sponsor", r"\bno (visa )?sponsor")
+_LIMIT_W = _rx(r"unlimited", r"restrict", r"time.?limit", r"indefinite", r"permanently", r"length of")
+_ANY_EMPLOYER_W = _rx(r"any employer")
+# Another person, another time, or a step on the way: not the fact the profile holds.
+_NOT_THIS_FACT = _rx(r"\b(spouse|partner|husband|wife|parents?|mother|father|child(ren)?|family|relatives?|household|anyone|someone)\b",
+                     r"\b(ever|previous(ly)?|former(ly)?|past|before|used to|appl(y|ied|ying)|application for|pending|intend|plan(ning)? to|becom\w*|renounc\w*|relinquish\w*|lost|revoked|denied|refused|dual)\b",
+                     r"\b(c[o\u00f3]nyuge|espos[oa]|conjoint|ehepartner)\b")
+_NEGATED = _rx(r"\b(not|never|neither|nor|unable|except|excluding|other than|non-?(citizen|resident|us))\b", r"n['\u2019]t\b", r"\b(kein\w*|nicht|ne .{1,20} pas)\b")
+_LATER = _rx(r"\b(future|later|eventually|going forward|down the (road|line)|at any (time|point))\b", r"\b(futuro|avenir|zukunft)\b")
+_NOW = _rx(r"\b(now|current(ly)?|at this time|at present|present(ly)?|today|immediately)\b", r"\b(actualmente|actuellement|atualmente|derzeit)\b")
+
+
+def _families(text: str) -> set:
+    """Which kinds of legal fact the words name."""
+    return {n for n, rx in (("citizen", _CITIZEN_W), ("pr", _PR_W), ("sponsor", _SPONSOR_W), ("temporary", _TEMP_W),
+                            ("authorized", _AUTH_W)) if rx.search(text)}
+
+
+def question_kinds(question: str) -> set:
+    """The facts (KINDS) that may answer this work-authorization question, from its own words; empty
+    when they name none, or more than one, or something the profile does not hold."""
+    from autoapply import workauth as _wa
+    q = " ".join(str(question or "").split())
+    if _NOT_THIS_FACT.search(q) or _wa._SCREENING.search(q) or _wa._NATIONALITY.search(q) or _wa._other_country(q):
+        return set()
+    fam = _families(q)
+    if _NO_SPONSOR_W.search(q) and "authorized" in fam and fam <= {"authorized", "sponsor"}:
+        return {"authorized_no_sponsor"}
+    if _NEGATED.search(q):
+        return set()                                     # asked the other way round: a Yes and a No change places
+    out = {"status"} if fam or _STATUS_W.search(q) else set()
+    if fam == {"citizen"}:
+        birth, natural = bool(re.search(r"\bb(irth|orn)\b", q, re.I)), bool(re.search(r"naturali[sz]", q, re.I))
+        return out if birth != natural else out | {"citizen"}      # born or naturalized: only the two together
+    if fam == {"citizen", "pr"}:
+        return out | {"citizen_or_pr"}
+    if fam == {"pr"}:
+        return out | {"pr"}
+    if fam == {"temporary"}:
+        return out | {"nonimmigrant"}
+    if fam == {"sponsor"}:
+        now, later = bool(_NOW.search(q)), bool(_LATER.search(q))
+        return out | ({"sponsor_now"} if now and not later else {"sponsor_future"} if later and not now else {"sponsor_any"})
+    if fam == {"authorized"}:
+        if _LIMIT_W.search(q):
+            return out | {"authorized_unlimited"}
+        return out | ({"authorized_unrestricted"} if _ANY_EMPLOYER_W.search(q) else {"authorized"})
+    return out
+
+
+# The kinds of background fact a question names. A saved answer stands behind another question only
+# when both name exactly the same ones: a misdemeanor never answers for a felony, an arrest never for
+# a conviction, a question about "any crime" never for one offence.
+_OFFENCES = {k: _rx(*v) for k, v in {
+    "felony": (r"felon",), "misdemeanor": (r"misdemean",), "conviction": (r"convict", r"found guilty", r"ple(a|d)\b|plead", r"no contest", r"nolo"),
+    "arrest": (r"arrest",), "charge": (r"\bcharge", r"indict"), "violence": (r"violen", r"assault"), "domestic": (r"domestic",),
+    "theft": (r"theft", r"steal", r"larcen", r"robber", r"burglar"), "fraud": (r"fraud", r"dishonest", r"embezzl", r"forger", r"breach of trust"),
+    "drugs": (r"drug", r"controlled substance", r"narcotic", r"marijuana", r"stimulant"), "firearm": (r"firearm", r"\bguns?\b", r"weapon", r"ammunition"),
+    "sexual": (r"\bsex",), "order": (r"(court|restraining|protective|protection) order",), "fugitive": (r"fugitive", r"warrant"),
+    "military": (r"military", r"armed (forces|services)", r"dishonou?rabl"), "discharge": (r"discharg", r"terminat", r"dismiss", r"\bfired\b", r"asked to resign"),
+    "licence": (r"licen[cs]",), "discipline": (r"disciplin", r"revok", r"suspend", r"sanction", r"debar", r"exclu(ded|sion)"), "bankrupt": (r"bankrupt",),
+    "mental": (r"mental", r"institution"), "renounced": (r"renounc", r"relinquish"), "traffic": (r"traffic", r"driving", r"\bd[uw]i\b", r"vehicle"),
+    "supervision": (r"probation", r"parole", r"supervis"), "record": (r"expung", r"seal(ed)?\b", r"pardon", r"juvenile"), "lawsuit": (r"lawsuit", r"litigation", r"\bsued\b"),
+    "investigation": (r"investigat",), "terror": (r"terror",), "others": (r"\b(spouse|partner|parent|child|family|relative|household|anyone|company|business|entity)\b",),
+    "employer": (r"\bemploy(er|ment|ee)\b", r"\bjob\b"), "government": (r"government", r"federal", r"\bstate\b"),
+    "barred": (r"prohibit", r"\bbarred\b", r"restricted", r"ineligib", r"disqualif"), "able": (r"\b(eligible|able|permitted|allowed)\b", r"\bmay you\b"),
+    "check": (r"background check", r"consent", r"agree"),
+}.items()}
+_CRIME = _rx(r"\bcrim", r"offen[cs]e", r"\blaw\b")
+_BG_NEGATED = _rx(r"\b(not|never|no|neither|except|excluding|other than)\b(?! contest)", r"n['\u2019]t\b")
+_NUMBERS = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten".split())}
 _STOP = frozenset("about after again against been before being between could during every ever from have having "
                   "other please should their there these those under until where which while would your yours "
                   "court any".split())
 
 
+def _background_facts(q: str) -> frozenset:
+    """What a background question is about: its offences, whether it is asked the other way round,
+    and whether it asks about now or about any time."""
+    out = {k for k, rx in _OFFENCES.items() if rx.search(q)}
+    if not out:
+        return frozenset()
+    if _CRIME.search(q) and not out & {"felony", "misdemeanor", "drugs", "theft", "fraud", "sexual", "violence"}:
+        out.add("crime")
+    if _BG_NEGATED.search(q):
+        out.add("negated")
+    out.add("past" if re.search(r"\b(have|has|had|were|was|did|ever)\b", q, re.I) else "now")
+    return frozenset(out)
+
+
+def _time_window(q: str) -> str:
+    """"7 year" for "in the last seven (7) years", "since ..." in its words, or "" for any time."""
+    m = re.search(r"\b(\d+|" + "|".join(_NUMBERS) + r")\b\W{0,3}(?:\(?\d+\)?\W{0,3})?(year|month)", q, re.I)
+    if m:
+        return f"{_NUMBERS.get(m[1].lower(), m[1])} {m[2].lower()}"
+    m = re.search(r"\b(since|after|prior to|before|under|over) (the )?(age|turning|your|\d)[^?.,]{0,20}", q, re.I)
+    return _norm(m[0]) if m else ""
+
+
 def _subject_words(q: str) -> set:
-    return {w for w in re.findall(r"[a-z]{5,}", _norm(q)) if w not in _STOP}
+    return {w for w in re.findall(r"[^\W\d_]{4,}", _norm(q)) if w not in _STOP}
+
+
+def same_background(question: str, saved: str, answer: str) -> bool:
+    """Does the saved background answer (``saved``: ``answer``) speak for ``question``?"""
+    from autoapply import workauth as _wa
+    if _norm(question) == _norm(saved):
+        return True
+    a, b = _background_facts(question), _background_facts(saved)
+    if a != b:
+        return False
+    if not a:                                            # no subject the code knows: the same words only
+        return bool(_subject_words(question)) and _subject_words(question) == _subject_words(saved)
+    # a No for any time and any place holds for a shorter time and for one place; nothing else carries over
+    never = _wa.polarity(answer) is False and "negated" not in a
+    for x, y in ((_time_window(question), _time_window(saved)),
+                 (_wa.question_country(question, ""), _wa.question_country(saved, ""))):
+        if x != y and not (never and not y):
+            return False
+    return True
 
 
 def _same_answer(option: str, saved: str) -> bool:
@@ -154,7 +280,8 @@ def _same_answer(option: str, saved: str) -> bool:
 
 def background_ok(question: str, option: str, basis, background) -> bool:
     """The model's background pick, checked in code: it rests on a saved answer (``basis``, its
-    number) about the same subject, and says the same thing that answer says."""
+    number) to a question about the same kind of thing (``same_background``), and says the same thing
+    that answer says."""
     try:
         n = int(basis)
     except (TypeError, ValueError):
@@ -162,17 +289,37 @@ def background_ok(question: str, option: str, basis, background) -> bool:
     if not 1 <= n <= len(background):
         return False
     q, a = background[n - 1]
-    return bool(_subject_words(question) & _subject_words(q)) and _same_answer(option, a)
+    return same_background(question, q, a) and _same_answer(option, a)
 
 
-def work_auth_ok(question: str, option: str, kind, wa: dict) -> bool:
+def _option_agrees(option: str, wa: dict, country: str) -> bool:
+    """An option that states a fact beside its Yes or No ("I am a U.S. citizen", "Yes, but I will need
+    sponsorship") is used only when the profile says that too."""
+    from autoapply import workauth as _wa
+    rest = re.sub(r"^\W*(yes|no)\b\W*", "", str(option), flags=re.I)
+    fam = _families(rest)
+    says = not _wa._NEG.search(_wa._norm(rest))
+    if fam & {"citizen", "pr"}:
+        kind = "citizen_or_pr" if {"citizen", "pr"} <= fam else "citizen" if "citizen" in fam else "pr"
+        if _wa.fact(kind, wa, country) is not says:
+            return False
+    if "sponsor" in fam:
+        claim, state = _wa._sponsor_claim(option), _wa.sponsor_state(option)
+        kind = {"now": "sponsor_now", "future": "sponsor_future"}.get(state or "", "sponsor_any")
+        if claim is not None and _wa.fact(kind, wa, country) is not claim:
+            return False
+    return True
+
+
+def work_auth_ok(question: str, option: str, kind, wa: dict, job_country: str = "US") -> bool:
     """The model's work-authorization pick, checked in code against the saved profile: the fact it
-    names (``kind``) is known for the question's country and the option says that fact."""
+    names (``kind``) is the one the question's own words ask for (``question_kinds``), it is known for
+    the question's country (else the job's), and the option says that fact and no other."""
     from autoapply import workauth as _wa
     kind = str(kind or "")
-    if kind not in KINDS:
+    if kind not in KINDS or kind not in question_kinds(question):
         return False
-    country = _wa.question_country(question)
+    country = _wa.question_country(question, job_country)
     if kind == "status":
         code = _wa.status(wa, country)
         return bool(code) and _wa.pick_status(code, [option], country) == option
@@ -183,15 +330,16 @@ def work_auth_ok(question: str, option: str, kind, wa: dict) -> bool:
         want = _wa.fact(kind, wa, country)
     if not isinstance(want, bool):
         return False
-    return _wa.polarity(option) is want
+    return _wa.polarity(option) is want and _option_agrees(option, wa, country)
 
 
 def pick(question: str, options, work_auth: str = "", background=None, *, wa: dict | None = None,
-         history: str = "", history_no: bool = False) -> tuple[str | None, str]:
+         history: str = "", history_no: bool = False, job_country: str = "US") -> tuple[str | None, str]:
     """(the option the saved facts answer, the question's topic); (None, topic) when they do not.
-    A background pick is used only when it rests on a saved answer about the same subject and says
+    A background pick is used only when it rests on a saved answer to the same kind of question and says
     the same; with ``wa`` (the structured work authorization), a work-authorization pick only when
-    the profile's fact for what the question asks matches the option. ``history``: the work
+    the profile's fact for what the question asks matches the option (``job_country``: whose fact,
+    when the question names no country). ``history``: the work
     history in words for a question that names the employer; ``history_no``: that history shows
     the employer nowhere (then an employer_history pick that says No is kept, nothing else)."""
     opts = [str(o) for o in (options or []) if str(o).strip()]
@@ -207,7 +355,7 @@ def pick(question: str, options, work_auth: str = "", background=None, *, wa: di
     if isinstance(hit, dict) and "topic" in hit and "kind" in hit:
         p = hit.get("pick")
         return _checked(question, p if p in opts else None, hit["topic"], hit.get("kind"), hit.get("basis"),
-                        bg, wa, history_no), hit["topic"]
+                        bg, wa, history_no, job_country), hit["topic"]
     model = _STATE["model"]
     if model is None:
         return None, "other"
@@ -224,19 +372,21 @@ def pick(question: str, options, work_auth: str = "", background=None, *, wa: di
         d = _load()
         d[sig] = {"pick": p, "topic": topic, "kind": kind, "basis": basis}
         _save(d)
-    return _checked(question, p, topic, kind, basis, bg, wa, history_no), topic
+    return _checked(question, p, topic, kind, basis, bg, wa, history_no, job_country), topic
 
 
-def _checked(question, p, topic, kind, basis, bg, wa, history_no=False):
+def _checked(question, p, topic, kind, basis, bg, wa, history_no=False, job_country="US"):
     if not p:
         return None
     if topic == "employer_history":
         from autoapply import workauth as _wa
+        if _families(question) or _background_facts(question) - {"employer", "others", "past", "now", "negated"}:
+            return None                                  # a legal question that names the employer
         return p if history_no and _wa.polarity(p) is False else None
     if topic == "background":
         return p if background_ok(question, p, basis, bg) else None
     if topic == "work_authorization" and wa is not None:
-        return p if work_auth_ok(question, p, kind, wa) else None
+        return p if work_auth_ok(question, p, kind, wa, job_country) else None
     return p
 
 

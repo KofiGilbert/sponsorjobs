@@ -8922,7 +8922,7 @@ def _legal_facts(lib=None) -> tuple[str, list]:
     return " ".join(parts), bg
 
 
-def _legal_pick(question: str, options, lib=None, company: str = "", worked_here=None):
+def _legal_pick(question: str, options, lib=None, company: str = "", worked_here=None, job_country: str = "US"):
     """(value, origin) for a choice question the engine's rules left open, when the saved work
     authorization or a saved background answer settles it by meaning (autoapply/legalai.py).
     (2026-12-14, Primerica: "Are you an active or former Primerica Agent?") a question that names
@@ -8942,7 +8942,8 @@ def _legal_pick(question: str, options, lib=None, company: str = "", worked_here
         if history_no:
             history = (f"{company} appears in none of the person's jobs on their resume and saved profile; nothing "
                        f"saved says they had any other role with {company}.")
-    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth(), history=history, history_no=history_no)
+    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth(), history=history, history_no=history_no,
+                             job_country=job_country)
     if not v:
         return None
     if topic == "employer_history":
@@ -17552,7 +17553,7 @@ def autoapply_plan():
                     res.suggest[f.ref] = got[1]
                 continue                                 # (2026-12-11) saved-answers-only: the person's
             if f.options and (f.type or "").lower() in ("select", "radio", "combobox"):
-                got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here)
+                got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here, ctx.job_country)
                 if got:
                     res.left.remove(f)
                     res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin=got[1], sensitive=True))
@@ -17563,7 +17564,7 @@ def autoapply_plan():
             from autoapply.planner import names_company as _names_co
             for f in list(res.rest):
                 if f.options and (f.type or "").lower() in ("select", "radio", "combobox") and _names_co(f.label, company):
-                    got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here)
+                    got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here, ctx.job_country)
                     if got:
                         res.rest.remove(f)
                         res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin=got[1], sensitive=True))
@@ -18680,7 +18681,7 @@ def autoapply_agent_ask():
                 if k:
                     it["answer"], it["origin"] = k
                 elif it["page_options"] and not _QC.saved_only(it["question"], it["page_options"]):
-                    k = _legal_pick(it["question"], it["page_options"], lib)
+                    k = _legal_pick(it["question"], it["page_options"], lib, job_country=country)
                     if k:
                         it["answer"], it["origin"] = k
             # Before anything is asked: what the person's saved facts answer (one call per page,
