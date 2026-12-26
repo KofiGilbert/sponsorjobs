@@ -100,6 +100,9 @@ def test_google_sign_in_records_it_too(A, monkeypatch):
 
     class R:
         status_code = 200
+
+        def json(self):
+            return {"account_id": "acct_g", "email": "g@b.co"}
     import requests
     monkeypatch.setattr(requests, "get", lambda *a, **k: R())
     assert c.post("/api/account/adopt", json={"token": "tok-g", "nonce": mod._new_signin_nonce()},
