@@ -1088,7 +1088,7 @@ function createAgent(deps) {
     const cdp = deps.frames.electronCdp(wc.debugger);
     const close = () => { cdp.dispose(); release(); };
     try {
-      const ctxs = [];
+      let ctxs = [];
       for (const ctx of await deps.frames.crossOriginFrames(cdp)) {
         const d = await deps.applyDecision(ctx.url, "");
         if (!d.fill) continue;                              // a prohibited board's frame: hands off
@@ -1098,6 +1098,7 @@ function createAgent(deps) {
           ctxs.push(ctx);
         } catch (e) { /* the frame navigated away */ }
       }
+      if (ctxs.length && deps.frames.seenFrames) ctxs = await deps.frames.seenFrames(cdp, ctxs, (x) => wc.executeJavaScript(x, true));
       if (!ctxs.length) { close(); return null; }
       return { cdp, ctxs, close, eval: (ctx, expr) => guard(deps.frames.evalIn(cdp, ctx, expr), PANE_MS, "frame").catch(() => null) };
     } catch (e) { close(); return null; }

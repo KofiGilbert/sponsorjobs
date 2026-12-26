@@ -1852,7 +1852,7 @@ async function openFrameSession(wc) {
   const cdp = frames.electronCdp(wc.debugger);
   const close = () => { cdp.dispose(); release(); };
   try {
-    const ctxs = [];
+    let ctxs = [];
     for (const ctx of await frames.crossOriginFrames(cdp)) {
       const d = await applyDecision(ctx.url, "");
       if (!d.fill) continue;                               // a prohibited board's frame: hands off
@@ -1872,6 +1872,7 @@ async function openFrameSession(wc) {
         ctxs.push(ctx);
       } catch (e) { /* the frame navigated away mid-way */ }
     }
+    ctxs = await frames.seenFrames(cdp, ctxs, (x) => wc.executeJavaScript(x, true));
     if (!ctxs.length) { close(); return null; }
     return { cdp, ctxs, close,
              // a frame that never answers answers null after ms (default FRAME_EVAL_MS)

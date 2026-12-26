@@ -597,7 +597,159 @@ function qsaSafe(sel, root) {
     if (el.id) { const l = labelFor(el); if (l) bits.push(l.textContent); }
     const p = el.closest && el.closest("label"); if (p) bits.push(p.textContent);
     bits.push(ariaLabelledText(el));
-    return HONEYPOT_RE.test(bits.filter(Boolean).join(" "));
+    return HONEYPOT_RE.test(bits.filter(Boolean).join(" ")) || (typedBox(el) && outOfSight(el));
+  }
+
+  // ---- (2026-12-25) A box the person cannot see is not theirs to have filled, however it is kept
+  // out of sight: by its own style or by anything around it (see-through, cut to nothing, shrunk,
+  // parked beside the page, words with no colour). Judged from styles and places alone, so a box
+  // that is only further down, or in a panel that scrolls, counts as seen; ``now`` is the look just
+  // before a box is filled, when it has been scrolled to: it must be on screen, with nothing solid
+  // in front of it. What the page does not tell counts as seen.
+  const UNSEEN_OPACITY = 0.1, UNSEEN_PX = 6, UNSEEN_ASIDE = 400;
+  function typedBox(el) {
+    const tag = String(el.tagName || "").toUpperCase();
+    if (tag === "TEXTAREA") return true;
+    if (tag === "SELECT") return !widgetBeside(el);
+    return tag === "INPUT" && FILLABLE_TYPES.has(String(el.type || "").toLowerCase()) && !isWidgetInput(el);
+  }
+  // A list the site draws itself keeps the browser's own beside it, out of sight (Select2): the
+  // drawn one is what the person sees.
+  function widgetBeside(sel) {
+    const p = sel.parentElement;
+    return !!p && qsaSafe("[role='combobox'], [aria-haspopup], button, [class*='select' i]", p).some((x) => {
+      if (x === sel || x.contains(sel) || sel.contains(x)) return false;
+      const r = x.getBoundingClientRect() || {};
+      return r.width > 20 && r.height > 10 && !outOfSight(x);
+    });
+  }
+  const alphaOf = (c) => {
+    if (c === "transparent") return 0;
+    const m = /^rgba?\(([^)]+)\)$/.exec(String(c || ""));
+    const a = m ? m[1].split(/[\s,/]+/).filter(Boolean)[3] : undefined;
+    return a === undefined ? 1 : /%$/.test(a) ? parseFloat(a) / 100 : parseFloat(a);
+  };
+  // clip-path or clip that leaves nothing of the element
+  function cutAway(cs) {
+    const path = String(cs.clipPath || cs.webkitClipPath || ""), clip = String(cs.clip || "");
+    const inset = /^inset\(([^)]*)/.exec(path);
+    if (inset) {
+      const v = inset[1].split(/\bround\b/)[0].trim().split(/\s+/).map((x) => (/%$/.test(x) ? parseFloat(x) : 0));
+      const t = v[0] || 0, r = v[1] === undefined ? t : v[1], b = v[2] === undefined ? t : v[2], l = v[3] === undefined ? r : v[3];
+      if (t + b >= 95 || l + r >= 95) return true;
+    }
+    if (/^(circle|ellipse)\(\s*0(px|%)?[\s)]/.test(path)) return true;
+    const poly = /^polygon\((?:\w+,\s*)?([^)]*)\)/.exec(path);
+    if (poly && new Set(poly[1].split(",").map((x) => x.trim())).size < 3) return true;
+    if (/^rect\(/.test(clip) && !/auto/.test(clip) && /absolute|fixed/.test(cs.position || "")) {
+      const c = (clip.match(/-?[\d.]+/g) || []).map(Number);
+      if (c.length === 4 && (c[2] - c[0] < UNSEEN_PX || c[1] - c[3] < UNSEEN_PX)) return true;
+    }
+    return false;
+  }
+  function outOfSight(el, o) {
+    try { return unseenWhy(el, o) !== ""; } catch (e) { return false; }
+  }
+  function unseenWhy(el, o) {
+    const now = !!(o && o.now);
+    const r0 = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (!r0 || r0.left === undefined || r0.top === undefined || (!r0.width && !r0.height)) return "";
+    let view = viewOf(el), see = 1, pos = "", aside = true;
+    const b = { l: r0.left, t: r0.top, r: r0.left + r0.width, b: r0.top + r0.height };
+    const cutTo = (q) => { b.l = Math.max(b.l, q.left); b.t = Math.max(b.t, q.top); b.r = Math.min(b.r, q.left + q.width); b.b = Math.min(b.b, q.top + q.height); };
+    const small = () => b.r - b.l < UNSEEN_PX || b.b - b.t < UNSEEN_PX;
+    if (small()) return "small";
+    if (!now && parkedOffCanvas(el, r0)) return "parked";
+    for (let p = el, i = 0; p && i < 200; i++) {
+      const cs = view.getComputedStyle(p);
+      if (!cs) return "";
+      const op = parseFloat(cs.opacity);
+      if (!(o && o.ownOpacity === false && p === el)) see *= Number.isFinite(op) ? op : 1;
+      if (see < UNSEEN_OPACITY) return "see-through";
+      if (p === el) {
+        if (cs.visibility === "hidden" || cs.visibility === "collapse") return "hidden";
+        if (/^(INPUT|TEXTAREA)$/.test(String(el.tagName).toUpperCase()) && (alphaOf(cs.webkitTextFillColor || cs.color) < UNSEEN_OPACITY || parseFloat(cs.fontSize) < 3)) return "no words";
+      }
+      if (cutAway(cs)) return "cut away";
+      const doc = p.ownerDocument, root = p === doc.documentElement || p === doc.body;
+      if (p !== el && !root) {
+        // a box placed on its own is cut only by what it is placed in
+        const holds = cs.position !== "static" || (cs.transform && cs.transform !== "none");
+        if (!((pos === "absolute" || pos === "fixed") && !holds) && !(pos === "fixed" && (!cs.transform || cs.transform === "none"))) {
+          const q = p.getBoundingClientRect(), ox = cs.overflowX || "visible", oy = cs.overflowY || "visible";
+          const cuts = (v) => v !== "visible" && v !== "";
+          if (cuts(ox) || cuts(oy)) {
+            if (now) cutTo({ left: cuts(ox) ? q.left : b.l, width: cuts(ox) ? q.width : b.r - b.l, top: cuts(oy) ? q.top : b.t, height: cuts(oy) ? q.height : b.b - b.t });
+            else {
+              // it may scroll to the box, within its own size, never to the left of or above its start
+              if ((cuts(ox) && b.r <= q.left - (p.scrollLeft || 0)) || (cuts(oy) && b.b <= q.top - (p.scrollTop || 0))) return "parked";
+              if (cuts(ox)) { const w = Math.min(b.r - b.l, q.width); b.l = Math.max(q.left, Math.min(b.l, q.left + q.width - w)); b.r = b.l + w; aside = false; }
+              if (cuts(oy)) { const h = Math.min(b.b - b.t, q.height); b.t = Math.max(q.top, Math.min(b.t, q.top + q.height - h)); b.b = b.t + h; }
+            }
+            if (small()) return "cut";
+          }
+          pos = cs.position;
+        }
+      }
+      if (p === el) pos = cs.position;
+      let up = p.assignedSlot || p.parentElement;
+      if (!up) { const g = p.getRootNode && p.getRootNode(); up = g && g.host ? g.host : null; }
+      if (!up) {
+        // out of a frame this page can read: its own element, where it stands on the page around it
+        let f = null; try { f = view.frameElement; } catch (e) { f = null; }
+        if (now) cutTo({ left: 0, top: 0, width: view.innerWidth, height: view.innerHeight });
+        if (now && small()) return "off screen";
+        if (!f) break;
+        const q = f.getBoundingClientRect(), w = Math.min(b.r - b.l, q.width), h = Math.min(b.b - b.t, q.height);
+        b.l = q.left + Math.max(0, Math.min(b.l, q.width - w)); b.r = b.l + w; b.t = q.top + Math.max(0, Math.min(b.t, q.height - h)); b.b = b.t + h;
+        if (small()) return "cut";
+        view = viewOf(f); pos = view.getComputedStyle(f).position; aside = true;
+        up = f;
+      }
+      p = up;
+    }
+    if (aside && !now && b.l + Number(view.scrollX || 0) > Math.max(view.innerWidth || 0, 600) + UNSEEN_ASIDE) return "beside the page";
+    return now && behindOf(el) ? "behind" : "";
+  }
+  // Is the whole box behind something solid? Everything drawn above it at three places, top to
+  // bottom: its own label, or anything see-through, does not hide it.
+  function behindOf(el) {
+    const root = el.getRootNode && el.getRootNode(), view = viewOf(el), r = el.getBoundingClientRect();
+    if (!root || !root.elementsFromPoint || view.getComputedStyle(el).pointerEvents === "none") return false;
+    const solid = (h) => {
+      const cs = view.getComputedStyle(h);
+      return alphaOf(cs.backgroundColor) > 0.9 || (cs.backgroundImage && cs.backgroundImage !== "none") || /^(IMG|CANVAS|VIDEO|IFRAME|FRAME|OBJECT|EMBED)$/.test(h.tagName);
+    };
+    const own = (h) => { const l = h.closest && h.closest("label"); return !!l && Array.from(el.labels || []).includes(l); };
+    let looked = 0;
+    for (const at of [0.25, 0.5, 0.75]) {
+      const x = r.left + r.width * at, y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x > view.innerWidth || y > view.innerHeight) continue;
+      const pile = root.elementsFromPoint(x, y), k = pile.findIndex((h) => h === el || el.contains(h));
+      if (k < 0 || !pile.slice(0, k).some((h) => solid(h) && !own(h))) return false;
+      looked++;
+    }
+    return looked > 0;
+  }
+  // A choice is seen by its words or the box drawn for it: the browser's own circle or tick is
+  // often out of sight behind it.
+  function toggleUnseen(el) {
+    const face = (el.id && labelFor(el)) || (el.closest && el.closest("label")) || el.parentElement;
+    return outOfSight(el) && (!face || outOfSight(face));
+  }
+  // A drawn list is seen by the box around its own (often see-through) input.
+  const listUnseen = (el) => outOfSight(visibleBox(el), { ownOpacity: false });
+  /** Is the frame the shell tagged ``prefix`` out of the person's sight here? null: not on this page. */
+  function frameUnseen(prefix) {
+    const f = qsaDeep("iframe[data-sj-frame], frame[data-sj-frame]").find((x) => x.getAttribute("data-sj-frame") === String(prefix));
+    return f ? (() => { const r = f.getBoundingClientRect(); return (!r.width && !r.height) || outOfSight(f); })() : null;
+  }
+  /** Just before it is filled, scrolled to: is the field on screen? */
+  function unseenNow(el) {
+    const typed = typedBox(el), t = String(el.type || "").toLowerCase();
+    if (t === "file") return false;
+    if (t === "radio" || t === "checkbox") return toggleUnseen(el);
+    return typed ? outOfSight(el, { now: true }) : false;
   }
 
   // (2026-12-11, Walmart) A one-time code box: the code the site sent to the person's email or
@@ -2623,6 +2775,7 @@ function qsaSafe(sel, root) {
       // (2026-12-25, WHOOP / OpenAI on Ashby) a Yes/No question drawn as two pressed buttons keeps a
       // hidden checkbox beside them: the buttons are the field (listed below as a widget), never the mirror
       if (raw === "checkbox" && yesNoMirror(el, rect)) return;
+      if (raw === "checkbox" && toggleUnseen(el)) return;
       if (honeypot(el) || codeBox(el)) return;                              // a one-time code: the person's
       let label = rawLabel(el);
       if (!label && raw !== "file") return;                                  // need a question to answer
@@ -2648,7 +2801,7 @@ function qsaSafe(sel, root) {
     for (const radios of radioGroups()) {                                    // one field per radio group
       // The QUESTION, never the first option's own label (Lever and Ashby label each option).
       const q = groupQuestionText(radios[0]);
-      if (!q) continue;
+      if (!q || radios.every(toggleUnseen)) continue;
       if (onlyEmpty && radios.some((r) => r.checked)) continue;
       const ref = fieldRef(radios[0]);
       radios.forEach((r) => r.setAttribute("data-tailor-group", ref));
@@ -5588,7 +5741,7 @@ function qsaSafe(sel, root) {
     const fields = [];
     for (const el of comboboxes()) {
       const label = widgetLabel(el);
-      if (!label) continue;
+      if (!label || listUnseen(el)) continue;
       if (onlyEmpty && comboValue(el)) continue;
       const ref = fieldRef(el);
       el.setAttribute("data-tailor-widget", "combobox");
@@ -5598,7 +5751,7 @@ function qsaSafe(sel, root) {
     }
     for (const g of ariaRadioGroups()) {
       const q = widgetQuestion(g.box);
-      if (!q) continue;
+      if (!q || g.radios.every(toggleUnseen)) continue;
       if (onlyEmpty && g.radios.some(isOn)) continue;
       const ref = fieldRef(g.box);
       g.box.setAttribute("data-tailor-widget", "radio");
@@ -5609,7 +5762,7 @@ function qsaSafe(sel, root) {
     }
     for (const c of ariaCheckboxes()) {
       const label = cleanLabel(ariaLabelledText(c) || c.getAttribute("aria-label") || c.textContent || rawLabel(c));
-      if (!label) continue;
+      if (!label || toggleUnseen(c)) continue;
       if (onlyEmpty && c.getAttribute("aria-checked") === "true") continue;
       if (c.getAttribute("aria-checked") !== "true" && preferredBox(c, label)) continue;    // never ticked
       const ref = fieldRef(c);
@@ -7612,8 +7765,15 @@ function qsaSafe(sel, root) {
    * moving, so the pointer lands where the field IS; {scrolled, label}. */
   async function walkTo(ref, o) {
     const r = walkStart(ref, o);
-    if (!r.ok || !r.scrolled) return r;
-    await settled(visibleBox(elByRef(ref)));
+    if (!r.ok || r.covered) return r;
+    if (r.scrolled) await settled(visibleBox(elByRef(ref)));
+    // (2026-12-25) scrolled to and still not on screen: not a box to fill (outOfSight)
+    const el = elByRef(ref);
+    if (el && unseenNow(el)) {
+      try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* as it is */ }
+      await plainSleep(60);
+      if (unseenNow(el)) return Object.assign({}, r, { unseen: true });
+    }
     return r;
   }
   // Wait until the page stops moving under an element (a smooth scroll), 1.5 s at most.
@@ -9665,7 +9825,7 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, markPersons, askPart, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    pickAnyLists, siteModal, refsInModal, shortName, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, codeStep, codeBox, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
+    pickAnyLists, siteModal, refsInModal, shortName, readModal, flash, sideWidget, sideButton, sideFrame, frameUnseen, outOfSight, unseenWhy, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, codeStep, codeBox, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
