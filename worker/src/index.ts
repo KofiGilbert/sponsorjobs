@@ -20,7 +20,7 @@ import { DeleteBlocked, deleteAccount, wasDeleted } from "./account_delete";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
 import { addSpend } from "./ai_credit";
-import { BadRequest, type ToolArgs, toolArgs } from "./tools";
+import { BadRequest, RESUME_CHAT_TOOLS, type ToolArgs, toolArgs } from "./tools";
 import { checkMessages, estimateTokens, type Message, messagesChars, messagesTokens } from "./messages";
 import { HELP_SYSTEM_PROMPT } from "./help_prompt";
 import { aiStatus, describeAi, recordOk, recordOutage } from "./outage";
@@ -250,7 +250,10 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   const trialOn = trialActive(state, now);
   const chat = CHAT_PURPOSES.has(purpose);
   const creditChat = chat && (state.creditTokens ?? 0) > 0;
-  if ((PAID_ONLY_PURPOSES.has(purpose) && !paid) ||
+  // `purpose` is the app's own word and may be missing, so the tools decide too: without a paid plan
+  // only the resume chat's own tools run.
+  const agentTools = (ta.tools ?? []).some((t) => !RESUME_CHAT_TOOLS.has(t.name));
+  if (((PAID_ONLY_PURPOSES.has(purpose) || agentTools) && !paid) ||
       (TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn && !creditChat)) {
     return json({ error: PAID_ONLY_MESSAGE, reason: "paid_only", tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   }
