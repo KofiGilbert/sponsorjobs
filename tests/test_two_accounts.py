@@ -366,6 +366,23 @@ def test_an_owned_folder_is_never_opened_for_somebody_else(tmp_path):
     assert s.belongs_elsewhere("acct_a", ANNA) == a
 
 
+def test_sign_ins_at_the_same_moment_never_share_a_folder(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    for i in range(20):
+        s = _space(tmp_path / str(i))
+        gate = threading.Barrier(8)
+
+        def sign_in(n, s=s, gate=gate):
+            gate.wait()
+            return s.belongs_elsewhere(f"acct_{n}", f"p{n}@example.com") or s.key
+
+        with ThreadPoolExecutor(8) as ex:
+            keys = list(ex.map(sign_in, range(8)))
+        assert len(set(keys)) == 8
+        for n, k in enumerate(keys):
+            assert s.owner(k) == {"id": f"acct_{n}", "email": S.email_hash(f"p{n}@example.com")}
+
+
 def test_the_same_email_finds_its_folder_after_the_account_was_made_again(tmp_path):
     s = _space(tmp_path)
     s.belongs_elsewhere("acct_a", ANNA)

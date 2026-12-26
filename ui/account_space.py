@@ -31,6 +31,8 @@ import os
 import re
 import secrets
 import shutil
+import threading
+from functools import wraps
 from pathlib import Path
 
 from ui.secure_files import write_private
@@ -77,6 +79,15 @@ def _read(path: Path) -> dict:
         return {}
 
 
+def _one_at_a_time(fn):
+    """Reading who owns a folder and writing the answer is one step, however many sign-ins arrive."""
+    @wraps(fn)
+    def run(self, *a, **k):
+        with self._lock:
+            return fn(self, *a, **k)
+    return run
+
+
 class Space:
     """The open account's folder, and the moves between accounts."""
 
@@ -87,6 +98,7 @@ class Space:
         self.old_cred = Path(cred_file).resolve() if cred_file else self.root / CRED
         self.state_file = Path(state_file).resolve() if state_file else self.root / STATE_NAME
         self.key = ""
+        self._lock = threading.RLock()
 
     # -- where things are ------------------------------------------------------------------- #
     def folder(self, key: str | None = None) -> Path:
@@ -110,6 +122,7 @@ class Space:
         """A note about this computer, not about an account (the sign-in screen's last email)."""
         return (self.state().get("device") or {}).get(name, default)
 
+    @_one_at_a_time
     def set_device(self, name: str, value) -> None:
         d = self.state()
         dev = dict(d.get("device") or {})
@@ -203,6 +216,7 @@ class Space:
         email, a damaged file) still means the folder is not free to take."""
         return (self.folder(key) / OWNER).exists()
 
+    @_one_at_a_time
     def belongs_elsewhere(self, account_id: str, email: str, saved: bool = False) -> str:
         """"" when this account may use the open folder (its own, or nobody's yet: claimed here).
         Otherwise the key of the folder to open instead (its own from before, or a new one).
@@ -248,6 +262,7 @@ class Space:
         return key
 
     # -- moving ----------------------------------------------------------------------------- #
+    @_one_at_a_time
     def switch(self, key: str, erase: bool = False) -> None:
         """Make ``key`` the folder the next start opens. ``erase`` deletes the one open now (on the
         next start, once nothing has its files open). The running process keeps its old folder:
@@ -261,6 +276,7 @@ class Space:
             erased.append(self.key)
         self._save_state({**d, "active": key, "erased": erased[-200:]})
 
+    @_one_at_a_time
     def erase_keep_signin(self) -> str:
         """Erase everything of the open account, staying signed in: a new empty folder with the
         same owner and sign-in; the old one is deleted on the next start. Returns the new key."""
