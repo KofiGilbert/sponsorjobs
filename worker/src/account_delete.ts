@@ -140,8 +140,8 @@ export async function deleteAccount(env: Env, accountId: string, now: number,
   for (const k of school) stmts.push(db.prepare("DELETE FROM send_limits WHERE key = ?").bind(k));
   // the day's document count (src/documents.ts): a number, but it names the account
   stmts.push(db.prepare("DELETE FROM limit_counts WHERE key = ?").bind(`doc:${accountId}`));
-  // the student code's daily counts (src/student.ts), keyed by the id's hash
-  stmts.push(db.prepare("DELETE FROM limit_counts WHERE key IN (?, ?)").bind(`stusend:${uh}`, `stufail:${uh}`));
+  // the student code's daily counts (src/student.ts) and the day's help answers, keyed by the id's hash
+  stmts.push(db.prepare("DELETE FROM limit_counts WHERE key IN (?, ?, ?)").bind(`stusend:${uh}`, `stufail:${uh}`, `helpacct:${uh}`));
   if (email) {
     stmts.push(
       db.prepare("DELETE FROM signin_codes WHERE email = ?").bind(email),
@@ -149,7 +149,9 @@ export async function deleteAccount(env: Env, accountId: string, now: number,
       // By prefix (D1 refuses a LIKE pattern this long): the per-network keys end in a network hash.
       db.prepare("DELETE FROM send_limits WHERE key = ?1 OR substr(key, 1, length(?2)) = ?2").bind(`e:${eh}`, `ei:${eh}:`),
       db.prepare("DELETE FROM limit_counts WHERE key = ?1 OR substr(key, 1, length(?2)) = ?2").bind(`codefail:${eh}`, `codefailnet:${eh}:`),
-      db.prepare("DELETE FROM limit_counts WHERE key = ?").bind(`codesend:${eh}`),
+      db.prepare("DELETE FROM limit_counts WHERE key IN (?, ?)").bind(`codesend:${eh}`, `codesendmore:${eh}`),
+      db.prepare("DELETE FROM limit_counts WHERE substr(key, 1, length(?1)) = ?1 OR substr(key, 1, length(?2)) = ?2")
+        .bind(`codesendfrom:${eh}:`, `signedfrom:${eh}:`),
     );
   }
   await db.batch(stmts);

@@ -8,6 +8,7 @@ declare global {
       TEST_MIGRATIONS: D1Migration[];
       TEST_SEARCH_MIGRATIONS: D1Migration[];
       TEST_CAREER_SITES: string[];
+      TEST_CHAT_TOOLS: string[];
     }
   }
 }

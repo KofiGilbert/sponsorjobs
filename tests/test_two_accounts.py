@@ -366,6 +366,23 @@ def test_an_owned_folder_is_never_opened_for_somebody_else(tmp_path):
     assert s.belongs_elsewhere("acct_a", ANNA) == a
 
 
+def test_sign_ins_at_the_same_moment_never_share_a_folder(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    for i in range(20):
+        s = _space(tmp_path / str(i))
+        gate = threading.Barrier(8)
+
+        def sign_in(n, s=s, gate=gate):
+            gate.wait()
+            return s.belongs_elsewhere(f"acct_{n}", f"p{n}@example.com") or s.key
+
+        with ThreadPoolExecutor(8) as ex:
+            keys = list(ex.map(sign_in, range(8)))
+        assert len(set(keys)) == 8
+        for n, k in enumerate(keys):
+            assert s.owner(k) == {"id": f"acct_{n}", "email": S.email_hash(f"p{n}@example.com")}
+
+
 def test_the_same_email_finds_its_folder_after_the_account_was_made_again(tmp_path):
     s = _space(tmp_path)
     s.belongs_elsewhere("acct_a", ANNA)
@@ -388,6 +405,40 @@ def test_an_older_install_moves_into_the_last_persons_folder(tmp_path):
     assert s.device("last_email") == ANNA
     assert s.belongs_elsewhere("acct_b", BEN) != ""          # hers, whoever signs in first
     assert s.belongs_elsewhere("acct_a", ANNA) == ""
+
+
+def test_an_older_install_with_no_email_opens_only_for_the_sign_in_saved_in_it(tmp_path):
+    for saved in (False, True):
+        d = tmp_path / str(saved) / "d"
+        d.mkdir(parents=True)
+        (d / "resume_agent.db").write_text(MARK)
+        (d / "credentials.env").write_text("TAILOR_ACCOUNT_TOKEN=t\n")
+        s = _space(tmp_path / str(saved))
+        assert (s.folder() / "resume_agent.db").exists() and s.owned()
+        other = s.belongs_elsewhere("acct_b", BEN, saved=saved)
+        assert (other == "") is saved                        # a new sign-in never gets the old files
+        assert (s.folder() / "resume_agent.db").exists()     # and they are kept
+
+
+def test_a_damaged_owner_file_does_not_free_the_folder(tmp_path):
+    for text in ("", "not json", "[]", '{"id": 5, "email": ["x"]}', '{"id": "", "email": "short"}'):
+        s = _space(tmp_path)
+        s.belongs_elsewhere("acct_a", ANNA)
+        (s.folder() / S.OWNER).write_text(text)
+        assert s.belongs_elsewhere("acct_b", BEN) not in ("", s.key), text
+        assert s.belongs_elsewhere("acct_a", ANNA, saved=True) == ""      # her own sign-in is there
+        s.switch(s.new_folder(), erase=True)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="links need extra rights on Windows")
+def test_a_link_is_never_an_account_folder(tmp_path):
+    s = _space(tmp_path)
+    s.belongs_elsewhere("acct_a", ANNA)
+    a, link = s.key, "f" * 24
+    (s.root / S.ACCOUNTS / link).symlink_to(s.folder(a))
+    (s.root / S.STATE_NAME).write_text(json.dumps({"active": link}))
+    s = _space(tmp_path)
+    assert s.key not in (a, link) and s.belongs_elsewhere("acct_a", ANNA) == a
 
 
 def test_a_lost_state_file_shows_an_empty_app_not_somebody_elses(tmp_path):

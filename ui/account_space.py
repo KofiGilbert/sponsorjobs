@@ -31,6 +31,8 @@ import os
 import re
 import secrets
 import shutil
+import threading
+from functools import wraps
 from pathlib import Path
 
 from ui.secure_files import write_private
@@ -77,6 +79,15 @@ def _read(path: Path) -> dict:
         return {}
 
 
+def _one_at_a_time(fn):
+    """Reading who owns a folder and writing the answer is one step, however many sign-ins arrive."""
+    @wraps(fn)
+    def run(self, *a, **k):
+        with self._lock:
+            return fn(self, *a, **k)
+    return run
+
+
 class Space:
     """The open account's folder, and the moves between accounts."""
 
@@ -87,6 +98,7 @@ class Space:
         self.old_cred = Path(cred_file).resolve() if cred_file else self.root / CRED
         self.state_file = Path(state_file).resolve() if state_file else self.root / STATE_NAME
         self.key = ""
+        self._lock = threading.RLock()
 
     # -- where things are ------------------------------------------------------------------- #
     def folder(self, key: str | None = None) -> Path:
@@ -110,6 +122,7 @@ class Space:
         """A note about this computer, not about an account (the sign-in screen's last email)."""
         return (self.state().get("device") or {}).get(name, default)
 
+    @_one_at_a_time
     def set_device(self, name: str, value) -> None:
         d = self.state()
         dev = dict(d.get("device") or {})
@@ -125,7 +138,7 @@ class Space:
         install's single set of data into the folder it belongs to. Call once, at start."""
         d = self.state()
         key = d.get("active")
-        if not valid_key(key):
+        if not valid_key(key) or self.folder(key).is_symlink():      # a folder of its own, never a link
             key = secrets.token_hex(12)
             self._save_state({**d, "active": key})
         self.key = key
@@ -179,8 +192,10 @@ class Space:
         back = _cred_line(self.old_cred, "TAILOR_SIGNED_IN_HERE")
         for p in old:
             shutil.move(str(p), str(target / p.name))
+        # With no email on record the owner is unknown: written down as such, so only the sign-in saved
+        # with these files can open them (belongs_elsewhere), never a new one.
+        write_private(target / OWNER, json.dumps({"id": "", "email": email_hash(email)}))
         if email:
-            write_private(target / OWNER, json.dumps({"id": "", "email": email_hash(email)}))
             self.set_device("last_email", email)
         if back:
             self.set_device("signed_in_here", "1")
@@ -188,19 +203,25 @@ class Space:
     # -- owners ----------------------------------------------------------------------------- #
     def owner(self, key: str | None = None) -> dict:
         d = _read(self.folder(key) / OWNER)
-        return {"id": str(d.get("id") or ""), "email": str(d.get("email") or "")}
+        i, e = d.get("id"), d.get("email")
+        return {"id": i if isinstance(i, str) else "",
+                "email": e if isinstance(e, str) and re.fullmatch(r"[0-9a-f]{64}", e) else ""}
 
     def _owns(self, key: str, account_id: str, email: str) -> bool:
         o = self.owner(key)
         return bool((account_id and o["id"] == account_id) or (email and o["email"] == email_hash(email)))
 
     def owned(self, key: str | None = None) -> bool:
-        o = self.owner(key)
-        return bool(o["id"] or o["email"])
+        """Somebody's, known or not: an owner file that names nobody (an older install without an
+        email, a damaged file) still means the folder is not free to take."""
+        return (self.folder(key) / OWNER).exists()
 
-    def belongs_elsewhere(self, account_id: str, email: str) -> str:
+    @_one_at_a_time
+    def belongs_elsewhere(self, account_id: str, email: str, saved: bool = False) -> str:
         """"" when this account may use the open folder (its own, or nobody's yet: claimed here).
-        Otherwise the key of the folder to open instead (its own from before, or a new one)."""
+        Otherwise the key of the folder to open instead (its own from before, or a new one).
+        ``saved``: the account was read with the sign-in kept in the open folder itself, which is
+        what shows whose the folder is when its owner file does not say."""
         if not (account_id or email):
             return ""
         if self._owns(self.key, account_id, email):
@@ -209,7 +230,8 @@ class Space:
         mine = self._find(account_id, email)
         if mine:
             return mine
-        if not self.owned():
+        o = self.owner()
+        if not self.owned() or (saved and email and not (o["id"] or o["email"])):
             self._claim(self.key, account_id, email)
             return ""
         return self.new_folder(account_id, email)
@@ -217,7 +239,8 @@ class Space:
     def _find(self, account_id: str, email: str) -> str:
         gone = set(self.state().get("erased") or [])
         try:
-            keys = sorted(p.name for p in (self.root / ACCOUNTS).iterdir() if p.is_dir())
+            keys = sorted(p.name for p in (self.root / ACCOUNTS).iterdir()
+                          if p.is_dir() and not p.is_symlink())
         except OSError:
             return ""
         for k in keys:
@@ -239,6 +262,7 @@ class Space:
         return key
 
     # -- moving ----------------------------------------------------------------------------- #
+    @_one_at_a_time
     def switch(self, key: str, erase: bool = False) -> None:
         """Make ``key`` the folder the next start opens. ``erase`` deletes the one open now (on the
         next start, once nothing has its files open). The running process keeps its old folder:
@@ -252,6 +276,7 @@ class Space:
             erased.append(self.key)
         self._save_state({**d, "active": key, "erased": erased[-200:]})
 
+    @_one_at_a_time
     def erase_keep_signin(self) -> str:
         """Erase everything of the open account, staying signed in: a new empty folder with the
         same owner and sign-in; the old one is deleted on the next start. Returns the new key."""

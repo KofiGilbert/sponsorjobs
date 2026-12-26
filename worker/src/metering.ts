@@ -708,6 +708,13 @@ export const HELP_PURPOSE = "help";
  * overrides it. About 500 answers a day (each holds ~16k tokens of articles plus up to 2k out); on
  * Claude Haiku 5.5 at most a few dollars a day, whoever is asking. */
 export const HELP_POOL_DAILY_TOKENS = 10_000_000;
+/** Shares of that pool, in percent, for accounts that are not paying (helpShares): one client
+ * network's, one account's, and that of all accounts with no e-mail together. So no one of them can
+ * use up the day for everyone. At the default pool a network has about 80 answers a day and an
+ * account more than its HELP_DAILY_LIMIT questions of the usual size. */
+export const HELP_NETWORK_SHARE = 20;
+export const HELP_ACCOUNT_SHARE = 8;
+export const HELP_NO_EMAIL_SHARE = 20;
 /** (2026-12-21) never names a count or a limit: past the day's answers the app brings in the team. */
 export const HELP_LIMIT_MESSAGE = "Let me bring in someone from our team so you get the right answer.";
 
