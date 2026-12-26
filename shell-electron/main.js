@@ -446,7 +446,7 @@ function ensurePane() {
     while (externalAt.length && now - externalAt[0] > 60000) externalAt.shift();
     // (2026-12-14, The Home Depot) the link the agent's own click just pressed, on the job page
     const link = _appLink && now - _appLink.at < APP_LINK_MS && popupPolicy.sameLink(url, _appLink.href) ? _appLink : null;
-    const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
+    const act = popupPolicy.decide({ valid: originGuard.pageMayOpen(url, SERVER, wc.getURL()), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
                                      appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet,
                                      appLink: !!link, jobStage: !!(link && link.jobStage), linkedin: popupPolicy.isLinkedIn(url),
                                      gesture: now - personInputAt < popupPolicy.GESTURE_MS, externalRecent: externalAt.length });
@@ -466,11 +466,12 @@ function ensurePane() {
     try {
       const cwc = child.webContents;
       siteIdentity().apply(cwc, details && details.url);   // a window the site opened reports as the pane does
-      cwc.setWindowOpenHandler(({ url }) => { if (originGuard.originOf(url) && !opensInOwnBrowser(url)) cwc.loadURL(url); return { action: "deny" }; });
+      cwc.setWindowOpenHandler(({ url }) => { if (originGuard.pageMayOpen(url, SERVER, "") && !opensInOwnBrowser(url)) cwc.loadURL(url); return { action: "deny" }; });
       // never the app's own address, never anything but the web
-      const stay = (e, url) => { if (!originGuard.originOf(url) || originGuard.sameOrigin(url, SERVER)) e.preventDefault(); };
+      const stay = (e, url) => { if (!originGuard.pageMayOpen(url, SERVER, "")) e.preventDefault(); };
       cwc.on("will-navigate", stay);
       cwc.on("will-redirect", stay);
+      cwc.on("will-frame-navigate", (e) => { if (!e.isMainFrame && originGuard.isEngine(e.url, SERVER)) e.preventDefault(); });
     } catch (e) { /* the window closed at once */ }
   });
   // (2026-11-26, audit case 35) every page the pane reaches: another job lets the application go
@@ -494,8 +495,12 @@ function ensurePane() {
     if (gerr) { e.preventDefault(); closePane(); send("signin:return", { error: gerr[1] }); return; }
     if (/[?&]signin=error\b/.test(url)) { e.preventDefault(); closePane(); send("signin:return", { error: "signin_failed" }); }
   };
-  wc.on("will-navigate", onReturn);
-  wc.on("will-redirect", onReturn);
+  // a page in the pane never opens the app's own address: not by a link, a redirect or a frame
+  // (a document the app itself showed there may move to another one)
+  const keepOut = (e, url) => { if (originGuard.isEngine(url, SERVER) && !originGuard.pageMayOpen(url, SERVER, wc.getURL())) e.preventDefault(); };
+  wc.on("will-navigate", (e, url) => { onReturn(e, url); keepOut(e, url); });
+  wc.on("will-redirect", (e, url) => { onReturn(e, url); keepOut(e, url); });
+  wc.on("will-frame-navigate", (e) => { if (!e.isMainFrame) keepOut(e, e.url); });
   // (2026-12-06, Kofi) the page going to a sign-in service (Google Careers' Apply, a site's "Sign in
   // with Google" route) loads here like any page: the person signs in in the app. The apply agent
   // never types there (agent.js idpName: it stops and hands the sign-in to the person).
