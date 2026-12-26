@@ -6612,12 +6612,8 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob2 .ob-drop > svg { color: var(--muted); }
 .ob2 .ob-drop p { margin: 0; font-size: 15px; color: var(--ink); }
 .ob2 .ob-drop small { color: var(--faint); font-size: 12.5px; }
-.ob2 .ob-read { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.ob2 .ob-read-bar { width: 180px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
-.ob2 .ob-read-bar i { display: block; height: 100%; width: 40%; border-radius: 3px; background: var(--ink); animation: ob-read 1.2s ease-in-out infinite; }
-@keyframes ob-read { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
-@media (prefers-reduced-motion: reduce) { .ob2 .ob-read-bar i { animation: none; width: 100%; opacity: .5; } }
-.ob2 .ob-read span { font-size: 13.5px; color: var(--muted); }
+.ob2 .ob-drop.is-reading > :not(.imp-bar) { display: none; }
+.ob2 .ob-drop .imp-bar { padding: 22px 0; }
 .ob2 .ob-err { margin: 12px 0 0; font-size: 13px; color: var(--bad, #d92d20); }
 .ob2 .ob-qs { margin-top: 24px; }
 .ob2 .ob-yn { display: flex; gap: 6px; flex: none; }
@@ -6789,6 +6785,20 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ob2 .ob-err.working { color: var(--accent); }
 .ob2 .imp { margin: 14px 0 0; }
 .prof-imp { margin: -6px 0 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
+/* (2026-12-26) a resume being read: its name, a bar that fills, what is happening now (impBar) */
+.imp-bar { width: 100%; max-width: 340px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.imp-bar[hidden] { display: none; }
+.imp-bar-file { display: flex; align-items: center; gap: 9px; max-width: 100%; font-size: 15px; color: var(--ink); }
+.imp-bar-file svg { flex: none; color: var(--muted); }
+.imp-bar-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-bar-track { width: 100%; height: 6px; border-radius: 3px; background: var(--border-strong); overflow: hidden; }
+.imp-bar-track i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--ink); transition: width 260ms linear; }
+.imp-bar-say { font-size: 13.5px; color: var(--muted); }
+.imp-bar-box { max-width: none; margin: 0 0 14px; padding: 22px 20px; border: 1.5px dashed var(--border-strong); border-radius: var(--r); }
+.ai-msg.ours, .prof-import-msg.ours { color: var(--ink); background: var(--surface-2); }
+.ob2 .ob-err.ours { color: var(--ink); }
+.prof-import-drop.is-busy { opacity: .6; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .imp-bar-track i { transition: none; } }
 .wiz-drop.is-busy { opacity: .6; pointer-events: none; }
 .ob-also { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
 .ob-also p { margin: 0 0 4px; }

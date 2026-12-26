@@ -10,8 +10,15 @@ C. Every page gets Maud's line on its first visit (no one-a-session limit), and 
 D. The Resumes empty state puts its button under its line.
 """
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
+
+from tests.test_agent_view import _playwright_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 JS = (ROOT / "ui/static/app.js").read_text(encoding="utf-8")
@@ -72,7 +79,14 @@ def test_the_welcome_comes_once_after_the_onboarding():
         assert guard in show, guard
     # (2026-12-18, the owner) the tour is required: one button, no "Not now"
     assert '"orb.welcomeGo", "Start the tour"' in show and '"orb.notNow"' not in show
-    assert "orbTourStart()" in show
+    # (2026-12-26, the owner: testers were startled) the hello shows in silence, says the tour has
+    # sound, and gives the sound controls; Maud's recorded hello is said once the button is pressed
+    assert "maudSay(" not in show and "maudSoundCtl()" in show and '"orb.welcomeSound", "This tour has sound."' in show
+    assert "orbWelcomeGo(go)" in show
+    press = _fn("orbWelcomeGo")
+    assert 'maudSay("welcome")' in press and "orbTourStart()" in press
+    # pressed again while it is said, muted, or the hello taken away: never two starts, never one too many
+    assert "if (!ORB.welcomeSaid) return;" in press and "if (ORB.welcomeOn && !ORB.tour) orbTourStart();" in press
     # it is not remembered as seen until the tour is Done: a closed app shows it again
     assert "localStorage.setItem(ORB_TOUR_DUE, \"1\")" in show
     assert "localStorage.removeItem(ORB_TOUR_DUE)" in _fn("orbTourClear")
@@ -137,7 +151,8 @@ def test_the_tour_never_moves_or_draws_maud():
 def test_the_words_in_every_language():
     # (2026-12-20) the steps' words are Maud's recorded lines now: no step sentence in the bubble
     keys = ("orb.welcome", "orb.welcomeGo", "orb.tour.homeN", "orb.tour.prepN", "orb.tour.count",
-            "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.tour.mute", "orb.tour.unmute", "orb.intro.resumeQ")
+            "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.tour.mute", "orb.tour.unmute", "orb.intro.resumeQ",
+            "orb.welcomeSound", "orb.tour.volume")
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
     # the welcome card says the words of Maud's recorded hello
     assert en["orb.welcome"] == "Hi, I'm Maud. Job hunting on a visa is hard work. Let me show you how we make it lighter."
@@ -286,13 +301,12 @@ def test_tour_steps_are_a_slim_bar_and_maud_says_them():
     # mute button, Back and Next (Done); each step's recorded line plays as its page shows
     say = _fn("orbTourSay")
     assert "step.text" not in JS and 'OT(step.name[0], step.name[1]) + ": "' not in say
-    assert '"bb-row bb-tourbar"' in say and "maudMuteBtn()" in say and "bb-fill-text" not in say
+    assert '"bb-row bb-tourbar"' in say and "maudSoundCtl()" in say and "bb-fill-text" not in say
     block = re.search(r"const ORB_TOUR = \[(.*?)\n  \];", JS, re.S).group(1)
     assert re.findall(r'voice: "(\w+)"', block) == ["home", "resumes", "jobs", "tracker", "projects", "interview"]
     paint = _fn("orbTourPaint")
     assert "if (voice) maudSay(step.voice);" in paint and paint.index("maudHush();") < paint.index("orbDemoStop();")
     assert "maudHush();" in _fn("orbTourClear") and "maudHush();" in _fn("orbTourFollow")
-    assert 'maudSay("welcome")' in _fn("orbWelcomeShow")
 
 
 def test_no_chat_while_the_tour_runs():
@@ -511,8 +525,12 @@ def test_maud_voice_one_line_at_a_time_2026_12_20():
     assert "if (!v.line || !v.end) return Promise.resolve();" in _fn("maudSaid")
     assert "if (cfg.muted) maudHush();" in _fn("orbApplyConfig")
     # the mute button is kept in Maud's own preferences (her menu's Mute and Settings use the same)
-    mute = _fn("maudMuteBtn")
+    mute = _fn("maudSoundCtl")
     assert 'orbSettings({ muted: m, from: "tour" })' in mute and '"Mute Maud"' in mute and '"Unmute Maud"' in mute
+    # (2026-12-26) and how loud: the slider beside it, zero is mute, kept the same way
+    assert 'r.type = "range"' in mute and "maudVolumeSet(v)" in mute and "mute(v === 0)" in mute
+    assert "a.volume = maudVolume() / 100;" in say
+    assert 'orbSettings({ volume: sent, from: "tour" })' in _fn("maudVolumeSet")
     # autoplay with no click, in the app's own window only (never Maud's view)
     main = (ROOT / "shell-electron/main.js").read_text(encoding="utf-8")
     assert 'autoplayPolicy: "no-user-gesture-required"' in main
@@ -676,3 +694,25 @@ def test_back_to_the_job_before_tailor_and_apply_2026_12_20():
     jobs = _fn("tourJobs")
     back = jobs.index("if (det && det.scrollTop > 4) {")
     assert back < jobs.index('maudSay("jobs_tailor")') and "d.whole(tailor)" not in jobs[back - 300:back + 200]
+
+
+# ------------------------------------------------------------- Maud's volume (2026-12-26, the owner)
+def test_the_volume_is_kept_and_never_silences_by_itself(tmp_path, monkeypatch):
+    from ui import app as A
+    from orb.store import OrbStore
+    monkeypatch.setattr(A, "_orb_store", lambda: OrbStore(str(tmp_path / "orb.db")))
+    c = A.app.test_client()
+    assert c.get("/api/orb/config").get_json()["volume"] == A.ORB_VOLUME
+    assert c.post("/api/orb/settings", json={"volume": 30}).get_json()["volume"] == 30
+    got = c.post("/api/orb/settings", json={"muted": True}).get_json()
+    assert (got["volume"], got["muted"]) == (30, True)          # muting forgets nothing
+    for bad, want in ((0, 1), (500, 100), ("loud", A.ORB_VOLUME), (None, A.ORB_VOLUME)):
+        assert c.post("/api/orb/settings", json={"volume": bad}).get_json()["volume"] == want, bad
+
+
+@pytest.mark.skipif(not shutil.which("node") or _playwright_dir() is None, reason="needs node + playwright")
+def test_the_slider_survives_its_own_redraws():
+    env = dict(os.environ, SJ_PLAYWRIGHT_DIR=str(_playwright_dir()))
+    r = subprocess.run(["node", str(ROOT / "tests/js/orb_volume_browser.js")], capture_output=True, text=True,
+                       timeout=60, env=env)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stdout + r.stderr

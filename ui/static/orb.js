@@ -15,7 +15,7 @@
   if (!S || !root) return;
 
   const TAGS = new Set(["span", "div", "button", "ol", "ul", "li", "input", "strong", "em", "b", "i", "p", "small"]);
-  const ATTRS = ["title", "aria-label", "aria-pressed", "aria-expanded", "placeholder", "data-pick"];
+  const ATTRS = ["title", "aria-label", "aria-pressed", "aria-expanded", "placeholder", "data-pick", "min", "max", "step"];
   let data = { labels: {} };
   let treeKey = "";
   let chimeSeen = 0;
@@ -33,14 +33,46 @@
     if (node.hidden) el.hidden = true;
     if (node.disabled) el.disabled = true;
     if (node.tag === "button") el.type = "button";
-    if (node.tag === "input") { el.type = "text"; el.value = node.value || ""; }
+    if (node.tag === "input") { el.type = node.type === "range" ? "range" : "text"; el.value = node.value || ""; rangeFill(el); }
     (node.c || []).forEach((ch, i) => { const k = build(ch, path.concat(i)); if (k) el.appendChild(k); });
     return el;
   }
 
+  // a slider's filled part (orb.css .bb-range reads --v)
+  function rangeFill(el) {
+    if (el.type !== "range") return;
+    const lo = Number(el.min) || 0, hi = Number(el.max) || 100;
+    el.style.setProperty("--v", ((Number(el.value) - lo) / Math.max(1, hi - lo)) * 100 + "%");
+  }
+  // (2026-12-26) Maud's volume slider under the person's finger: a redraw would drop their drag, so
+  // the same bubble is brought up to date in place (the speaker's picture and words), and anything
+  // else waits for them to let go
+  let held = null, waiting = null;
+  function patch(el, node, path) {
+    if (!el || !node || typeof node.t === "string") return;
+    if (node.cls != null && el.className !== node.cls) el.className = String(node.cls);
+    for (const a of ATTRS) if (node.a && typeof node.a[a] === "string") el.setAttribute(a, node.a[a]);
+    (node.c || []).forEach((ch, i) => patch(bubble.querySelector(`[data-p="${CSS.escape(path.concat(i).join("."))}"]`), ch, path.concat(i)));
+  }
+  const shape = (n) => (!n ? "" : typeof n.t === "string" ? n.t : n.tag + "(" + (n.c || []).map(shape).join(",") + ")");
+  function letGo() {
+    if (!held) return;
+    held = null;
+    if (waiting) { const w = waiting.tree; waiting = null; renderBubble(w); }
+  }
+  bubble.addEventListener("pointerdown", (e) => { if (e.target && e.target.type === "range") held = e.target; });
+  for (const ev of ["pointerup", "pointercancel", "blur"]) window.addEventListener(ev, letGo);
+
+  let treeNow = null;
   function renderBubble(tree) {
     const key = tree ? JSON.stringify(tree) : "";
     if (key === treeKey) return;
+    if (held && bubble.contains(held)) {
+      waiting = { tree };
+      if (tree && shape(tree) === shape(treeNow)) patch(bubble.firstElementChild, tree, []);
+      return;
+    }
+    treeNow = tree;
     // keep the person's place: a box they are typing in keeps its words, caret and focus
     const act = document.activeElement;
     // (2026-12-18, the owner saw Back ringed after Next) only a box being typed in keeps the focus;
@@ -57,7 +89,7 @@
     if (keep && keep.p) {
       const again = bubble.querySelector(`[data-p="${CSS.escape(keep.p)}"]`);
       if (again) {
-        if (again.tagName === "INPUT" && keep.v != null) again.value = keep.v;
+        if (again.tagName === "INPUT" && keep.v != null) { again.value = keep.v; rangeFill(again); }
         again.focus();
         try { if (again.setSelectionRange && keep.s != null) again.setSelectionRange(keep.s, keep.e); } catch { /* fine */ }
       }
@@ -83,7 +115,7 @@
   });
   bubble.addEventListener("input", (e) => {
     const t = e.target;
-    if (t && t.tagName === "INPUT") S.event({ kind: "act", op: "input", p: pathOf(t), value: t.value });
+    if (t && t.tagName === "INPUT") { rangeFill(t); S.event({ kind: "act", op: "input", p: pathOf(t), value: t.value }); }
   });
   // (2026-12-02) the fill's trail waits while the person's pointer rests on the bubble
   bubble.addEventListener("mouseenter", () => S.event({ kind: "hover", on: true }));
@@ -727,10 +759,15 @@
     if (data.lock || data.tour) S.event({ kind: "bubble", buttons: bubbleButtons().length });
     setTimeout(bubbleAgain, 2000);
   })();
+  // the bubble's stops for Tab: its buttons and Maud's volume slider, in their order
+  const bubbleStops = () => {
+    const bs = bubbleButtons();
+    return bs.length ? [...bubble.querySelectorAll("button, input")].filter((b) => b.tagName === "INPUT" || bs.includes(b)) : bs;
+  };
   // Tab and Shift+Tab go round the bubble's buttons, never to Maud or out of the bubble
   window.addEventListener("keydown", (e) => {
     if (!data.lock || e.key !== "Tab") return;
-    const bs = bubbleButtons();
+    const bs = bubbleStops();
     e.preventDefault();
     if (!bs.length) return;
     const i = bs.indexOf(document.activeElement);

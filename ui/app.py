@@ -5053,9 +5053,29 @@ def uploads_delete(uid):
 # reads the file the same safe way as Maud's chat (ui/uploads.py import_resume): nothing is saved
 # until the person presses Save on the review; a file that is not a resume is said, never imported
 # silently. /api/profile/from_cv stays for its tests; the page no longer calls it.
+# (2026-12-26, a tester: "is it loading?") where each resume being read is, for the page's progress
+# bar: {the page's own token: "reading" | "filling"}. In memory, only while that read runs.
+_IMPORT_STAGE: dict = {}
+_IMPORT_TOKEN = re.compile(r"[A-Za-z0-9-]{8,64}")
+
+
 class _ImportCtx(_UploadCtx):
+    def __init__(self, token: str = ""):
+        self.token = token
+
     def llm(self):
         return _make_llm()              # the resume import is not a paid-only part (from_cv's model)
+
+    def stage(self, name: str):
+        if self.token:
+            _IMPORT_STAGE[self.token] = name
+
+
+@app.get("/api/resume_import/stage/<token>")
+@_guard
+def resume_import_stage(token):
+    """{stage}: "" (opening the file), "reading" or "filling" (building the details)."""
+    return _nostore(jsonify({"ok": True, "stage": _IMPORT_STAGE.get(token, "")}))
 
 
 @app.post("/api/resume_import")
@@ -5068,7 +5088,12 @@ def resume_import():
     f = request.files.get("file")
     if f is None or not f.filename:
         return jsonify({"ok": False, "refused": "no_file"}), 400
-    out = U.import_resume(_uploads_root(), f.stream, f.filename, request.form.get("lang", "en"), _ImportCtx())
+    token = request.form.get("token", "")
+    token = token if _IMPORT_TOKEN.fullmatch(token) else ""
+    try:
+        out = U.import_resume(_uploads_root(), f.stream, f.filename, request.form.get("lang", "en"), _ImportCtx(token))
+    finally:
+        _IMPORT_STAGE.pop(token, None)
     if not out.get("ok"):
         return _upload_refusal(out)
     return jsonify(out)
@@ -22927,6 +22952,17 @@ def _orb_quiet(now) -> bool:
     return _orb_rules().in_quiet_hours(now.hour, 22, 8)
 
 
+ORB_VOLUME = 70                          # how loud Maud speaks until the person moves the slider
+
+
+def _orb_volume(v) -> int:
+    """How loud Maud speaks, 1 to 100 (0 is "muted", kept on its own so unmuting brings this back)."""
+    try:
+        return max(1, min(100, int(v)))
+    except (TypeError, ValueError, OverflowError):
+        return ORB_VOLUME
+
+
 def _orb_config(orb=None) -> dict:
     R = _orb_rules()
     own = orb is None
@@ -22934,6 +22970,7 @@ def _orb_config(orb=None) -> dict:
     try:
         setting = orb.pref("enabled", True) is not False
         muted = bool(orb.pref("muted", False))
+        volume = _orb_volume(orb.pref("volume", ORB_VOLUME))
         celebrations = orb.pref("celebrations", True) is not False
         daily = orb.pref("daily", True) is not False
     finally:
@@ -22941,7 +22978,8 @@ def _orb_config(orb=None) -> dict:
             orb.close()
     on, why = R.enabled(env_on=R.flag("SJ_ORB"), setting_on=setting, remote_on=_orb_remote_on())
     now = _orb_now()
-    return {"ok": True, "enabled": on, "off_reason": why, "setting": setting, "muted": muted, "celebrations": celebrations,
+    return {"ok": True, "enabled": on, "off_reason": why, "setting": setting, "muted": muted,
+            "volume": volume, "celebrations": celebrations,
             "daily": daily, "nudges": on and R.flag("SJ_ORB_NUDGES"), "quiet": _orb_quiet(now),
             "env_off": not R.flag("SJ_ORB")}
 
@@ -22990,7 +23028,8 @@ def orb_config():
 @app.post("/api/orb/settings")
 @_guard
 def orb_settings():
-    """{enabled?, muted?}: the Settings toggle, the Orb's own menu, or "mute" typed in the chat."""
+    """{enabled?, muted?, volume?}: the Settings toggle, the Orb's own menu, the tour's sound controls,
+    or "mute" typed in the chat."""
     body = request.json or {}
     orb, now = _orb_store(), _orb_now()
     try:
@@ -23002,6 +23041,8 @@ def orb_settings():
         if "daily" in body:
             orb.set_pref("daily", bool(body["daily"]), now)
             orb.log("daily_on" if body["daily"] else "daily_off", str(body.get("from") or "")[:20], now)
+        if "volume" in body:
+            orb.set_pref("volume", _orb_volume(body["volume"]), now)
         if "muted" in body:
             orb.set_pref("muted", bool(body["muted"]), now)
             orb.log("mute" if body["muted"] else "unmute", str(body.get("from") or "")[:20], now)
