@@ -8,16 +8,18 @@
 // parallel guesses get at most 5 tries per code. At most 5 code e-mails per address and per client
 // network per hour. A code belongs to the network that asked for it: a request from another network
 // adds its own code and never replaces (or spends the tries of) a code someone else is about to
-// type. A day, at most 15 code e-mails per address and 12 per network, and every code e-mail takes a
+// type. A day, at most 12 code e-mails per network and 20 per address, of which the last 5 are only
+// for a network or device that signed in to the address before, or a caller signed in as it (known,
+// signedInBefore); any other network gets at most 5 a day for one address. Every code e-mail takes a
 // slot of the shared daily mail budget (src/mail_budget.ts; an address with no account yet also takes
 // one of the day's new-address slots), all-or-nothing in one batch.
 //
 // Guesses (security batch 1, 2026-12-22) are counted BEFORE the compare, in guarded upserts, so
 // parallel guesses cannot pass a limit: at most 10 a day per address and network (past it, that
-// network is locked out of that address for the day; no other network is), and 20 a day per address
-// from all networks. Past the address-wide 20, nobody is locked out: each code then gets one guess
+// network is locked out of that address for the day; no other network is), and 15 a day per address
+// from all networks. Past the address-wide 15, nobody is locked out: each code then gets one guess
 // (a wrong one burns it), so the owner can still ask for a fresh code and sign in, while guessing
-// stays bounded by how many codes the address can be sent a day.
+// stays bounded by how many codes the address can be sent a day (15 + 20: 35 compares at most).
 //
 // Google: the authorization-code flow with PKCE (S256) and a one-time random `state` kept in D1,
 // bound to the browser that started it by a short-lived cookie (so a sign-in link started by
@@ -31,10 +33,10 @@
 // answer comes when the code is asked for, and no e-mail goes out; the check at the code stays, for
 // an invite taken away in between. An invited address and one with an account answer the same.
 
-import { accountByEmail, identify, plainEmail, resolve, sha256Hex, signInWithEmail, TOKEN_TTL_SECONDS, tokenUrlsafe } from "./accounts";
+import { accountByEmail, emailOf, identify, plainEmail, resolve, sha256Hex, signInWithEmail, TOKEN_TTL_SECONDS, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
-import { countToday, giveBack, networkKey, type Slot, takeAll, takeDaily, takeHourly } from "./limits";
+import { countToday, dayKey, giveBack, networkKey, type Slot, takeAll, takeDaily, takeHourly } from "./limits";
 import { giveMailBack, mailDailyLimit, mailSlots } from "./mail_budget";
 import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { INVITE_MESSAGE, INVITE_REQUIRED, maySignIn } from "./testers";
@@ -57,9 +59,16 @@ export const MAX_CODE_ATTEMPTS = 5;
 export const SENDS_PER_HOUR = 5;          // per e-mail address from one network, and per network
 export const SENDS_PER_ADDRESS_PER_HOUR = 15;   // per e-mail address from all networks together
 export const SENDS_PER_ADDRESS_PER_DAY = 15;    // per e-mail address a UTC day, from all networks
+// The same two for a caller the address already signed in from (signedInBefore): these are ceilings
+// for all of an address's mail, so the difference is always left for such a caller.
+export const SENDS_PER_ADDRESS_PER_HOUR_KNOWN = 20;
+export const SENDS_PER_ADDRESS_PER_DAY_KNOWN = 20;
+export const SENDS_PER_ADDRESS_AND_NETWORK_PER_DAY = 5;   // one other network, for one address
+export const REPEAT_SENDS_PER_ADDRESS_PER_DAY = 10;       // second and later codes to other networks, together
 export const SENDS_PER_NETWORK_PER_DAY = 12;    // per client network a UTC day, whatever the address
-// Guesses per e-mail address a UTC day from all networks; past it each code gets one guess.
-export const CODE_FAILS_PER_DAY = 20;
+// Guesses per e-mail address a UTC day from all networks; past it each code gets one guess. With
+// SENDS_PER_ADDRESS_PER_DAY_KNOWN it sets how many codes can be compared a day: raise neither alone.
+export const CODE_FAILS_PER_DAY = 15;
 export const CODE_FAILS_PER_NETWORK_PER_DAY = 10;   // guesses per address from one client network a day; then that network waits
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
@@ -100,21 +109,63 @@ async function networkSlots(ip: string): Promise<Slot[]> {
   return [{ key: `i:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" }, { key: `codesendnet:${i}`, cap: SENDS_PER_NETWORK_PER_DAY }];
 }
 
+/** Rows that say this address was signed in to from this network, or on this device. Kept in
+ * limit_counts under the day they end (the sign-in token's own lifetime away), so they need no table
+ * and are dropped with the other old counters. The network is hashed together with the address. */
+async function signedFromKeys(email: string, net: string | null, device: string | null): Promise<string[]> {
+  const e = await sha256Hex(email);
+  const keys: string[] = [];
+  if (net) keys.push(`signedfrom:${e}:n:${await sha256Hex(`${email}:${net}`)}`);
+  if (device) keys.push(`signedfrom:${e}:d:${await sha256Hex(`${email}:${device}`)}`);
+  return keys;
+}
+
+/** Remember where a completed sign-in came from. Never stops the sign-in. */
+async function noteSignedFrom(db: D1Database, email: string, net: string | null, device: string | null, now: number): Promise<void> {
+  try {
+    const until = dayKey(now + TOKEN_TTL_SECONDS);
+    await db.batch((await signedFromKeys(email, net, device)).flatMap((k) => [
+      db.prepare("DELETE FROM limit_counts WHERE key = ?").bind(k),
+      db.prepare("INSERT INTO limit_counts(key, day, n) VALUES(?, ?, 1) ON CONFLICT(key, day) DO NOTHING").bind(k, until),
+    ]));
+  } catch (err) {
+    console.error("sign-in place not recorded:", err instanceof Error ? err.message : err);
+  }
+}
+
+/** Does this request come from a network or device that signed in to this address before, or carry
+ * the address's own sign-in token? */
+async function signedInBefore(req: Request, env: Env, email: string, net: string, now: number): Promise<boolean> {
+  const keys = await signedFromKeys(email, net, deviceFrom(req));
+  const row = await env.DB.prepare(`SELECT 1 AS ok FROM limit_counts WHERE key IN (${keys.map(() => "?").join(", ")}) AND day >= ? LIMIT 1`)
+    .bind(...keys, dayKey(now)).first();
+  if (row) return true;
+  const caller = await identify(req, env);
+  return Boolean(caller) && (await emailOf(env.DB, caller!)) === email;
+}
+
 /** Count one code e-mail for this address from this network, for this address in all, and for this
  * network (this hour, and today), and take its slot of the shared mail budget; false when any is at
- * its limit, and then nothing is counted, so one network alone cannot use up an address's hour. One
- * batch (one transaction, limits.ts takeAll): the checks and the counts cannot be split by a
- * parallel request. */
-async function allowSend(db: D1Database, email: string, ip: string, now: number, newAddress: boolean, mailLimit: number): Promise<boolean> {
+ * its limit, and then nothing is counted. One batch (one transaction, limits.ts takeAll): the checks
+ * and the counts cannot be split by a parallel request.
+ *
+ * `known` (signedInBefore) may use the address's whole day; anyone else stops earlier, so the rest
+ * stays for the person. Among the others a network's first code of the day needs only the
+ * address's total, and its further ones also come out of a smaller part they share. */
+async function allowSend(db: D1Database, email: string, ip: string, now: number,
+                         o: { known: boolean; newAddress: boolean; mailLimit: number }): Promise<boolean> {
   const e = await sha256Hex(email), i = await sha256Hex(ip);
   const slots: Slot[] = [
     { key: `ei:${e}:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" },
-    { key: `e:${e}`, cap: SENDS_PER_ADDRESS_PER_HOUR, per: "send_hour" },
+    { key: `e:${e}`, cap: o.known ? SENDS_PER_ADDRESS_PER_HOUR_KNOWN : SENDS_PER_ADDRESS_PER_HOUR, per: "send_hour" },
     ...await networkSlots(ip),
-    { key: `codesend:${e}`, cap: SENDS_PER_ADDRESS_PER_DAY },
-    ...mailSlots("signin", mailLimit, { newAddress }),
+    { key: `codesend:${e}`, cap: o.known ? SENDS_PER_ADDRESS_PER_DAY_KNOWN : SENDS_PER_ADDRESS_PER_DAY },
+    ...mailSlots("signin", o.mailLimit, { newAddress: o.newAddress }),
   ];
-  return takeAll(db, slots, now);
+  if (o.known) return takeAll(db, slots, now);
+  const from = (cap: number): Slot => ({ key: `codesendfrom:${e}:${i}`, cap });
+  return (await takeAll(db, [...slots, from(1)], now)) ||
+    takeAll(db, [...slots, from(SENDS_PER_ADDRESS_AND_NETWORK_PER_DAY), { key: `codesendmore:${e}`, cap: REPEAT_SENDS_PER_ADDRESS_PER_DAY }], now);
 }
 
 /** The day's guess budgets: kept apart from the codes, so a new code does not give more guesses.
@@ -143,7 +194,8 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
     if (!(await takeAll(env.DB, await networkSlots(net), now))) return tooManyCodes();
     return json({ error: INVITE_MESSAGE, reason: INVITE_REQUIRED }, 403);
   }
-  if (!(await allowSend(env.DB, email, net, now, newAddress, await mailDailyLimit(env)))) {
+  const known = !newAddress && await signedInBefore(req, env, email, net, now);
+  if (!(await allowSend(env.DB, email, net, now, { known, newAddress, mailLimit: await mailDailyLimit(env) }))) {
     return tooManyCodes();
   }
   const code = newCode();
@@ -229,6 +281,7 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
   const { account_id, token } = await signInWithEmail(db, email, await identify(req, env));
   // The confirmed e-mail starts the free trial (src/trial.ts), once per e-mail and per computer.
   await startTrialAfterSignIn(db, account_id, now, deviceFrom(req));
+  await noteSignedFrom(db, email, net, deviceFrom(req), now);
   return json({ token, account_id, email });
 }
 
@@ -421,5 +474,6 @@ export async function googleCallback(req: Request, env: Env, now: number): Promi
   if (row.account_id && !(await starterLive(env, row.account_id, row.token_hash, now))) return fail("signin_failed");
   const { account_id, token } = await signInWithEmail(env.DB, email, row.account_id);
   await startTrialAfterSignIn(env.DB, account_id, now, row.device_hash);
+  await noteSignedFrom(env.DB, email, clientIp(req), row.device_hash, now);
   return redirect(`${row.redirect}#token=${encodeURIComponent(token)}`, clear);
 }

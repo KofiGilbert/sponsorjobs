@@ -149,7 +149,9 @@ export async function deleteAccount(env: Env, accountId: string, now: number,
       // By prefix (D1 refuses a LIKE pattern this long): the per-network keys end in a network hash.
       db.prepare("DELETE FROM send_limits WHERE key = ?1 OR substr(key, 1, length(?2)) = ?2").bind(`e:${eh}`, `ei:${eh}:`),
       db.prepare("DELETE FROM limit_counts WHERE key = ?1 OR substr(key, 1, length(?2)) = ?2").bind(`codefail:${eh}`, `codefailnet:${eh}:`),
-      db.prepare("DELETE FROM limit_counts WHERE key = ?").bind(`codesend:${eh}`),
+      db.prepare("DELETE FROM limit_counts WHERE key IN (?, ?)").bind(`codesend:${eh}`, `codesendmore:${eh}`),
+      db.prepare("DELETE FROM limit_counts WHERE substr(key, 1, length(?1)) = ?1 OR substr(key, 1, length(?2)) = ?2")
+        .bind(`codesendfrom:${eh}:`, `signedfrom:${eh}:`),
     );
   }
   await db.batch(stmts);
