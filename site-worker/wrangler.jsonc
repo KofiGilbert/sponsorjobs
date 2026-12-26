@@ -5,10 +5,11 @@
   "compatibility_date": "2026-10-01",
   "account_id": "61cbc2bf5c4514a08662576605bad356",
   // src/index.js runs first for /img/*: byte ranges for the videos, and no year-long caching of a
-  // missing file (non-200 replies get no-store). Everything else is plain assets.
+  // missing file (non-200 replies get no-store), and for /get/*: the download buttons. Everything
+  // else is plain assets.
   "main": "src/index.js",
   "assets": { "directory": "../site", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page",
-              "run_worker_first": ["/img/*"] },
+              "run_worker_first": ["/img/*", "/get/*"] },
   "routes": [
     { "pattern": "sponsorjobs.ai", "custom_domain": true },
     { "pattern": "www.sponsorjobs.ai", "custom_domain": true }

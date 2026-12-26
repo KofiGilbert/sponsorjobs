@@ -56,7 +56,7 @@ def test_worker_runs_first_for_img():
     data = json.loads(cfg)
     assert data["main"] == "src/index.js"
     assert data["assets"]["binding"] == "ASSETS"
-    assert data["assets"]["run_worker_first"] == ["/img/*"]
+    assert data["assets"]["run_worker_first"] == ["/img/*", "/get/*"]
     for v in (ROOT / "site" / "index.html").read_text().split('src="')[1:]:
         if ".mp4" in v.split('"')[0]:
             assert v.startswith("img/") or v.startswith("/img/"), v.split('"')[0]
