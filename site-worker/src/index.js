@@ -1,12 +1,15 @@
-// Runs first for every /img/* request (run_worker_first in wrangler.jsonc); every other file is
-// served by the assets layer as before.
+// Runs first for every /img/* and /get/* request (run_worker_first in wrangler.jsonc); every other
+// file is served by the assets layer as before.
 //
+// 0. /get/<file> sends the browser straight to the newest installer (2026-12-26, download.js).
 // 1. Byte ranges for the site's videos (2026-12-21). Workers static assets answer every request with
 //    the whole file (200, no Accept-Ranges), but Safari will not play a video without 206 replies and
 //    no browser can seek into one. /img/*.mp4 is sliced here.
 // 2. Only real files are cached for a year. site/_headers gives /img/* "immutable" for a year, and
 //    that would also stick to a 404 (a picture fetched mid-deploy could stay broken in a browser for
 //    a year). Any reply that is not 200, 206 or 304 goes out with Cache-Control: no-store.
+import { download } from "./download.js";
+
 const SAME_AS_HEADERS_FILE = {
   "Cache-Control": "public, max-age=31536000, immutable",   // /img/* in site/_headers
   "X-Content-Type-Options": "nosniff",
@@ -14,7 +17,8 @@ const SAME_AS_HEADERS_FILE = {
 const CACHEABLE = new Set([200, 206, 304]);
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname.startsWith("/get/")) return download(request, env, ctx);
     const video = new URL(request.url).pathname.toLowerCase().endsWith(".mp4");
     const asset = await env.ASSETS.fetch(video
       ? new Request(request.url, { method: "GET", headers: stripRange(request.headers) })

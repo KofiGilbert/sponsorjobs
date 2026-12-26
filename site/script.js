@@ -18,7 +18,6 @@
 // The ONE place the feed host lives; site/_headers connect-src must list the same host.
 const FEED_BASE = "https://feed.sponsorjobs.ai";
 const REPO = "KofiGilbert/sponsorjobs";
-const REPO_URL = "https://github.com/" + REPO;
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Number(n).toLocaleString("en-US");
@@ -258,15 +257,11 @@ function detectOS() {
 // Three OS tabs over a pill, the way jetbrains.com/idea/download does it. Windows and Linux get
 // one "Download" button that opens a menu of files; macOS gets a split pill: "Download" on the
 // left fetches whatever the right half has picked. The visitor's own OS is selected first.
-// Links start at the GitHub releases page and are swapped for the exact files once the release
-// API answers (setDownloadUrls, called from releaseInfo).
-const DL_URLS = {
-  "win-x64": REPO_URL + "/releases/latest",
-  "mac-arm64": REPO_URL + "/releases/latest",
-  "mac-x64": REPO_URL + "/releases/latest",
-  "linux-deb": REPO_URL + "/releases/latest",
-  "linux-appimage": REPO_URL + "/releases/latest",
-};
+// Every link is a fixed address of ours that downloads the newest installer at once
+// (site-worker/src/download.js). (2026-12-26, Kofi: "why does clicking install redirect me to
+// github") They used to wait for GitHub's API and opened the GitHub page until it answered.
+const DL_KEYS = ["win-x64", "mac-arm64", "mac-x64", "linux-deb", "linux-appimage"];
+const DL_URLS = Object.fromEntries(DL_KEYS.map((k) => [k, "/get/" + k]));
 const DL_MENU = {
   win: { split: false,
     items: [{ key: "win-x64", label: ".exe installer (64-bit)" }] },
@@ -290,13 +285,6 @@ function macChip() {
 // Help and with Maud.
 // (2026-12-18, Kofi) The site offers installers only, never the source code: people pay for the
 // app rather than copy it. The code stays public on GitHub (AGPL), linked from the footer.
-const dlRenders = [];   // one render per control on the page (the hero and the download card)
-
-function setDownloadUrls(urls) {
-  Object.assign(DL_URLS, urls);
-  dlRenders.forEach((render) => render());
-}
-
 // Every ".dlc" on the page becomes a download control; each keeps its own chosen OS and file.
 function wireDownloadControl() {
   document.querySelectorAll(".dlc").forEach((root, n) => wireOneDownloadControl(root, n));
@@ -367,7 +355,6 @@ function wireOneDownloadControl(root, n) {
       });
     }
   }
-  dlRenders.push(render);
 
   tabs.forEach((t, i) => {
     t.addEventListener("click", () => { closeMenu(); dlState.os = t.dataset.os; render(); });
@@ -435,9 +422,9 @@ function mb(bytes) {
 async function releaseInfo() {
   const links = document.querySelectorAll("a[data-os]");
   const meta = $("dl-meta");
-  if (!links.length && !document.querySelector(".dlc")) return;
+  if (!links.length && !meta) return;
   const rel = await getJSON("https://api.github.com/repos/" + REPO + "/releases/latest", 8000);
-  if (!rel || !Array.isArray(rel.assets)) return;   // the links already point at releases/latest
+  if (!rel || !Array.isArray(rel.assets)) return;   // only the version line is left out
   const version = String(rel.tag_name || "").replace(/^v/, "");
   const date = rel.published_at ? shortDate(String(rel.published_at)) : null;
   const pick = (test) => rel.assets.find((a) => test(String(a.name || "")));
@@ -452,13 +439,6 @@ async function releaseInfo() {
     const asset = assets[a.dataset.os];
     if (asset && asset.browser_download_url) a.href = asset.browser_download_url;
   });
-  const urls = {};
-  if (assets.mac && assets.mac.browser_download_url) urls["mac-arm64"] = assets.mac.browser_download_url;
-  if (assets.win && assets.win.browser_download_url) urls["win-x64"] = assets.win.browser_download_url;
-  ["mac-x64", "linux-deb", "linux-appimage"].forEach((k) => {
-    if (assets[k] && assets[k].browser_download_url) urls[k] = assets[k].browser_download_url;
-  });
-  setDownloadUrls(urls);
   if (!meta) return;
   const primary = $("dl-primary");
   const asset = primary ? assets[primary.dataset.os] : null;
