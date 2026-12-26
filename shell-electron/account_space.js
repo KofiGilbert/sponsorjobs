@@ -36,6 +36,12 @@ function open({ app, fs = fsDefault, env = process.env }) {
   const base = app.getPath("userData");
   let logs = "";
   try { logs = app.getPath("logs"); } catch (e) { logs = ""; }
+  // A copy started with its own profile (a test beside the installed app) keeps its logs there too:
+  // the system's log folder is one per app name, so it would take over the installed app's logs.
+  if (app.commandLine && app.commandLine.hasSwitch("user-data-dir")) {
+    logs = path.join(base, "logs");
+    fs.mkdirSync(logs, { recursive: true, mode: 0o700 });
+  }
   const stateFile = env.TAILOR_ACCOUNT_STATE || path.join(base, STATE);
   fs.mkdirSync(path.join(base, ACCOUNTS), { recursive: true, mode: 0o700 });
   let d = readState(fs, stateFile);
@@ -51,7 +57,7 @@ function open({ app, fs = fsDefault, env = process.env }) {
   if (first) {
     // the layout before this: the one profile moves into the account that is open now
     for (const name of fs.readdirSync(base)) {
-      if (name === STATE || name === ACCOUNTS || name.startsWith("Singleton") || name.endsWith(".tmp")) continue;
+      if (name === STATE || name === ACCOUNTS || path.join(base, name) === logs || name.startsWith("Singleton") || name.endsWith(".tmp")) continue;
       try { fs.renameSync(path.join(base, name), path.join(home, name)); } catch (e) { /* never read from there again */ }
     }
   }
