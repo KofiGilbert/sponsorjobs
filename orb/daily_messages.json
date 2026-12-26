@@ -800,11 +800,11 @@
     "kind": "morale",
     "when": "returning",
     "text": {
-      "en": "Time away doesn't erase what you built: resumes, practice, skills. Restart with one task you can finish in 20 minutes.",
-      "de": "Eine Pause löscht nicht, was du aufgebaut hast: Lebensläufe, Übung, Fähigkeiten. Starte mit einer Aufgabe, die du in 20 Minuten schaffst.",
-      "es": "Una pausa no borra lo que construiste: CV, práctica, habilidades. Reanuda con una tarea que puedas terminar en 20 minutos.",
-      "fr": "Une pause n'efface pas ce que vous avez construit : CV, entraînement, compétences. Reprenez avec une tâche faisable en 20 minutes.",
-      "pt": "Uma pausa não apaga o que você construiu: currículos, prática, habilidades. Recomece com uma tarefa que dê para terminar em 20 minutos."
+      "en": "You've been away for a while, and your resumes are all still here. Pick one job today and tailor a resume for it.",
+      "de": "Du warst eine Weile weg, und deine Lebensläufe sind alle noch da. Such dir heute einen Job aus und passe einen Lebenslauf dafür an.",
+      "es": "Llevas un tiempo sin entrar, y todos tus CV siguen aquí. Elige hoy un empleo y adapta un CV para él.",
+      "fr": "Votre dernière visite date un peu, et vos CV sont tous là. Choisissez une offre aujourd'hui et adaptez un CV pour elle.",
+      "pt": "Faz um tempo que você não entra, e seus currículos continuam todos aqui. Escolha uma vaga hoje e adapte um currículo para ela."
     },
     "action": {
       "go": "jobs",
@@ -816,7 +816,7 @@
         "pt": "Escolher uma vaga"
       }
     },
-    "source": "Bandura 1977: mastery experiences are the strongest source of self-efficacy. https://www.simplypsychology.org/self-efficacy.html Also Lally et al. 2010: missing one day did not materially hurt habit formation. https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit",
+    "source": "App help article orb/kb/tracker-overview.md. Plain welcome back, no guilt: Silverman & Barasch 2023; Lally 2010.",
     "visa": false,
     "review_by": null
   },
