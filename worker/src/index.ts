@@ -234,9 +234,8 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   const system = ta.system;
   // Estimate the input up front so one oversized prompt or history cannot blow past a capped plan
   // on the company key; the plain check only sees usage AFTER the spend. The tool definitions are
-  // input too, so they count. ~4 ASCII characters a token, but one token for any other character
-  // (src/messages.ts estimateTokens), so a Chinese or Japanese prompt is not held at a quarter of
-  // what it costs.
+  // input too, so they count. By the kind of character (src/messages.ts estimateTokens), so digits,
+  // symbols, or a Chinese or Japanese prompt are not held at a quarter of what they cost.
   const estTokens = estimateTokens(prompt) + ta.tokens + messagesTokens(messages) + (image ? image.tokens : 0);
   const { state, freePoolTokens, freePoolCap } = await loadState(env.DB, user, period, day, now);
   // The app names what a call is for in `purpose`; anything else is tailoring. The apply agent is

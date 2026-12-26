@@ -77,17 +77,37 @@ export function checkMessages(v: unknown): Message[] | null {
   });
 }
 
-/** The up-front input token estimate for some text: a quarter token per ASCII character, one per
- * other character, two per character outside the BMP. Fractional; sum, then round. */
+/** The up-front input token estimate for some text, never much under what the model will count.
+ * Checked against real counts in test/ai_spend.test.ts: normal English, resumes and LaTeX come out
+ * at 1.1 to 1.2 times the real count, digits and symbols at the real count or above.
+ *   a word           1, plus 0.1 per letter past the 4th and 0.6 past the 12th (no real word is that long)
+ *   capitals         1, plus 0.6 per letter past the first
+ *   digit, symbol    1 each; the same symbol, new line or space again 0.5; a single space is free
+ *   other characters 1 each, 2 outside the BMP
+ * and never less than a quarter token per character. Fractional; sum, then round. */
 export function estimateTokens(s: string): number {
   let n = 0;
+  let kind = "", letters = 0, prev = -1;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
-    if (c < 0x80) n += 0.25;
-    else if (c >= 0xd800 && c <= 0xdbff) { n += 2; i++; }   // a surrogate pair: one character
-    else n += 1;
+    if (c >= 97 && c <= 122) {                              // a-z: goes on from a-z or one capital
+      letters = kind === "a" || (kind === "A" && letters === 1) ? letters + 1 : 1;
+      kind = "a";
+      n += letters === 1 ? 1 : letters > 12 ? 0.6 : letters > 4 ? 0.1 : 0;
+    } else if (c >= 65 && c <= 90) {                        // A-Z
+      letters = kind === "A" ? letters + 1 : 1;
+      kind = "A";
+      n += letters === 1 ? 1 : 0.6;
+    } else {
+      kind = "";
+      if (c >= 0xd800 && c <= 0xdbff) { n += 2; i++; }      // a surrogate pair: one character
+      else if (c >= 0x80 || c < 9 || (c > 13 && c < 32) || c === 127 || (c >= 48 && c <= 57)) n += 1;
+      else if (c === prev) n += 0.5;
+      else if (c !== 32) n += 1;
+    }
+    prev = c;
   }
-  return n;
+  return Math.max(n, s.length / 4);
 }
 
 /** What the messages add to the estimate: every block counted as its JSON, as before. */

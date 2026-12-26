@@ -226,13 +226,66 @@ describe("#16 / #17 the free pool is part of the guarded hold", () => {
 });
 
 describe("#23 the input estimate", () => {
-  it("is a quarter token per ASCII character and a token per other character", () => {
+  it("counts words, single digits and symbols, and a token per other character", () => {
     expect(estimateTokens("abcd")).toBe(1);
+    expect(estimateTokens("the cat sat")).toBe(3);
+    expect(estimateTokens("2026")).toBe(4);
+    expect(estimateTokens("{}[]")).toBe(4);
+    expect(estimateTokens("")).toBe(0);
     expect(estimateTokens("你好")).toBe(2);
     expect(estimateTokens("こんにちは")).toBe(5);
     expect(estimateTokens("😀")).toBe(2);
-    expect(estimateTokens("café")).toBe(1.75);
+    expect(estimateTokens("café")).toBe(2);
   });
+
+  // `real` is each sample's count by Anthropic's public tokenizer package (0.0.4), measured offline.
+  // Newer models count the same text a little higher, so normal text is held at a little over it.
+  const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+  const scramble = (alphabet: string, n: number) => {
+    let s = "", x = 12345;
+    for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; s += alphabet[(x >> 8) % alphabet.length]; }
+    return s;
+  };
+  const POSTING = "We are looking for a Data Analyst to join our team in Chicago. You will build dashboards, write SQL, and work " +
+    "with product managers to answer questions about how people use our service. The role needs three years of experience " +
+    "with Python or R, and clear writing. We offer health insurance, a retirement plan and paid time off.\n";
+  const RESUME = "Data Analyst, Northfield Health, Chicago, IL (Jan 2022 to Present)\n- Built 14 Tableau dashboards used by 200+ " +
+    "staff; cut reporting time 35%.\n- Wrote SQL and Python jobs for 3.2M claims a month.\n";
+  const LATEX = "\\resumeItem{Built a \\textbf{Python} pipeline (Airflow, dbt) that cut monthly reporting from 6 days to 4 hours, " +
+    "saving \\$120K a year.}\n";
+  const NORMAL: Array<[string, string, number]> = [
+    ["a job posting", POSTING.repeat(20), 1380], ["a resume", RESUME.repeat(40), 2200], ["LaTeX", LATEX.repeat(60), 2340],
+  ];
+  const DENSE: Array<[string, string, number]> = [
+    ["digits", scramble("0123456789", 8_000), 3346], ["digits with spaces", scramble("0123456789", 4_000).split("").join(" "), 4000],
+    ["symbols", scramble("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", 8_000), 5118], ["two symbols in turn", "~^".repeat(3_000), 6000],
+    ["braces", "{".repeat(4_000), 2000], ["control characters", scramble("\x01\x02\x03\x04", 4_000), 4000],
+    ["hex", scramble("0123456789abcdef", 8_000), 4348], ["capitals", scramble(LETTERS.toUpperCase(), 8_000), 4615],
+    ["one long lower-case run", scramble(LETTERS, 8_000), 4266],
+  ];
+
+  it("covers digits, punctuation and symbols in full", () => {
+    for (const [name, text, real] of DENSE) expect(estimateTokens(text), name).toBeGreaterThanOrEqual(real);
+  });
+
+  it("stays close to the real count for normal English requests", () => {
+    for (const [name, text, real] of NORMAL) {
+      expect(estimateTokens(text) / real, name).toBeGreaterThanOrEqual(1);
+      expect(estimateTokens(text) / real, name).toBeLessThan(1.25);
+    }
+  });
+
+  it("a digits prompt is held at a token per digit; a normal prompt on the last of the allowance still runs", async () => {
+    const a = await newAccount();
+    // 5,000 tokens left, in the trial's last resume
+    await env.DB.prepare("UPDATE accounts SET trial_tokens = 395000, trial_resumes_used = 3, trial_last_package = ? WHERE account_id = ?")
+      .bind(Math.floor(Date.now() / 1000), a.id).run();
+    const { sent } = stubAnthropic(okReply("ok"));
+    expect((await call("/llm/complete", { token: a.token, body: { prompt: "7319".repeat(2_000), max_tokens: 100 } })).status).toBe(402);
+    expect(sent).toHaveLength(0);
+    expect((await call("/llm/complete", { token: a.token, body: { prompt: POSTING.repeat(40), max_tokens: 100 } })).status).toBe(200);
+  });
+
 
   it("a Chinese prompt is held at a token per character, not a quarter", async () => {
     const a = await newAccount();
