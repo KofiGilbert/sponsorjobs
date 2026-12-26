@@ -612,6 +612,13 @@ export const TRIAL_CHAT_TOKENS = 100_000;
 /** Purposes that are Maud: during a trial they may not eat into the resumes' reserve. */
 export const CHAT_PURPOSES: ReadonlySet<string> = new Set(["orb", "chat"]);
 
+/** In a trial, the small calls that read a file a person adds (two for each file) and may use the
+ * resumes' share: how many a day, and how large. The app's reader sends 16,000 characters and asks
+ * for 3,000 tokens (llm/anthropic_client.py extract_profile). */
+export const READ_FILE_CALLS_PER_DAY = 12;
+export const READ_FILE_MAX_OUTPUT = 3_000;
+export const READ_FILE_MAX_INPUT = 20_000;
+
 /** During a trial, Maud may use the trial's token pool only above what the resumes left need:
  * refused (trial_chat_used) when the tokens left are under resumes left x the reserve. A paid plan
  * is never checked here (its monthly safety net is requireLlm's). */

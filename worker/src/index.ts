@@ -37,6 +37,7 @@ import {
   CREDIT_TOKENS_USED_MESSAGE, DEFAULT_MAX_OUTPUT_TOKENS, type LlmFunding, llmRoom, maxOutputTokens,
   CREDIT_RECORDED_CENTS, CREDIT_RECORDED_TOKENS, CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
+  READ_FILE_CALLS_PER_DAY, READ_FILE_MAX_INPUT, READ_FILE_MAX_OUTPUT,
   buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   trialCallSafety, trialCaps, trialInterviewGiveBack, trialInterviewsUsed, trialView, recordedAllowance,
   chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_ACCOUNT_SHARE, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_NETWORK_SHARE, HELP_NO_EMAIL_SHARE, HELP_POOL_DAILY_TOKENS, HELP_PURPOSE, helpModel,
@@ -283,7 +284,18 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
       funding = requireLlm(state, now, estIn + wantOut, opts);
     } catch (e) {
       if (!(e instanceof QuotaExceeded)) throw e;
-      funding = requireLlm(state, now, estIn, opts);
+      try {
+        funding = requireLlm(state, now, estIn, opts);
+      } catch (e2) {
+        // Reading the resume a person adds is part of making one, though no resume is being made
+        // yet (2026-12-26): a small plain call may use the resumes' share, a few times a day. The
+        // trial's whole pool still bounds it (requireLlm with tailoring off checks only that).
+        if (!(e2 instanceof QuotaExceeded) || e2.reason !== "trial_chat_used" || !tailoring) throw e2;
+        const small = !ta.tools && !messages?.length && !image && wantOut <= READ_FILE_MAX_OUTPUT && estIn <= READ_FILE_MAX_INPUT;
+        if (!small) throw e2;
+        funding = requireLlm(state, now, estIn + wantOut, { ...opts, tailoring: false });
+        if (!(await takeAll(env.DB, [{ key: `readfile:${await sha256Hex(user)}`, cap: READ_FILE_CALLS_PER_DAY }], now))) throw e2;
+      }
     }
   } catch (e) {
     if (e instanceof QuotaExceeded) return quota(e);
