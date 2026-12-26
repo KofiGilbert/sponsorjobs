@@ -15406,7 +15406,7 @@ def _to_account_folder(account_id: str, email: str, token: str = "") -> bool:
     this account's (claimed now, when it was nobody's), and the caller carries on."""
     if _SPACE is None:
         return False
-    key = _SPACE.belongs_elsewhere(account_id, email)
+    key = _SPACE.belongs_elsewhere(account_id, email, saved=not token)
     if not key:
         return False
     tok = token or _cred("TAILOR_ACCOUNT_TOKEN")
