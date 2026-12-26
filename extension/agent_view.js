@@ -850,11 +850,110 @@
     });
     return subs[subs.length - 1] === el;
   }
-  function finalSubmit(el) {
+  function finalSubmit(el, held) {
     if (!el || authSubmit(el)) return false;
     const words = ownText(el) || cleanText(attrOf(el, "aria-label") || "");
     if (submitWords(words)) return true;
-    return formSubmitControl(el) && !FORM_STEP_RE.test(cleanText(words));
+    if (formSubmitControl(el) && !FORM_STEP_RE.test(cleanText(words))) return true;
+    return sendsHeldForm(el, held);
+  }
+  // ---- (2026-12-25) Once the form holds an answer, a button that would send or leave it is the
+  // person's, whatever it says and whatever it is built of, unless it is clearly a step inside the
+  // form (Next, Save and continue, Add another) or a part of the page (a list, a choice, a menu,
+  // the site's header, a cookie notice). Decided by where the button stands: after the last field
+  // or before the first, or the form's own submit control. A button between two fields belongs to
+  // the question beside it. Words that send (in any language below) win over words that step.
+  // Before anything is filled nothing here applies: a job page's Apply opens the form.
+  const fold = (t) => cleanText(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u00df/g, "ss");
+  const SENDS_RE = new RegExp("\\b(" + [
+    "apply|confirm|complete|submit|send|finish|finali[sz]e",
+    "envoyer|envoi|soumettre|postuler|candidater|confirmer|valider|terminer|finaliser|transmettre|deposer",
+    "enviar|envia|postular(me|se)?|aplicar|solicitar|presentar|inscribir(me|se)?|confirmar|finalizar|terminar|completar",
+    "submeter|candidatar(-?se)?|candidate-se|concluir",
+    "absenden|abschicken|senden|einreichen|bewerben|bestatigen|abschliessen|fertigstellen|ubermitteln|verschicken",
+    "invia|inviare|candidati|conferma|completa|termina|concludi|verzenden|versturen|indienen|solliciteren|bevestigen|voltooien|afronden",
+  ].join("|") + ")\\b");
+  // a step or a part of the form, anywhere in the words
+  const STEPS_RE = new RegExp("\\b(" + [
+    "next|continue", "suivante?|continuer|poursuivre", "siguiente|continuar|avanzar", "proxim[oa]|avancar|prosseguir",
+    "weiter|nachste[nrsm]?|fortfahren|fortsetzen", "avanti|continua|prosegui|volgende|doorgaan",
+  ].join("|") + ")\\b");
+  // the same, as the first or the last word ("Add education", "Berufserfahrung hinzuf\u00fcgen")
+  const PART_WORDS = new Set(("proceed back previous prev return review preview save skip add another upload attach browse choose select change edit "
+    + "replace remove delete clear cancel close dismiss skip show view see hide more less read open expand collapse search find autofill parse "
+    + "download enter use copy paste pick record help verify resend register login accept agree acknowledge decline reject deny allow manage "
+    + "retour precedent revoir enregistrer sauvegarder ignorer ajouter importer telecharger joindre parcourir choisir selectionner modifier supprimer annuler fermer afficher voir rechercher "
+    + "volver atras anterior regresar revisar guardar omitir anadir agregar subir adjuntar examinar elegir seleccionar editar cambiar eliminar quitar borrar cancelar cerrar mostrar ver buscar "
+    + "voltar salvar pular adicionar carregar anexar procurar escolher selecionar alterar remover excluir apagar fechar "
+    + "zuruck uberprufen vorschau speichern uberspringen hinzufugen hochladen anhangen durchsuchen auswahlen andern bearbeiten entfernen loschen abbrechen schliessen anzeigen suchen "
+    + "indietro salva aggiungi carica modifica rimuovi annulla chiudi terug opslaan toevoegen uploaden wijzigen verwijderen annuleren sluiten").split(" "));
+  const ACCOUNT_RE = /^(sign ?(in|up|out)|log ?(in|on|out)|create (an |your |my )?account|forgot|reset (my |your )?password|se connecter|creer un compte|iniciar sesion|crear (una )?cuenta|entrar|criar (uma )?conta|anmelden|registrieren|konto erstellen)\b/;
+  const CHOICE_RE = /^(yes|no|oui|non|si|sim|nao|ja|nein|nee)$/;
+  const CODE_ASK_RE = /\b(code|passcode|otp|pin|verification|codigo|verifizierung)\b/;
+  function stepWords(t) {
+    if (STEPS_RE.test(t) || ACCOUNT_RE.test(t)) return true;
+    const w = t.split(/[^a-z0-9]+/).filter(Boolean);
+    if (/^i (agree|accept|acknowledge)\b|^(got it|no thanks|not now)$/.test(w.join(" "))) return true;
+    return !!w.length && (PART_WORDS.has(w[0]) || PART_WORDS.has(w[w.length - 1]));
+  }
+  // A control that is pressed: a button, a styled one, or a link that opens no page of its own.
+  function pressKind(el) {
+    const tag = tagOf(el), role = norm(attrOf(el, "role")), type = String((el && el.type) || "").toLowerCase();
+    if (tag === "BUTTON" || customApply(el)) return "button";
+    if (tag === "INPUT") return /^(submit|button|image)$/.test(type) ? "button" : "";
+    if (role === "button") return "button";
+    if (tag === "A" || role === "link") return /^\s*(https?:|\/|\.|\?|[\w-]+(\/|\.|$))/i.test(attrOf(el, "href") || "") ? "link" : "button";
+    return "";
+  }
+  // The application's own fields on the page: never a password or code box, the site's search, a
+  // sign-in form's, a chat's or a sign-up's.
+  function formFields() {
+    const E = T() || {};
+    const ask = (fn, el) => { try { return typeof E[fn] === "function" && !!E[fn](el); } catch (e) { return false; } };
+    try { if (typeof E.jobPageOnly === "function" && E.jobPageOnly()) return []; } catch (e) { /* not one */ }
+    return deepAll("input, select, textarea, [contenteditable='true'], [role='combobox'], [role='textbox'], [role='radio'], [role='checkbox']").filter((f) => {
+      const t = tagOf(f) === "INPUT" ? String(f.type || "text").toLowerCase() : "";
+      if (/^(hidden|password|search|submit|button|image|reset)$/.test(t)) return false;
+      if (t !== "file" && t !== "radio" && t !== "checkbox" && !onScreen(f)) return false;
+      if (isSiteSearch(f) || (f.closest && f.closest("header, nav, footer, [role='search']"))) return false;
+      return !(ask("siteSearch", f) || ask("codeBox", f) || ask("notApplication", f) || authSubmit(f));
+    });
+  }
+  function holdsAnswer(f) {
+    if (isFileInput(f)) return !!(f.files && f.files.length);
+    if (isToggleInput(f)) return f.checked && !f.defaultChecked;
+    if (tagOf(f) === "SELECT") { const o = f.options[f.selectedIndex]; return !!o && !!o.value && f.selectedIndex > 0 && !o.defaultSelected; }
+    if (/^(radio|checkbox)$/.test(norm(attrOf(f, "role")))) return attrOf(f, "aria-checked") === "true";
+    if ("value" in f) return !!String(f.value || "").trim();
+    return tagOf(f) !== "BUTTON" && norm(attrOf(f, "role")) !== "combobox" && !!cleanText(f.textContent);
+  }
+  // A box the page came with an answer in that asks nothing of the person (a job page's "Location").
+  const servedOnly = (f) => tagOf(f) === "INPUT" && !isToggleInput(f) && !isFileInput(f) && f.value === f.defaultValue
+    && !/^(email|tel)$/i.test(f.type || "") && !/name|e-?mail|phone/i.test([f.name, f.id, labelOf(f)].join(" "));
+  function sendsHeldForm(el, held) {
+    const kind = pressKind(el);
+    if (!kind) return false;
+    const seen = fold(ownText(el)), said = fold([attrOf(el, "aria-label"), attrOf(el, "title")].filter(Boolean).join(" "));
+    // a step whose own name says it sends ("Continue", named "Submit application") sends
+    const sends = SENDS_RE.test(seen) || (SENDS_RE.test(said) && (!seen || !stepWords(seen) || STEPS_RE.test(seen) || SENDS_RE.test(said.split(" ")[0])));
+    if (!sends && (kind === "link" || stepWords(seen || said))) return false;
+    if (CODE_ASK_RE.test(seen)) return false;
+    const fields = formFields();
+    if (!held && !fields.some((f) => holdsAnswer(f) && !servedOnly(f))) return false;
+    if (sends) return true;
+    // a part of the page by its build: a list, a menu, a switch, a tab, a choice between two
+    if (["aria-haspopup", "aria-expanded", "aria-pressed", "aria-checked", "aria-selected"].some((a) => attrOf(el, a) !== null) || attrOf(el, "data-uxi-widget-type")) return false;
+    const inside = (sel) => !!(el.closest && el.closest(sel));
+    const dialog = el.closest && el.closest("dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true']");
+    if (CHOICE_RE.test(seen) && (!dialog || /^(no|non|nao|nein|nee)$/.test(seen))) return false;
+    if (inside("header, nav, [role='banner'], [role='navigation'], [role='radiogroup'], [role='listbox'], [role='menu']")) return false;
+    // a window for one piece of the form ("Add work experience"), the form itself behind it
+    if (dialog && fields.some((f) => dialog.contains(f)) && fields.some((f) => !dialog.contains(f))) return false;
+    if (inside("[id*='cookie' i], [class*='cookie' i], [id*='onetrust' i], [id*='consent-banner' i], [class*='consent-banner' i]")) return false;
+    const submits = (tagOf(el) === "BUTTON" && String(el.type || "submit").toLowerCase() === "submit") || (tagOf(el) === "INPUT" && /^(submit|image)$/i.test(el.type || ""));
+    if (submits && (el.form || inside("form"))) return true;
+    const at = fields.map((f) => { try { return el.compareDocumentPosition(f); } catch (e) { return 0; } });
+    return !(at.some((p) => p & 2) && at.some((p) => p & 4));      // between two fields: that question's own
   }
   // The button of a sign-in or create-account form that happens to be called "Submit" (a
   // Workday tenant, 2026-11-18): its form holds a password box and no application field (no
@@ -988,7 +1087,8 @@
     if (tagOf(el) === "LABEL") { const c = controlOfLabel(el); if (c) el = c; }
     if (tagOf(el) === "SELECT") return { ok: false, note: "use select", changed: false };
     if (isFileInput(el)) return { ok: false, note: "use upload", changed: false };
-    if (finalSubmit(el)) return { ok: false, note: "submit-guard", changed: false };
+    const held = !!(opts && opts.held);
+    if (finalSubmit(el, held)) return { ok: false, note: "submit-guard", changed: false };
     if (policyLink(el)) return { ok: false, note: "policy-link: tick the box instead, never open the notice", changed: false };
     if (isDisabled(el)) return { ok: false, note: "disabled", changed: false };
     const before = fingerprint();
@@ -1011,7 +1111,7 @@
     const inner = innerControl(target);
     if (inner) {
       const words = cleanText(ownText(inner) || attrOf(inner, "aria-label") || "");
-      if (finalSubmit(inner) || (submitWords(words) && !authSubmit(inner))) return { ok: false, note: "submit-guard", changed: false };
+      if (finalSubmit(inner, held) || (submitWords(words) && !authSubmit(inner))) return { ok: false, note: "submit-guard", changed: false };
       if (policyLink(inner)) return { ok: false, note: "policy-link: tick the box instead, never open the notice", changed: false };
       target = inner;
     }
@@ -1351,7 +1451,7 @@
       return { ok: false, note: WIDGET_NOTE[away] || WIDGET_NOTE.chat, changed: false, widget: away };
     }
     try {
-      if (op === "click") return await doClick(el, { force: !!action.force, plain: !!action.plain });
+      if (op === "click") return await doClick(el, { force: !!action.force, plain: !!action.plain, held: !!action.held });
       if (op === "type") return await doType(el, action.text, { answer: !!action.answer, plain: !!action.plain });
       if (op === "pick_option") return await pickOption(el);
       if (op === "select") return await doSelect(el, action.option != null ? action.option : action.text, { answer: !!action.answer });
@@ -2158,7 +2258,7 @@
     closeOthers, optionIndex, chosenIs, termsItems, noticeDialog, openerForm, setCountry, noticeAccepted, residenceLists,
     readPage, find, inspect, readErrors, pageCheck, has, pageShape, honeypotField, announcement,
     refs: () => window.__tailorAgentRefs || [],
-    finalSubmit: (index) => { const el = element(index); return !!el && finalSubmit(el); },
+    finalSubmit: (index, opts) => { const el = element(index); return !!el && finalSubmit(el, !!(opts && opts.held)); },
     submitWords,
     SUBMIT_RE,
   };

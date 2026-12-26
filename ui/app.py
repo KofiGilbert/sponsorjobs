@@ -20330,7 +20330,7 @@ def autoapply_agent_step():
         "plan": b.get("plan") or [], "observations": b.get("observations") or [],
         "nudges": [str(n)[:300] for n in (b.get("nudges") or []) if str(n).strip()][:4],
         "reflect": b.get("reflect") if isinstance(b.get("reflect"), dict) else None,
-        "last_step": bool(b.get("last_step")), "image": image,
+        "last_step": bool(b.get("last_step")), "send_button": str(b.get("send_button") or "")[:80], "image": image,
         "portal": {"account": bool(portal), "new": bool(b.get("portal_new"))},
         # (2026-11-19) an Auto run: nobody to ask, so an unknown is a flagged best guess (autoapply/guess.py)
         "auto": bool(b.get("auto")),

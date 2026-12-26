@@ -3565,7 +3565,7 @@ async function finishAfterAutofill(o, r) {
   try {
     res = await agent.run(o.recordId, {
       url: o.url || wc.getURL() || "", resumePath: o.resumePath || "", lane: "assisted", autonomous: false,
-      company: o.company || "", finish: true, finishWhy: finishRules.WHY_WORDS[d.why] || "", startCost: Number(r && r.cost) || 0, runId: run.id,
+      company: o.company || "", finish: true, held: d.why !== "job-page", finishWhy: finishRules.WHY_WORDS[d.why] || "", startCost: Number(r && r.cost) || 0, runId: run.id,
       resume: { entry: null, state: null, samePage: true },
     });
   } catch (e) {

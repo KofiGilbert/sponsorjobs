@@ -63,6 +63,56 @@ const PAGE = `<!doctype html><html><body>
     assert(r3 && r3.note !== "submit-guard", "Next is clicked " + JSON.stringify(r3));
     const clicked = await page.evaluate(() => window.__clicked);
     assert(!clicked.includes("apply") && !clicked.includes("arrow") && clicked.includes("next"), "clicks " + clicked);
+    // ---- once the form holds an answer, a button that would send or leave it is the person's
+    // unless it is clearly a step or a part of the form; before that, Apply opens the form
+    const load = async (html) => { await page.goto("about:blank"); await page.setContent("<!doctype html><html><body>" + html + "</body></html>");
+      await page.evaluate(AGENT); await page.evaluate("window.TailorAgent.view({})"); };
+    const check = async (html, wants, opts) => {
+      await load(html);
+      for (const [id, w] of Object.entries(wants)) {
+        const got = await page.evaluate(([i, o]) => window.TailorAgent.finalSubmit(i, o), [await idx(id), opts || {}]);
+        assert(got === w, (opts ? JSON.stringify(opts) + " " : "") + id + " should be " + w + " in " + html.slice(0, 160));
+      }
+    };
+    const BTN = (id, words, more) => `<button type="button" id="${id}" ${more || ""}>${words}</button>`;
+    const FORM = (val, foot) => `<div><label>Email <input name="e" type="email" value="${val}"></label><label>City <input name="c"></label>${BTN("upload", "Upload")}
+      <label>Why us? <textarea name="w"></textarea></label>${foot}</div>`;
+    const SENDS = ["Confirm and apply", "Apply", "Complete", "Confirm", "Save and apply", "Continue and apply", "Envoyer ma candidature", "Postuler", "Valider",
+                   "Enviar solicitud", "Postularme", "Finalizar", "Enviar candidatura", "Concluir", "Bewerbung absenden", "Jetzt bewerben",
+                   "Abschlie\u00dfen", "I'm ready", "Go", "\u5fdc\u52df\u3059\u308b"];
+    const STEPS = ["Next", "Next step", "Continue", "Save and continue", "Save & Continue", "Add another", "Add education", "Back", "Review", "Save", "Cancel",
+                   "Suivant", "Passer \u00e0 l'\u00e9tape suivante", "Enregistrer et continuer", "Ajouter une exp\u00e9rience", "Siguiente", "Guardar y continuar",
+                   "A\u00f1adir otro", "Pr\u00f3ximo", "Salvar e continuar", "Adicionar", "Weiter", "Speichern und fortfahren", "Berufserfahrung hinzuf\u00fcgen",
+                   "Zur\u00fcck", "Create Account", "Sign in", "Show more"];
+    for (const w of SENDS) {
+      await check(FORM("a@example.com", BTN("b", w)), { b: true, upload: false });
+      await check(FORM("a@example.com", `<div role="button" tabindex="0" id="b">${w}</div>`), { b: true });
+    }
+    for (const w of STEPS) await check(FORM("a@example.com", BTN("b", w)), { b: false, upload: false });
+    // a step whose own name says it sends
+    await check(FORM("a@example.com", BTN("b", "Continue", `aria-label="Submit application"`)), { b: true });
+    // nothing filled yet: as before
+    for (const w of ["Apply", "Apply now", "Confirm", "Postuler", "Start"]) await check(FORM("", BTN("b", w)), { b: false });
+    // a job page: Apply before any form, whatever the site's own search holds
+    await check(`<header><form role="search"><input name="q" value="analyst"></form></header><h1>Analyst</h1>${BTN("b", "Apply")}<a id="l" href="/apply">Apply now</a>`, { b: false, l: false });
+    // the last page of a form filled on earlier pages shows no field: the shell says the run holds answers
+    await check(`<h1>Review</h1><p>Email a@example.com</p>${BTN("b", "Apply")}${BTN("c", "Continue")}${BTN("d", "Edit")}${BTN("e", "Los")}`, { b: true, c: false, d: false, e: true }, { held: true });
+    await check(`<h1>Analyst</h1>${BTN("b", "Apply")}`, { b: false }, { held: false });
+    // a choice, a list, a menu, a code step, a cookie notice and a section's own button are parts of the page
+    await check(FORM("a@example.com", `<p>Can you travel?</p><div>${BTN("y", "Yes")}${BTN("n", "No")}</div>${BTN("m", "Country", `aria-haspopup="listbox"`)}
+      ${BTN("x", "Details", `aria-expanded="false"`)}${BTN("t", "Remote", `aria-pressed="false"`)}
+      <div id="cookie-banner">${BTN("k", "Fine by me")}</div>${BTN("v", "Send verification code")}<a id="p" href="/other">Our values</a>`),
+      { y: false, n: false, m: false, x: false, t: false, k: false, v: false, p: false });
+    await check(FORM("a@example.com", `<div role="dialog"><p>Send it now?</p>${BTN("y", "Yes")}${BTN("n", "No")}</div>`), { y: true, n: false });
+    // a window for one piece of the form: its own button puts the piece in the form behind it
+    await check(FORM("a@example.com", `<div role="dialog"><label>Employer <input name="emp"></label>${BTN("ok", "OK")}${BTN("ap", "Apply")}</div>`), { ok: false, ap: true });
+    // the page's own click follows the same rule, and the shell's word that the run holds answers
+    await load(`<h1>Review</h1>${BTN("b", "Apply")}`);
+    await page.evaluate(() => { window.__n = 0; document.getElementById("b").addEventListener("click", () => window.__n++); });
+    const r4 = await page.evaluate((i) => window.TailorAgent.act({ op: "click", index: i, held: true }), await idx("b"));
+    assert(r4 && r4.note === "submit-guard" && await page.evaluate("window.__n") === 0, "Apply on the last page refused " + JSON.stringify(r4));
+    const r5 = await page.evaluate((i) => window.TailorAgent.act({ op: "click", index: i }), await idx("b"));
+    assert(r5 && r5.ok && await page.evaluate("window.__n") === 1, "Apply on a job page pressed " + JSON.stringify(r5));
     console.log("final submit guard ok");
   } finally {
     await browser.close();
