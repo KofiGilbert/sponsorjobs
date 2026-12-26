@@ -9,7 +9,7 @@ import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
 import {
   accessOf, DAY_SECONDS, EMPTY_STATE, PLANS, previewRefusal, QuotaExceeded, requireLlm, requireTrialChat, status,
-  TRIAL_FINISH_GRACE, TRIAL_OTHER_USED_MESSAGE, TRIAL_RESUME_RESERVE_TOKENS, TRIAL_SECONDS, trialView,
+  TRIAL_FINISH_GRACE, TRIAL_OTHER_USED_MESSAGE, READ_FILE_CALLS_PER_DAY, TRIAL_RESUME_RESERVE_TOKENS, TRIAL_SECONDS, trialView,
 } from "../src/metering";
 import {
   canonicalTrialEmail, deviceFrom, endDay, reminderMail, sendTrialReminders, startTrialIfEligible,
@@ -473,7 +473,7 @@ describe("the routes", () => {
     // A call with no named part counts as a resume's only while the server has a resume being made:
     // with none, it keeps off the reserve too, whatever it says it is for.
     for (const purpose of ["tailor", "", "agentx"]) {
-      const r = await call("/llm/complete", { token, body: { prompt: "hi", purpose } });
+      const r = await call("/llm/complete", { token, body: { prompt: "hi", purpose, max_tokens: 9_000 } });
       expect(r.status).toBe(402);
       expect(r.data.reason).toBe("trial_chat_used");
       expect(r.data.error).toBe(TRIAL_OTHER_USED_MESSAGE);
@@ -484,10 +484,30 @@ describe("the routes", () => {
     expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "orb" } })).status).toBe(402);
     await env.DB.prepare("UPDATE accounts SET trial_last_package = ? WHERE account_id = ?")
       .bind(Math.floor(Date.now() / 1000) - TRIAL_FINISH_GRACE - 1, id).run();
-    expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "tailor" } })).status).toBe(402);
+    expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "tailor", max_tokens: 9_000 } })).status).toBe(402);
     // One resume started: only 200k kept back now, so Maud has room again.
     await setTokens(400_000 - 3 * TRIAL_RESUME_RESERVE_TOKENS + 1, 1);
     expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "chat" } })).status).toBe(200);
+  });
+
+  it("a resume a person adds is still read once Maud's share is used, a few times a day", async () => {
+    const { id, token } = await newAccount();
+    stubAnthropic(okReply());
+    await env.DB.prepare("UPDATE accounts SET trial_tokens = ? WHERE account_id = ?")
+      .bind(400_000 - 3 * TRIAL_RESUME_RESERVE_TOKENS + 1, id).run();
+    const read = (extra = {}) => call("/llm/complete", { token, body: { system: "Extract the resume.", prompt: "word ".repeat(3_200), max_tokens: 3_000, ...extra } });
+    // Maud, a long answer, a conversation and a call with tools stay refused, and take none of the day's reads
+    for (const extra of [{ purpose: "chat" }, { purpose: "orb" }, { max_tokens: 3_001 }, { prompt: "word ".repeat(30_000) },
+                         { prompt: "", messages: [{ role: "user", content: "hi" }] }]) {
+      const r = await read(extra);
+      expect([r.status, r.data.reason]).toEqual([402, "trial_chat_used"]);
+    }
+    for (let i = 0; i < READ_FILE_CALLS_PER_DAY; i++) expect((await read()).status).toBe(200);
+    expect((await read()).data.reason).toBe("trial_chat_used");
+    // the trial's whole pool still bounds it
+    const b = await newAccount();
+    await env.DB.prepare("UPDATE accounts SET trial_tokens = 399000 WHERE account_id = ?").bind(b.id).run();
+    expect((await call("/llm/complete", { token: b.token, body: { prompt: "word ".repeat(3_200), max_tokens: 3_000 } })).status).toBe(402);
   });
 
   it("the chat reserve never applies to a paid plan", () => {
