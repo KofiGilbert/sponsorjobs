@@ -83,12 +83,12 @@ Who may ask, and for what (2026-11-23):
 - The account needs a verified e-mail (a completed e-mail code or Google sign-in) or a paid plan
   that is still running. An anonymous device account gets `403 sign_in_required`, and its requests
   go out unsigned (signing never blocks a request).
-- `authority` must be a job application site. A hiring system's own host (the same list as the
-  app's navigation fence, `src/applysites.ts`, ported from `submit/policy.py`) is signed as is.
-  Anything else needs `site`, the apply run's application host, which the app sends: the authority
-  must be that host or on its registrable domain (on shared hosting such as `herokuapp.com`, only
-  that host or below it). That run site, when it is not a hiring system, must be on a known
-  employer career site's domain (`src/applysites.ts` `CAREER_SITE_HOSTS`, the job list's
+- `authority` must be an application host. A host below a hiring system's domain (the same list as
+  the app's navigation fence, `src/applysites.ts`, ported from `submit/policy.py`) is signed as is,
+  except its main site and its sign-in hosts. Anything else needs `site`, the apply run's
+  application host, which the app sends: the authority must be that very host. That run site, when
+  it is not a hiring system, must be one of the known employer career sites by its exact host, and
+  not a company's main site (`src/applysites.ts` `CAREER_SITE_HOSTS`, the job list's
   career-site lane, `config/careersites.json`, plus amazon.jobs); the server decides, not the app.
   Otherwise `403 not_apply_site`, and the request goes out unsigned. The job boards that forbid automation
   (`submit/allowlist.py` `PROHIBITED_HOSTS`) are never signed: `403 prohibited_site`.
