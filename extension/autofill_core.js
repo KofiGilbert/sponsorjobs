@@ -14,7 +14,7 @@
   // One engine per page and world. Only the engine's own object counts: a page element named
   // "TailorAutofill" shows through as window.TailorAutofill (named access) but is never an own
   // property of window.
-  { const own = Object.getOwnPropertyDescriptor(window, "TailorAutofill"); if (own && own.value) return; }
+  { const own = Object.getOwnPropertyDescriptor(window, "TailorAutofill"); if (own && (own.value || own.get || own.set)) return; }
 
   // The shell's console lines (learn, snapshot, needs) carry the key the shell gives the engine
   // (setChannel, once). Without a key nothing is said: a line is only ever the shell's to read.

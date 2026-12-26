@@ -953,7 +953,7 @@ function autofillCore() {
     ? path.join(process.resourcesPath, "autofill_core.js")
     : path.join(__dirname, "..", "extension", "autofill_core.js");
   // the engine gets the key for its console lines to the shell (page_world.js said)
-  _coreSource = fs.readFileSync(p, "utf8") + pageWorld.engineSuffix();
+  _coreSource = pageWorld.engineSource(fs.readFileSync(p, "utf8"));
   return _coreSource;
 }
 
@@ -1651,7 +1651,7 @@ async function fixPhone(wc, recordId) {
   const p = await fetchAutofillPayload(recordId);
   if (!p || !p.fields || wc.isDestroyed()) return { typed: 0 };
   await wc.executeJavaScript(autofillCore(), true).catch(() => null);
-  const keys = await wc.executeJavaScript(`window.TailorAutofill.phoneRetype(${JSON.stringify(p.fields)})`, true).catch(() => []);
+  const keys = await wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.phoneRetype(${JSON.stringify(p.fields)})`), true).catch(() => []);
   if (!Array.isArray(keys) || !keys.length) return { typed: 0 };
   const r = await typeKeyOps(wc, keys, 8000);
   return { typed: r.landed || 0, of: keys.length };
@@ -1660,10 +1660,10 @@ async function checkPrefill(wc, recordId) {
   const p = await fetchAutofillPayload(recordId);
   if (!p || !p.fields || wc.isDestroyed()) return { ok: false, issues: [] };
   await wc.executeJavaScript(autofillCore(), true).catch(() => null);
-  const fixed = await wc.executeJavaScript(`(async () => { const T = window.TailorAutofill;
+  const fixed = await wc.executeJavaScript(pageWorld.handOver(`(async () => { const T = window.TailorAutofill;
     const c = T.enforceContact(${JSON.stringify(p.fields)}); const h = await T.checkHistory(${JSON.stringify(p)}, true);
-    return { contact: c.email + c.phone + c.address, history: h.fixed, labels: c.labels }; })()`, true).catch(() => null);
-  const issues = await wc.executeJavaScript(`window.TailorAutofill.prefillIssues(${JSON.stringify(p)})`, true).catch(() => []);
+    return { contact: c.email + c.phone + c.address, history: h.fixed, labels: c.labels }; })()`), true).catch(() => null);
+  const issues = await wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.prefillIssues(${JSON.stringify(p)})`), true).catch(() => []);
   return { ok: true, fixed: fixed || { contact: 0, history: 0, labels: [] }, issues: Array.isArray(issues) ? issues : [] };
 }
 
@@ -1674,7 +1674,7 @@ function armContactGuard(wc) {
   fetchAutofillPayload().then((p) => {
     if (!p || !p.fields || wc.isDestroyed()) return;
     return wc.executeJavaScript("!!window.TailorAutofill", true).then((has) => has ? wc.executeJavaScript(
-      `window.TailorAutofill.guardContact && window.TailorAutofill.guardContact(${JSON.stringify(p.fields)}, 15000)`, true) : null);
+      pageWorld.handOver(`window.TailorAutofill.guardContact && window.TailorAutofill.guardContact(${JSON.stringify(p.fields)}, 15000)`), true) : null);
   }).catch(() => null);
 }
 
@@ -2244,7 +2244,7 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
                                   name: (payload.fields && payload.fields.name) || "", first_name: (payload.fields && payload.fields.first_name) || "",
                                   last_name: (payload.fields && payload.fields.last_name) || "", middle_name: (payload.fields && payload.fields.middle_name) || "",
                                   city: (payload.fields && payload.fields.city) || "", zip: (payload.fields && payload.fields.zip) || "" } };
-        const got = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`, true), 15000);
+        const got = await fillKeys.capped(wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`), true), 15000);
         return Array.isArray(got) ? got : [];
       } : null,
     // (2026-12-24) Maud's eyes: one look at a box both tries could not fill (eyes.js), at most
@@ -2634,7 +2634,7 @@ async function runAutoApplyOnPane(recordId, opts) {
     // frame's form is never filled out of sight
     const noFrameFill = !!opts.guided && !walked;
     const fillExpr = (budgetMs) => (havePayload
-      ? `(window.TailorAutofill.setTrace(${!!debugLine}), window.TailorAutofill.setPointer(${pointer && !walked}), window.TailorAutofill.fillAsync(${JSON.stringify(payload)}, ${JSON.stringify({ budgetMs })}))` : "null");
+      ? pageWorld.handOver(`(window.TailorAutofill.setTrace(${!!debugLine}), window.TailorAutofill.setPointer(${pointer && !walked}), window.TailorAutofill.fillAsync(${JSON.stringify(payload)}, ${JSON.stringify({ budgetMs })}))`) : "null");
     const pres = [];
     let searchTrouble = [];                              // labels of lists whose search did not finish
     if (havePayload && !walked) {
@@ -2839,7 +2839,7 @@ async function runAutoApplyOnPane(recordId, opts) {
     // ours a few seconds later (Ashby put the resume's email back). Guarded in the page for a
     // while; nothing waits for it.
     if (applied.uploaded && havePayload && !walked) {
-      wc.executeJavaScript(`window.TailorAutofill.guardContact(${JSON.stringify(payload.fields || {})}, 15000)`, true).catch(() => null);
+      wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.guardContact(${JSON.stringify(payload.fields || {})}, 15000)`), true).catch(() => null);
     }
     await armCorrections(wc); armSuccessWatch(wc, url, recordId);
     noteFilled(recordId, wc.getURL() || url, true);

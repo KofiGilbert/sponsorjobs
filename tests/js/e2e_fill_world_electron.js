@@ -16,7 +16,7 @@ const os = require("os");
 const path = require("path");
 const ROOT = path.join(__dirname, "..", "..");
 const pageWorld = require(path.join(ROOT, "shell-electron", "page_world.js"));
-const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8") + pageWorld.engineSuffix();
+const CORE = pageWorld.engineSource(fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8"));
 
 const PAGE = `<!doctype html><html><body>
 <form onsubmit="return false">
