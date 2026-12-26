@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
-import { allowedRedirect, CODE_FAILS_PER_DAY, CODE_FAILS_PER_NETWORK_PER_DAY, CODE_TTL_SECONDS, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, SENDS_PER_ADDRESS_PER_HOUR,
+import { allowedRedirect, appPorts, CODE_FAILS_PER_DAY, CODE_FAILS_PER_NETWORK_PER_DAY, CODE_TTL_SECONDS, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, SENDS_PER_ADDRESS_PER_HOUR,
   SENDS_PER_ADDRESS_PER_DAY, SENDS_PER_ADDRESS_PER_DAY_KNOWN, STATE_COOKIE } from "../src/signin";
 
 let v6seq = 0;
@@ -595,17 +595,29 @@ describe("Google: start", () => {
       expect(r.status, bad).toBe(400);
     }
     const done = (port: string) => `http://localhost:${port}${GOOGLE_DONE_PATH}?via=tab&n=k#frag`;
-    for (const port of ["57000", "57010", "57100"]) {
-      expect(allowedRedirect(done(port), GOOGLE_DONE_PATH)).toBe(done(port).replace("#frag", ""));
-    }
-    expect(allowedRedirect(done("8123"), GOOGLE_DONE_PATH)).toBeNull();
+    expect(allowedRedirect(done("57000"), GOOGLE_DONE_PATH)).toBe(done("57000").replace("#frag", ""));
+    for (const port of ["57010", "57100", "8123"]) expect(allowedRedirect(done(port), GOOGLE_DONE_PATH), port).toBeNull();
     expect(allowedRedirect(done("8123"), GOOGLE_DONE_PATH, ["8123"])).not.toBeNull();
     // no redirect given: the desktop app's default page
     const d = await call("/account/google/start", { env: GOOGLE, headers: { "CF-Connecting-IP": freshIp() } });
     expect(d.status).toBe(302);
   });
 
-  it("honours APP_CALLBACK_PORTS in place of the default ports", async () => {
+  it("the deploy takes the installed app's port only, for Google and for GitHub", async () => {
+    expect(env.APP_CALLBACK_PORTS).toBe("57000");                    // wrangler.jsonc
+    for (const vars of [{}, { APP_CALLBACK_PORTS: "" }, { APP_CALLBACK_PORTS: undefined }]) {
+      for (const [port, status] of [["57000", 302], ["57010", 400], ["57100", 400]] as const) {
+        const to = (path: string) => encodeURIComponent(`http://127.0.0.1:${port}${path}`);
+        const g = await call(`/account/google/start?redirect=${to(GOOGLE_DONE_PATH)}`,
+                             { env: { ...GOOGLE, ...vars }, headers: { "CF-Connecting-IP": freshIp() } });
+        expect(g.status, `google ${port}`).toBe(status);
+        expect(allowedRedirect(`http://127.0.0.1:${port}/github/app/done`, "/github/app/done", appPorts(vars)) !== null, `github ${port}`)
+          .toBe(status === 302);
+      }
+    }
+  });
+
+  it("honours APP_CALLBACK_PORTS in place of the default port", async () => {
     const at = (port: string) => call(
       `/account/google/start?redirect=${encodeURIComponent(`http://127.0.0.1:${port}${GOOGLE_DONE_PATH}`)}`,
       { env: { ...GOOGLE, APP_CALLBACK_PORTS: "58000" }, headers: { "CF-Connecting-IP": freshIp() } });

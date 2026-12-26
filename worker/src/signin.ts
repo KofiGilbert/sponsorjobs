@@ -292,9 +292,9 @@ export const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 export const STATE_COOKIE = "sj_gstate";
 export const GOOGLE_DONE_PATH = "/account/google/done";
 const DEFAULT_APP_CALLBACK = `http://127.0.0.1:57000${GOOGLE_DONE_PATH}`;
-/** The engine's loopback ports: the installed app (57000), the dev app (57010, dev-start.sh) and
- * the test engine's browser mode (57100, dev-test.sh). APP_CALLBACK_PORTS replaces the list. */
-export const DEFAULT_APP_PORTS = ["57000", "57010", "57100"];
+/** The engine's loopback port in the installed app. APP_CALLBACK_PORTS replaces the list, e.g. for a
+ * local broker used by the dev app (57010, dev-start.sh) or the test engine (57100, dev-test.sh). */
+export const DEFAULT_APP_PORTS = ["57000"];
 export const REDIRECT_MAX_CHARS = 512;
 export const GOOGLE_START_PER_HOUR = 30;          // per network
 

@@ -137,6 +137,10 @@
     // already has its e-mail always signs in. "0": open sign-up. Apply migrations/0035_testers.sql
     // BEFORE deploying with "1", or every new e-mail is refused until it is applied.
     "INVITE_ONLY": "1",
+    // The app's loopback ports a Google or GitHub sign-in may return to (src/signin.ts): the
+    // installed app's only. For the dev app or the test engine run a local broker with their ports:
+    // npx wrangler dev --var APP_CALLBACK_PORTS:57000,57010,57100
+    "APP_CALLBACK_PORTS": "57000",
     // What is on sale (src/metering.ts, owner decision 2026-11-25). "0" = only the two monthly
     // plans are sold. "1" sells the every-3-months plans (or the retired one-time passes) again.
     // Off stops NEW sales only: a subscription already on one of them keeps renewing as before.
