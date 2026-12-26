@@ -234,7 +234,15 @@ def _get_routes() -> list[str]:
 
 def _read_everything(c: Computer) -> dict:
     out = {}
-    for r in _get_routes():
+    # The public job list starts downloading when the engine starts, and until that settles the Jobs
+    # page says "loading" and holds no rows for anybody: wait, so two reads can be compared.
+    for _ in range(120):
+        if not c.ok("/api/jobs").get("loading"):
+            break
+        time.sleep(0.25)
+    else:
+        raise AssertionError("the job list never settled")
+    for r in [*_get_routes(), "/api/jobs?saved=1"]:
         try:
             out[r] = c.call(r)
         except OSError as e:
@@ -335,6 +343,7 @@ def test_she_finds_everything_when_she_signs_in_again(story):
     assert story["anna_back_dir"] == story["anna_dir"]
     lost = set(_hits(story["anna_sees"])) - set(_hits(story["anna_back"]))
     assert lost == set()
+    assert "/api/jobs?saved=1" in _hits(story["anna_back"])      # the job she saved
     assert b"Ben Quist" not in b"".join(b for _s, b in story["anna_back"].values())
 
 
