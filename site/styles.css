@@ -149,13 +149,30 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 /* The edge appears only once content scrolls under the header (script.js sets .is-scrolled). */
 .site-head.is-scrolled { border-bottom-color: var(--line); box-shadow: var(--shadow-head); }
 @media (prefers-reduced-transparency: reduce) { .site-head { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
-/* Homepage: the header and the hero are both cream, split by a dented grey band about 1 cm tall (Kofi, 2026-12-26),
-   the same grey and the same soft inner shadows as the mission band under the hero. It is not part of the sticky
-   header, so it scrolls away with the page. */
+/* Homepage: the header and the hero are both cream, split by a dented colour strip with one sentence in it
+   (Kofi, 2026-12-26): our blue and the peach of the hero's sunset photo, pale behind the words. Phones get a short
+   sentence. It is not part of the sticky header, so it scrolls away with the page. */
 .home .site-head { background: color-mix(in srgb, var(--hero-bg) 92%, transparent); border-bottom-width: 0; }
-.hero-dent { height: clamp(18px, 2.8vw, 40px); background: #F0EFEB;
-  box-shadow: inset 0 12px 14px -11px rgba(0,0,0,.16), inset 0 -12px 14px -11px rgba(0,0,0,.12); }
-@media (max-width: 720px) { .hero-dent { box-shadow: inset 0 6px 6px -6px rgba(0,0,0,.18), inset 0 -6px 6px -6px rgba(0,0,0,.14); } }
+.hero-dent { position: relative; height: 40px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  font: 500 14px/1 var(--sans); color: #111114; white-space: nowrap;
+  background:
+    radial-gradient(60px 46px at 15% 110%, rgba(255,255,255,.75), transparent 70%),
+    radial-gradient(150px 60px at 88% -20%, rgba(255,214,178,.95), transparent 72%),
+    linear-gradient(100deg, #1E5BFF 0%, #5E8BFF 7%, #A9C4FF 13%, #FFC9A3 20%, #FFE3CF 25%, #E4ECFF 32%, #E9EFFF 50%, #E4ECFF 68%, #B5CCFF 75%, #6E97FF 82%, #FFB98A 91%, #FF9A62 96%, #FFC9A3 100%); }
+/* film grain */
+.hero-dent::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .28; mix-blend-mode: soft-light;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E"); }
+/* the dent's inner shadows, run past the sides so only the top and bottom edges show */
+.hero-dent::after { content: ""; position: absolute; inset: 0 -24px; pointer-events: none;
+  box-shadow: inset 0 12px 14px -11px rgba(0,0,0,.22), inset 0 -12px 14px -11px rgba(0,0,0,.16); }
+.hero-dent p { position: relative; z-index: 1; margin: 0; font: inherit; color: inherit; }
+.dent-s { display: none; }
+@media (max-width: 720px) {
+  .hero-dent { height: 36px; font-size: 13px;
+    background: linear-gradient(100deg, #4F80FF 0%, #A9C4FF 9%, #E4ECFF 20%, #E9EFFF 50%, #FFE9DA 80%, #FFC9A3 91%, #FF9A62 100%); }
+  .dent-l { display: none; }
+  .dent-s { display: inline; }
+}
 @media (prefers-reduced-transparency: reduce) { .home .site-head { background: var(--hero-bg); } }
 .home .hero { background: var(--hero-bg); }
 .nav { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 16px; }
