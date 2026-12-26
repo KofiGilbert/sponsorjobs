@@ -34,6 +34,7 @@ from sourcing.sponsors import (SponsorDB, download_h1b_rows,  # noqa: E402
                                looks_us, naics_industry, parse_perm_xlsx, parse_tabular_file)
 from sourcing.watchlist import Watchlist  # noqa: E402
 from intake.diary import Diary, erase_all as _erase_diary  # noqa: E402
+from ui import account_space as _account_space  # noqa: E402
 from ui.lock import Lock  # noqa: E402
 from ui.secure_files import make_private, write_private  # noqa: E402
 from ui.records import CVRecords  # noqa: E402
@@ -92,7 +93,29 @@ def _no_store(resp):
 # Resolve to an ABSOLUTE path: send_file() resolves a relative path against the app's
 # root (ui/), not the process cwd, so a relative data dir would 404 on every download
 # even though the file exists. Absolute keeps every derived path unambiguous.
-_DATA = Path(os.environ.get("RESUME_AGENT_DATA_DIR") or (ROOT / "data")).resolve()
+#
+# (2026-12-25) One private folder per ACCOUNT, not per computer (ui/account_space.py): _DATA is
+# the open account's own folder, so everything saved under it is that account's alone. The few
+# public files every account shares (the job list, logos, sponsor records) go through
+# _shared_dir(). Changing account restarts the app (_restart_for_account).
+_DATA_ROOT = Path(os.environ.get("RESUME_AGENT_DATA_DIR") or (ROOT / "data")).resolve()
+_ENV_CRED = os.environ.get("RESUME_AGENT_CRED_FILE") or str(ROOT / "config" / "credentials.env")
+if _account_space.enabled():
+    _SPACE = _account_space.Space(_DATA_ROOT, os.environ.get("TAILOR_ACCOUNT_STATE") or None,
+                                  _ENV_CRED).open()
+    _DATA = _SPACE.folder()
+    os.environ["RESUME_AGENT_CRED_FILE"] = str(_SPACE.cred_file)     # the AI clients read it too
+else:
+    _SPACE = None
+    _DATA = _DATA_ROOT
+
+
+def _shared_dir() -> Path:
+    """Where the public files every account shares live (account_space.SHARED). Never put anything
+    about a person here."""
+    return _DATA.parent.parent if _DATA.parent.name == _account_space.ACCOUNTS else _DATA
+
+
 DB_PATH = str(_DATA / "resume_agent.db")
 WORKDIR = _DATA / "cv_build"
 PALACE_DIR = _DATA / "palace"   # the chat diary, transcripts/<person>.jsonl (git-ignored)
@@ -500,7 +523,7 @@ def _static_feed():
         with _STATIC_FEEDS_LOCK:
             sf = _STATIC_FEEDS.get(key)
             if sf is None:
-                sf = StaticFeed(key[0], _DATA / "feed_slice", slice_only=True,
+                sf = StaticFeed(key[0], _shared_dir() / "feed_slice", slice_only=True,
                                 **_broker_auth_for(key[0]))
                 _STATIC_FEEDS[key] = sf
         return sf
@@ -508,7 +531,7 @@ def _static_feed():
     with _STATIC_FEEDS_LOCK:
         sf = _STATIC_FEEDS.get(key)
         if sf is None:
-            sf = StaticFeed(key[0], _DATA / "feed_cache", **_broker_auth_for(key[0]))
+            sf = StaticFeed(key[0], _shared_dir() / "feed_cache", **_broker_auth_for(key[0]))
             _STATIC_FEEDS[key] = sf
     return sf
 
@@ -956,7 +979,7 @@ def _sponsors() -> SponsorDB:
     """The process-wide visa-sponsor store. Safe to share across request threads: SponsorDB
     gives each thread its own SQLite connection. Opened (and seeded) once per data dir, under a
     lock so two first requests arriving together never both seed and load the bundles."""
-    key = str(_SPONSORS_DB) if _SPONSORS_DB is not None else str(_DATA / "sponsors.db")
+    key = str(_SPONSORS_DB) if _SPONSORS_DB is not None else str(_shared_dir() / "sponsors.db")
     db = _SPONSORS.get(key)
     if db is not None:
         return db
@@ -1607,6 +1630,11 @@ def _migrate_plaintext_creds_into_lock() -> None:
     if not (_LOCK.enabled() and _LOCK.unlocked()):
         return
     for name in _custody_sweep():
+        if name == "TAILOR_ACCOUNT_TOKEN" and _file_cred(name):
+            # signing in again left the new token beside a locked folder (_to_account_folder)
+            _LOCK.update_cred(name, _file_cred(name))
+            _remove_cred(name)
+            continue
         if _LOCK.cred(name):           # already sealed in the lock
             if _file_cred(name):       # ...but a stale plaintext copy lingers -> scrub it
                 _remove_cred(name)
@@ -5707,7 +5735,7 @@ _LOGO_MISS_MAX = 1500          # a miss is a ~650B generated avatar; real logos 
 # company's real website from the feed (sourcing/company_sites.py) as "site:<domain>". The two are
 # looked up differently (a real website needs no own-site check), so neither answer stands in for
 # the other, and a "no logo" remembered for a guess never blocks the real website.
-_LOGO_DIR = _DATA / "logo_cache" / "v5"   # v5: domains from the posting address, the stricter visible check (2026-12-18)
+_LOGO_DIR = _shared_dir() / "logo_cache" / "v5"   # v5: domains from the posting address, the stricter visible check (2026-12-18)
 _LOGO_OLD_DIRS = ("v1", "v2", "v3", "v4")  # earlier layouts, removed once in the background
 _LOGO_SITE = "site:"
 # freehire's logo service (no key) answers every domain with 200 image/webp; for a domain it has
@@ -11649,6 +11677,11 @@ def memory_erase():
     irreversible; the person chose it. (Phase 6) The resume file is vacuumed afterwards, so no
     erased row survives in a free page of it."""
     resumes = bool((request.json or {}).get("resumes")) if request.is_json else False
+    if resumes and _SPACE is not None:
+        # Everything: a new empty folder for the same account; the old one is deleted whole.
+        _SPACE.erase_keep_signin()
+        _restart_for_account()
+        return jsonify({"ok": True, "resumes": True, "restart": True})
     return jsonify({"ok": True, "erased": _erase_local(resumes), "resumes": resumes})
 
 
@@ -14974,7 +15007,7 @@ def account_status():
         st, data = f_me.result()
         st2, usage = f_usage.result()
     u = usage if st2 == 200 and isinstance(usage, dict) else {}
-    extra = {"plan": u.get("tier") or u.get("plan"), "pass_until": u.get("pass_until"),
+    extra = {"space": _SPACE.key if _SPACE is not None else "", "plan": u.get("tier") or u.get("plan"), "pass_until": u.get("pass_until"),
              "interviews_left": u.get("interviews_left"), "packages_left": u.get("packages_left"),
              # the apply agent's finishes this month ("N of M left") and the day they reset
              "finishes_left": u.get("finishes_left"), "finishes_limit": u.get("finishes_limit"),
@@ -14992,6 +15025,10 @@ def account_status():
         extra.update(acc)
     email = data.get("email") if st == 200 and isinstance(data, dict) else None
     if st == 200 and isinstance(data, dict):
+        if email and _to_account_folder(str(data.get("account_id") or ""), str(email)):
+            # the token belongs to somebody else than the open folder: never show it to them
+            return jsonify({"email": None, "reachable": True, "linked": True, "online": True,
+                            "restart": True, **extra})
         _note_email_linked(bool(email))
         _note_lock_account(str(data.get("account_id") or "") if email else "")
         if email:
@@ -15037,15 +15074,32 @@ _SIGNED_IN_HERE = "TAILOR_SIGNED_IN_HERE"
 _LAST_EMAIL = "TAILOR_LAST_EMAIL"
 
 
+def _device_note(name: str) -> str:
+    """A note about this COMPUTER (was anyone signed in here, the last email), kept outside every
+    account's folder so the sign-in screen can use it after a sign-out."""
+    if _SPACE is not None:
+        return str(_SPACE.device({_SIGNED_IN_HERE: "signed_in_here", _LAST_EMAIL: "last_email"}[name]) or "")
+    return _cred(name) or ""
+
+
+def _set_device_note(name: str, value: str) -> None:
+    if _SPACE is not None:
+        _SPACE.set_device({_SIGNED_IN_HERE: "signed_in_here", _LAST_EMAIL: "last_email"}[name], value)
+    elif value:
+        _save_cred(name, value)
+    else:
+        _revoke_cred(name)
+
+
 def _note_signed_in_here(email: str | None = None) -> None:
     """Remember that someone signed in on this computer, and the email when known (a Google
     sign-in learns it from the next account read). Writes only when it changes. Never raises."""
     try:
-        if not _cred(_SIGNED_IN_HERE):
-            _save_cred(_SIGNED_IN_HERE, "1")
+        if not _device_note(_SIGNED_IN_HERE):
+            _set_device_note(_SIGNED_IN_HERE, "1")
         e = str(email or "").strip()
-        if e and len(e) <= 254 and _EMAIL_RE.fullmatch(e) and _cred(_LAST_EMAIL) != e:
-            _save_cred(_LAST_EMAIL, e)
+        if e and len(e) <= 254 and _EMAIL_RE.fullmatch(e) and _device_note(_LAST_EMAIL) != e:
+            _set_device_note(_LAST_EMAIL, e)
     except Exception:                             # noqa: BLE001 - only a hint for the sign-in screen
         traceback.print_exc()
 
@@ -15054,7 +15108,7 @@ def _forget_signed_in_here() -> None:
     """Delete account: this computer no longer remembers a sign-in or an email. Never raises."""
     for name in (_SIGNED_IN_HERE, _LAST_EMAIL):
         try:
-            _revoke_cred(name)
+            _set_device_note(name, "")
         except Exception:                         # noqa: BLE001
             traceback.print_exc()
 
@@ -15062,8 +15116,8 @@ def _forget_signed_in_here() -> None:
 def _signin_back() -> dict:
     """{signin_back, last_email} for the sign-in screen: whether it opens as "Welcome back" (the
     official app, signed in on this computer before) and the email to fill in."""
-    back = _official() and bool(_cred(_SIGNED_IN_HERE))
-    return {"signin_back": back, "last_email": (_cred(_LAST_EMAIL) if back else "") or ""}
+    back = _official() and bool(_device_note(_SIGNED_IN_HERE))
+    return {"signin_back": back, "last_email": (_device_note(_LAST_EMAIL) if back else "") or ""}
 
 
 def _account_marker(account_id: str) -> str:
@@ -15281,15 +15335,128 @@ def account_adopt():
     import requests
     try:
         from llm.broker_client import broker_headers
-        r = requests.get(f"{BROKER_URL}/me/usage",
+        r = requests.get(f"{BROKER_URL}/account/me",
                          headers={"Authorization": f"Bearer {token}", **broker_headers()}, timeout=15)
     except requests.RequestException:
         return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again."}), 503
     if r.status_code != 200:
         return jsonify({"error": "That sign-in didn't work. Please try again."}), 400
+    try:
+        who = r.json() or {}
+    except ValueError:
+        who = {}
+    account_id, email = str(who.get("account_id") or ""), str(who.get("email") or "")
+    if _SPACE is not None and not account_id:     # not knowing whose it is, nothing is opened
+        return jsonify({"error": "That sign-in didn't work. Please try again."}), 400
+    if _change_account(token, account_id, email):
+        return jsonify({"ok": True, "restart": True})
     _adopt_account_token(token)                 # this device is now that account
     _tou_accept("signin")                       # "By continuing, you agree to the Terms of Use"
     return jsonify({"ok": True})
+
+
+# ---- Changing account (2026-12-25, ui/account_space.py) -----------------------------------------
+# Every account has its own folder on this computer. When the account changes, the state file names
+# the folder the next start opens, and the whole app restarts: from the moment of the switch this
+# process answers nothing about anyone (_switching_gate), then ends with RESTART_CODE, which the
+# desktop shell answers by restarting itself (its own per-account profile too). Started without
+# the shell, the engine starts itself again.
+_SWITCHING = threading.Event()
+_SWITCH_DELAY = 0.6            # long enough for the answer that says "restart" to reach the page
+
+
+def _restart_for_account(delay: float | None = None) -> None:
+    """Refuse everything from now on, and restart a moment later."""
+    if _SWITCHING.is_set():
+        return
+    _SWITCHING.set()
+    t = threading.Timer(_SWITCH_DELAY if delay is None else delay, _exit_for_account)
+    t.daemon = True
+    t.start()
+
+
+def _exit_for_account() -> None:
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:                             # noqa: BLE001
+        pass
+    if os.environ.get("TAILOR_SHELL_RESTARTS") == "1":
+        os._exit(_account_space.RESTART_CODE)
+    env = dict(os.environ)
+    env["RESUME_AGENT_CRED_FILE"] = _ENV_CRED     # the install's own address, not this account's
+    args = [sys.executable] + list(getattr(sys, "orig_argv", sys.argv)[1:])
+    if sys.platform == "win32":
+        import subprocess
+        subprocess.Popen(args, env=env)
+        os._exit(0)
+    os.execve(sys.executable, args, env)
+
+
+@app.before_request
+def _switching_gate():
+    if _SWITCHING.is_set() and not (request.path or "").startswith("/static/"):
+        return jsonify({"error": "Changing account. One moment.", "reason": "switching"}), 409
+    return None
+
+
+def _to_account_folder(account_id: str, email: str, token: str = "") -> bool:
+    """True when this account's own folder is another one than the open one: its sign-in (``token``,
+    or the one saved here) moves there and the app is restarting into it. False: the open folder is
+    this account's (claimed now, when it was nobody's), and the caller carries on."""
+    if _SPACE is None:
+        return False
+    key = _SPACE.belongs_elsewhere(account_id, email)
+    if not key:
+        return False
+    tok = token or _cred("TAILOR_ACCOUNT_TOKEN")
+    cred = _SPACE.folder(key) / _account_space.CRED
+    drop = ("TAILOR_ACCOUNT_TOKEN", _ACCT_LINKED)
+    try:
+        lines = [ln for ln in cred.read_text(encoding="utf-8").splitlines()
+                 if ln.split("=", 1)[0].strip() not in drop]
+    except OSError:
+        lines = []
+    write_private(cred, "\n".join(lines + [f"TAILOR_ACCOUNT_TOKEN={tok}", f"{_ACCT_LINKED}=1"]).strip() + "\n")
+    if not token:
+        _revoke_cred("TAILOR_ACCOUNT_TOKEN")      # it was never this folder's
+        _revoke_cred(_ACCT_LINKED)
+    _set_device_note(_SIGNED_IN_HERE, "1")
+    if email:
+        _set_device_note(_LAST_EMAIL, email)
+    if token:                                     # a sign-in, with its "By continuing, you agree ..."
+        write_private(_SPACE.folder(key) / _SIGNED_IN_NOW, "1")
+    _SPACE.switch(key)
+    _restart_for_account()
+    return True
+
+
+_SIGNED_IN_NOW = "signed_in_now"
+
+
+def _after_account_switch() -> None:
+    """The first start in a folder a sign-in just opened: record what that sign-in agreed to."""
+    f = _DATA / _SIGNED_IN_NOW
+    if _SPACE is None or not f.exists():
+        return
+    try:
+        _tou_accept("signin")
+        f.unlink()
+    except Exception:                             # noqa: BLE001 - asked again by the terms notice
+        traceback.print_exc()
+
+
+def _change_account(token: str, account_id: str, email: str) -> bool:
+    """A sign-in just gave us ``token``. True when it is for another account than the open folder's
+    and the app is restarting into that one; the token it replaces is revoked."""
+    old = _cred("TAILOR_ACCOUNT_TOKEN")
+    if not _to_account_folder(account_id, email, token):
+        return False
+    _revoke_cred("TAILOR_ACCOUNT_TOKEN")
+    _note_email_linked(False)
+    if old and old != token:
+        _broker_revoke_token(old)
+    return True
 
 
 def _adopt_account_token(token: str) -> None:
@@ -15350,6 +15517,9 @@ def account_email_verify():
         return jsonify({"error": "Couldn't reach SponsorJobs. Check your connection and try again.",
                         "error_code": "unreachable"}), 503
     if st == 200 and data and data.get("token"):
+        if _change_account(str(data["token"]), str(data.get("account_id") or ""), str(data.get("email") or email)):
+            return jsonify({"ok": True, "restart": True, "email": data.get("email") or email,
+                            "account_id": data.get("account_id")})
         _adopt_account_token(str(data["token"]))           # this device is now that account
         _note_signed_in_here(str(data.get("email") or email))
         _note_lock_account(str(data.get("account_id") or ""))
@@ -15385,6 +15555,12 @@ def account_signout():
     _broker_revoke_token(_cred("TAILOR_ACCOUNT_TOKEN"))
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
     _note_email_linked(False)
+    if _SPACE is not None and _SPACE.owned():
+        # Their folder is put away as it is (their App Lock with it) and opens again when they sign
+        # in. Whoever comes next starts in an empty one.
+        _SPACE.switch(_SPACE.new_folder())
+        _restart_for_account()
+        return jsonify({"ok": True, "email": None, "restart": True})
     _note_lock_account("")
     _ACCOUNT_LOST.clear()     # the person signed out on purpose: a fresh account is what they asked for
     _account_token()          # registers a fresh anonymous account; None if offline (retried later)
@@ -15426,6 +15602,12 @@ def account_delete():
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
     _note_email_linked(False)
     _forget_signed_in_here()
+    if _SPACE is not None:
+        # Erasing is deleting the whole folder (and the shell's: cookies, saved job site sign-ins),
+        # so nothing can be left behind. Without the tick it is put away for the same email.
+        _SPACE.switch(_SPACE.new_folder(), erase=erase_local)
+        _restart_for_account()
+        return jsonify({"ok": True, "deleted": True, "erased_local": erase_local, "restart": True})
     _note_lock_account("")
     _ACCOUNT_LOST.clear()
     erased = 0
@@ -25266,6 +25448,9 @@ def main() -> None:
     """
     import threading
 
+    # Everything this engine writes is readable by this computer user only.
+    os.umask(0o077)
+    _after_account_switch()
     _brain()               # the applicant brain: migrate the legacy stores once (applicant/migrate.py)
     start_auto_updater()   # keep the job feed fresh on its own (only if RESUME_AGENT_AUTOUPDATE=1)
     start_background_loop()  # closed postings, Auto's notices, the Autopilot (every 30 s)

@@ -118,8 +118,10 @@ def test_the_email_code_and_google_remember_the_email_account(A, monkeypatch):
     r = A.app.test_client().post("/api/account/email/verify", json={"email": "a@b.co", "code": "123456"})
     assert r.status_code == 200 and A._cred(A._ACCT_LINKED) == "1"
     # Google sign-in adopts the token through the same remember step
-    src = Path(A.__file__).read_text(encoding="utf-8").split("def account_adopt():", 1)[1][:2000]
-    assert src.index('_save_cred("TAILOR_ACCOUNT_TOKEN", token)') < src.index("_note_email_linked(True)")
+    src = Path(A.__file__).read_text(encoding="utf-8")
+    assert "_adopt_account_token(token)" in src.split("def account_adopt():", 1)[1].split("\n@app.", 1)[0]
+    step = src.split("def _adopt_account_token(", 1)[1].split("\ndef ", 1)[0]
+    assert step.index('_save_cred("TAILOR_ACCOUNT_TOKEN", token)') < step.index("_note_email_linked(True)")
 
 
 def test_signing_out_shows_it_again(A, monkeypatch):

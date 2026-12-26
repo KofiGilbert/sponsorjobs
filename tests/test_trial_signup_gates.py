@@ -169,5 +169,5 @@ def test_a_trial_that_starts_drops_the_preview_chrome_and_old_job_details():
     fail = APP_JS.split("if (FEED_FAIL) {", 1)[1][:500]
     assert 'trial: r.trial || { state: "none" } } : null;' in fail and "paintPreviewChrome();" in fail
     # a job opened in the preview ("Sign up ... to read more") is fetched again
-    acct = APP_JS.split("async function loadAccount() {", 1)[1][:1200]
+    acct = APP_JS.split("async function loadAccount() {", 1)[1][:1800]
     assert "invalidateJobDetail();" in acct

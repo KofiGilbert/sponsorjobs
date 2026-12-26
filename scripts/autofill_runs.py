@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -28,14 +29,23 @@ def default_log() -> Path:
     it (packaging/launcher.py: the per-user application data folder, then "SponsorJobs")."""
     env = os.environ.get("RESUME_AGENT_DATA_DIR")
     if env:
-        return Path(env) / "stoplog.jsonl"
+        return _open_account(Path(env)) / "stoplog.jsonl"
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     elif sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    return base / "SponsorJobs" / "stoplog.jsonl"
+    return _open_account(base / "SponsorJobs") / "stoplog.jsonl"
+
+
+def _open_account(root: Path) -> Path:
+    """The open account's own folder (ui/account_space.py), or the root of an older install."""
+    try:
+        key = str(json.loads((root / "account.json").read_text(encoding="utf-8")).get("active") or "")
+    except (OSError, ValueError):
+        return root
+    return root / "accounts" / key if re.fullmatch(r"[0-9a-f]{24}", key) else root
 
 
 def read_events(path: Path) -> list[dict]:

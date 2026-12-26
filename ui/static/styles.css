@@ -301,6 +301,9 @@ button { font-family: inherit; cursor: pointer; }
 .net-bar.is-back { background: #2f7d4f; color: #fff; }
 .net-bar:not([hidden]) ~ .view { top: 38px; }
 body:has(.signin:not([hidden]), .ob2:not([hidden]), .ob2-done:not([hidden])) .net-bar { position: fixed; z-index: 170; }
+/* the account is changing (app.js acctSwitching): opaque, over everything, until the new start */
+.acct-switch { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+  gap: 4px; background: var(--bg); color: var(--ink); font-size: 14px; }
 .view {
   position: absolute; inset: 0;
   overflow-y: auto;

@@ -21,4 +21,6 @@ Can I use it on more than one computer? Yes, and your plan comes with you. To si
 
 Resumes and applications stay on the computer you made them on.
 
-To sign out, open the account menu and choose Sign out.
+To sign out, open the account menu and choose Sign out. The app closes and opens again by itself.
+
+More than one person can use the same computer. Each account has its own resumes, applications, answers and job site sign-ins there: sign out, and the next person signs in with their own email and sees only their own things. Yours are there again when you sign in.
