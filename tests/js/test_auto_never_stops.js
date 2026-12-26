@@ -9,6 +9,7 @@
 //      field named, and the batch moves on to the next job.
 //   4. Assisted is unchanged: the same question is asked.
 "use strict";
+const ownButton = require("./own_button.js");
 const os = require("os");
 const fs = require("fs");
 const path = require("path");
@@ -38,10 +39,13 @@ function setup(o) {
     getURL: () => P.url, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null, reload: () => {}, getZoomFactor: () => 1,
     navigationHistory: { canGoBack: () => false, goBack: () => {}, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: P.url }) },
     sendInputEvent: (ev) => { if (ev.type === "mouseUp") { P.clicks.push(P.url); P.sent.add(P.url); } },
+    debugger: ownButton.debugger,
     executeJavaScript: async (expr) => {
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
       if (expr.includes("__tailorQuiet.at")) return "5000|complete";
       if (expr.includes("pageSignature")) return P.sent.has(P.url) ? { success: true } : { labels: ["q"] };
+      if (ownButton.hit(expr)) return ownButton.hit(expr);
+      if (expr.includes("submitButton()")) P.atSend = true;
       if (expr.includes("submitButton()")) return { x: 100, y: 100, label: "Submit application" };
       if (expr.includes("termsItems")) return [];
       if (expr.includes("crossOriginFrames")) return 0;
@@ -72,7 +76,7 @@ function setup(o) {
     waitPaneLoad: async () => {}, autofillCore: () => "", agentViewSource: () => "",
     runAutoApplyOnPane: async () => ({ ok: true, filled: 0, left: left() }),
     sendProgress: (info) => progress.push(JSON.parse(JSON.stringify(info))),
-    setQuiet: () => {}, acquireDebugger: () => null, frames: {},
+    setQuiet: () => {}, acquireDebugger: ownButton.acquire(P), frames: {},
     applyDecision: async () => ({ fill: true, click_submit: true }),            // a site where the agent may send
     isNewPage: () => true, attachResume: async () => false,
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] }
