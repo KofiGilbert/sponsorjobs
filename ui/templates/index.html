@@ -620,6 +620,7 @@
             </label>
           </div>
           <div class="prof-import-msg" id="profImportMsg" data-base="prof-import-msg" role="status" hidden></div>
+          <div class="imp-bar imp-bar-box" id="profRead" hidden></div>
           <div class="imp prof-imp" id="profImp" hidden></div>
 
           <nav class="mem-jump" id="memJump" aria-label="Sections"></nav>
@@ -1805,7 +1806,7 @@
             <p id="obDropT" data-i18n="ob.resume.drop">Drop your resume here</p>
             <button class="btn" type="button" id="obChoose" data-i18n="ob.resume.choose">Choose file</button>
             <small id="obDropS" data-i18n="ob.resume.types">PDF or Word</small>
-            <div class="ob-read" id="obRead" hidden><div class="ob-read-bar"><i></i></div><span id="obReadT" data-i18n="ob.resume.reading">Reading your resume</span></div>
+            <div class="imp-bar" id="obRead" hidden></div>
             <input type="file" id="obFile" accept=".pdf,.docx" hidden>
           </div>
           <p class="ob-alt" id="obTypeWrap"><span data-i18n="ob.resume.noFile">No resume handy?</span> <button class="ob-link" type="button" id="obTypeIn" data-i18n="ob.resume.typeIn">Type it in instead.</button></p>
@@ -2297,6 +2298,7 @@
           <input type="file" id="wizCvFile" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" hidden />
           <span class="btn btn-primary">Upload resume</span>
         </label>
+        <div class="imp-bar imp-bar-box" id="wizRead" hidden></div>
         <div class="ai-msg" id="wizCvMsg" data-base="ai-msg" role="status" hidden></div>
         <!-- the review of what the file holds (or, for a file that is not a resume, the choices) -->
         <div class="imp" id="wizImp" hidden></div>

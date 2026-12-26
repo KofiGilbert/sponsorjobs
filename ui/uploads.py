@@ -105,6 +105,17 @@ def save_stream(root: Path, stream, filename: str) -> tuple[dict, Path]:
     return {"id": uid, "name": name, "file": dest.name, "size": n, "at": int(time.time())}, dest
 
 
+def _stage(ctx, name: str) -> None:
+    """Tell the page where the read is ("reading", "filling"), for its progress bar. Only the resume
+    import listens (ui/app.py _ImportCtx.stage); a bar that can't be told never stops the read."""
+    fn = getattr(ctx, "stage", None)
+    if callable(fn):
+        try:
+            fn(name)
+        except Exception:                                # noqa: BLE001 - the read goes on
+            pass
+
+
 def receive(root: Path, stream, filename: str, note: str, lang: str, ctx) -> dict:
     """Read a new file and say what it is. Changes nothing but the uploads folder.
     {ok, upload, said: {kind, line, hidden, instructions, masked, empty, truncated}, choices,
@@ -125,6 +136,7 @@ def receive(root: Path, stream, filename: str, note: str, lang: str, ctx) -> dic
     empty = not info["text"].strip()
     kind, line, what = "other", "", ""
     if not empty:
+        _stage(ctx, "reading")
         kind, line, what = _identify(info["text"], meta["id"], note, lang, ctx)
     meta.update({"kind": kind, "what": what, "line": line, "state": "asked"})
     _store(root, meta)
@@ -470,6 +482,7 @@ def import_resume(root: Path, stream, filename: str, lang: str, ctx) -> dict:
         out["not_resume"] = True
         out["offer"] = next((c for c in D.CHOICES.get(said["kind"], []) if c in OFFERS), "")
         return out
+    _stage(ctx, "filling")
     out["review"] = _review(root, _load(root, up["id"]), "profile", ctx)
     return out
 

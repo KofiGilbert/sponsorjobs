@@ -10,7 +10,7 @@
 (function (root) {
   "use strict";
   const TAGS = new Set(["span", "div", "button", "ol", "ul", "li", "input", "strong", "em", "b", "i", "p", "small"]);
-  const ATTRS = ["title", "aria-label", "aria-pressed", "aria-expanded", "placeholder", "data-pick"];
+  const ATTRS = ["title", "aria-label", "aria-pressed", "aria-expanded", "placeholder", "data-pick", "min", "max", "step"];
   const MAX_NODES = 400;
   const MAX_TEXT = 600;
 
@@ -39,7 +39,7 @@
       if (Object.keys(a).length) o.a = a;
       if (n.hidden) o.hidden = true;
       if (n.disabled) o.disabled = true;
-      if (tag === "input") o.value = String(n.value || "").slice(0, MAX_TEXT);
+      if (tag === "input") { o.value = String(n.value || "").slice(0, MAX_TEXT); if (n.type === "range") o.type = "range"; }
       const kids = [];
       const list = n.childNodes || [];
       for (let i = 0; i < list.length; i++) kids.push(walk(list[i]));

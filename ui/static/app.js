@@ -9129,14 +9129,21 @@
   // typing it in.
   const OB_IMP = {
     box: $("#obImp"),
+    bar: $("#obRead"),
     cls: { main: "btn btn-primary ob2-go", other: "btn btn-ghost ob2-go" },   // Continue's size
     exit: true,                        // Skip
-    say: (lines, cls) => { impMsg($("#obResumeErr"), lines, cls); $("#obResumeAlt").hidden = cls !== "err"; },
+    say: (lines, cls) => {
+      impMsg($("#obResumeErr"), lines, cls);
+      $("#obResumeAlt").hidden = cls !== "err" && cls !== "ours";
+      // our own fault: Try again reads the same file; else another file is picked
+      const again = $('#obResumeAlt [data-ob-alt="file"]');
+      again.dataset.again = cls === "ours" && IMP.again ? "1" : "";
+      again.textContent = again.dataset.again ? OT("common.tryAgain", "Try again") : obT("ob.resume.another", "Try another file");
+    },
     hush: () => { $("#obResumeErr").hidden = true; $("#obResumeAlt").hidden = true; },
     busy: (on) => {
       OB.busy = on;
-      $("#obRead").hidden = !on;
-      ["#obDropT", "#obChoose", "#obDropS"].forEach(s => { $(s).hidden = on; });
+      $("#obDrop").classList.toggle("is-reading", on);
       obPaintStep();
     },
     reviewing: (on) => { $("#obDrop").hidden = on; $("#obTypeWrap").hidden = on; },
@@ -9153,10 +9160,13 @@
     first: async (up, rev) => {
       OB.file = OB.pendingName || up.name;
       OB_IMP.busy(true);
+      const bar = IMP.bar || impBar(OB_IMP.bar, OB.file, "", "filling");
+      IMP.bar = null;
       const r = await impSave(up, rev.items.map(i => i.id));
       if (r.ok) { try { OB.d = await api("/api/apply-setup"); } catch { /* the steps still show */ } }
+      await bar.end(!!r.ok);
       OB_IMP.busy(false);
-      if (!r.ok) { OB.file = ""; OB_IMP.say(r.line, "err"); return; }
+      if (!r.ok) { OB.file = ""; IMP.again = OB.pendingFile || null; OB_IMP.say(r.line, "ours"); return; }
       OB_IMP.hush();
       obShow("details");
     },
@@ -9176,7 +9186,7 @@
   async function obUpload(file) {
     if (!file || OB.busy) return;
     OB.file = "";
-    OB.pendingName = file.name;
+    OB.pendingName = file.name; OB.pendingFile = file;
     $("#obResumeAlt").hidden = true;
     await impUpload(file, OB_IMP);
     $("#obFile").value = "";
@@ -9232,7 +9242,7 @@
     if (e.target.closest("#obChoose")) { $("#obFile").click(); return; }
     if (e.target.closest("#obTypeIn")) { obTypeIn(); return; }
     const alt = e.target.closest("[data-ob-alt]");
-    if (alt) { if (alt.dataset.obAlt === "type") obTypeIn(); else obAnother(); return; }
+    if (alt) { if (alt.dataset.obAlt === "type") obTypeIn(); else if (alt.dataset.again && IMP.again) obUpload(IMP.again); else obAnother(); return; }
     if (e.target.closest("#obPhotoBtn")) { $("#obPhotoFile").click(); return; }
     if (e.target.closest("#obEditBg")) {
       OB.bgEdit = true; OB.bg = obBgFromProf(OB.prof || {}); OB.skills = obProfSkills(OB.prof || {});
@@ -9580,11 +9590,12 @@
   // same safe import and review as Add resume (impUpload), shown under the page's own line.
   const PROF_IMP = {
     box: $("#profImp"),
+    bar: $("#profRead"),
     cls: { main: "btn btn-primary", other: "btn btn-ghost" },
     exit: false,                       // the page has no exit of its own: Not now leads the row
     say: (lines, cls) => impMsg($("#profImportMsg"), lines, cls),
     hush: () => { $("#profImportMsg").hidden = true; },
-    busy: (on) => { const b = $("#profUploadBtn"); if (b) b.textContent = on ? MT("mem.readingBtn", "Reading...") : MT("mem.upload", "Upload resume"); },
+    busy: (on) => $("#profDrop")?.classList.toggle("is-busy", on),
     reviewing: () => {},
     close: () => {},
     saved: async (r) => {
@@ -20312,9 +20323,63 @@
     try { return await api(url, body); }
     catch (e) { return { ok: false, failed: true, reason: e.reason || "", error: e.message || "" }; }
   }
-  function impFailLine(r) {
+  /* (2026-12-26, the owner: the same resume that was read before "couldn't be read") What a call
+     that did not work says. The file opened, so it is never the file's fault: it is ours, in words
+     that say so, and Try again reads the same file. A file we truly can't read (refused, no words)
+     keeps impCantRead. A plan's own refusal has its pop-up (apiFailed) and needs no line. */
+  const IMP_PLAN = ["trial_not_started", "trial_ended", "paid_only", "upgrade_required", "out_of_credit", "credit_tokens_used", "no_key", "locked", "switching", "no_account"];
+  const impOwnPopup = (r) => !!(r && IMP_PLAN.includes(r.reason));
+  function impFailLine(r, reading) {
     if (r && (r.reason === "document_daily_limit" || r.reason === "document_too_long")) return uplFailLine(r);
-    return impCantRead();
+    if ((r && r.reason === "offline") || navigator.onLine === false)
+      return [OT("outage.offline.h", "You're offline") + ". " + OT("outage.offline.p", "Reconnect to the internet and try again.")];
+    return [reading ? OT("imp.ours", "Something went wrong on our side. Your resume is fine.") : OT("outage.ourSide.h", "Something went wrong on our side") + ".",
+            OT("outage.ourSide.p", "Try again in a little while.")];
+  }
+  /* The bar while a resume is read: the file's name, a bar that fills, and what is happening now.
+     The engine says which part it is at (GET /api/resume_import/stage/<token>); inside a part the
+     bar moves toward that part's end at the pace it usually takes, and never passes it, so it is
+     never full before the work is done. */
+  const IMP_STAGE = {
+    opening: { from: 3, to: 16, tau: 1.2, say: () => OT("imp.opening", "Opening your file") },
+    reading: { from: 16, to: 46, tau: 4, say: () => OT("ob.resume.reading", "Reading your resume") },
+    filling: { from: 46, to: 96, tau: 14, say: () => OT("imp.filling", "Filling in your details") },
+  };
+  const IMP_FILE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></svg>';
+  function impBar(host, name, token, stage) {
+    if (!host) return { stage() {}, end() { return Promise.resolve(); } };
+    host.innerHTML = `<div class="imp-bar-file">${IMP_FILE_SVG}<span></span></div>
+      <div class="imp-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="imp-bar-say" role="status"></div>`;
+    host.querySelector(".imp-bar-file span").textContent = name || "";
+    const track = host.querySelector(".imp-bar-track"), fill = track.firstElementChild, words = host.querySelector(".imp-bar-say");
+    let at = 0, cur = "", since = 0, base = 0, over = false, asked = 0;
+    const paint = (v) => { at = Math.max(at, v); fill.style.width = at.toFixed(1) + "%"; track.setAttribute("aria-valuenow", String(Math.round(at))); };
+    const go = (s) => {
+      const S = IMP_STAGE[s];
+      if (!S || s === cur || (cur && S.from < IMP_STAGE[cur].from)) return;
+      cur = s; since = performance.now(); base = Math.max(at, S.from);
+      words.textContent = S.say(); track.setAttribute("aria-label", S.say()); paint(base);
+    };
+    const tick = setInterval(async () => {
+      const S = IMP_STAGE[cur];
+      paint(base + (S.to - base) * (1 - Math.exp(-(performance.now() - since) / 1000 / S.tau)));
+      if (!token || asked || cur === "filling") return;
+      asked = 1;
+      try { const r = await fetch("/api/resume_import/stage/" + token).then((x) => x.json()); if (!over && r.stage) go(r.stage); } catch { /* the bar keeps its pace */ }
+      asked = 0;
+    }, 250);
+    go(stage || "opening");
+    host.hidden = false;
+    return {
+      stage: go,
+      // read: the bar fills to its end and is seen full for a moment; not read: it just goes
+      end: async (ok) => {
+        if (over) return;
+        over = true; clearInterval(tick);
+        if (ok) { paint(100); await new Promise((res) => setTimeout(res, 320)); }
+        host.hidden = true; host.innerHTML = "";
+      },
+    };
   }
   // No speaker on these surfaces (Maud is not drawn there): one plain line for a file that could
   // not be read, too big or too long included (no limits named).
@@ -20353,19 +20418,29 @@
     impDiscard(ui);
     impClear(ui);
     if (file.size > UPL_MAX) { ui.say(impCantRead(), "err"); return; }
-    ui.say(OT("imp.reading", "Reading your resume..."), "working");
-    IMP.busy = true; ui.busy && ui.busy(true);
+    ui.hush && ui.hush();
+    IMP.busy = true; IMP.again = null; ui.busy && ui.busy(true);
+    const token = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + String(Math.random()).slice(2);
+    const bar = impBar(ui.bar, file.name, token);
     let r;
     try {
-      const fd = new FormData(); fd.append("file", file); fd.append("lang", uplLang());
+      const fd = new FormData(); fd.append("file", file); fd.append("lang", uplLang()); fd.append("token", token);
       const res = await fetch("/api/resume_import", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       r = data.refused ? data : (!res.ok || data.error ? { ok: false, failed: true, ...data } : data);
-      if (r.failed && r.reason) apiFailed(res, data);
+      if (impOwnPopup(r)) apiFailed(res, data);
+      else if (r.failed) console.warn("[api]", res.status, res.url, data.error || "");
     } catch { r = { ok: false, failed: true }; }
-    finally { IMP.busy = false; ui.busy && ui.busy(false); }
+    // a brand-new profile is saved in the same go (ui.first): one bar to the end, never two
+    if (r.ok && r.first && ui.first && !r.not_resume && ((r.review || {}).items || []).length) { IMP.bar = bar; bar.stage("filling"); }
+    else { await bar.end(!!r.ok); ui.busy && ui.busy(false); }
+    IMP.busy = false;
     if (r.refused) { ui.say(impRefusal(r, file.name), "err"); return; }
-    if (!r.ok) { ui.say(impFailLine(r), "err"); return; }
+    if (!r.ok) {
+      IMP.again = file;                                // Try again reads the same file
+      if (!impOwnPopup(r)) ui.say(impFailLine(r, true), "ours");
+      return;
+    }
     impThen(r.upload, r, ui, impNotes(r.said || {}));
   }
   function impThen(up, r, ui, notes) {
@@ -20390,12 +20465,24 @@
     const go = async (choice) => {
       if (IMP.busy) return;
       acts.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-      ui.say(OT("imp.reading", "Reading your resume..."), "working");
       IMP.busy = true;
-      let a;
-      try { a = await impPost(`/api/resume_import/${up.id}/act`, { choice }); } finally { IMP.busy = false; }
+      let a, bar = null;
+      const boxOn = !ui.box.hidden, actsOn = !acts.hidden;
+      if (choice !== "tailor") {                       // the file is read again: the same bar as an upload
+        ui.hush && ui.hush(); ui.reviewing && ui.reviewing(false); ui.busy && ui.busy(true);
+        ui.box.hidden = true; acts.hidden = true;
+        bar = impBar(ui.bar, up.name, "", "filling");
+      }
+      try { a = await impPost(`/api/resume_import/${up.id}/act`, { choice }); }
+      finally {
+        if (bar) {
+          await bar.end(!!(a && a.ok)); ui.busy && ui.busy(false); ui.reviewing && ui.reviewing(true);
+          ui.box.hidden = !boxOn; acts.hidden = !actsOn;
+        }
+        IMP.busy = false;
+      }
       if (a.gone) { impClear(ui); ui.say(OT("upl.gone", "That file is deleted, so I can't use it."), "err"); return; }
-      if (!a.ok) { acts.querySelectorAll("button").forEach((b) => { b.disabled = false; }); ui.say(impFailLine(a), "err"); return; }
+      if (!a.ok) { acts.querySelectorAll("button").forEach((b) => { b.disabled = false; }); ui.say(impFailLine(a), "ours"); return; }
       if (a.choice === "tailor") { impClear(ui); ui.close && ui.close(); uplTailorFromImport(a.jd); return; }
       impReview(up, a.review || {}, ui, [], !!a.first && choice === "profile");
     };
@@ -20458,7 +20545,7 @@
       all().forEach((b) => { b.disabled = true; });
       ui.say(OT("upl.saving", "Saving..."), "working");
       const r = await impSave(up, [...on]);
-      if (!r.ok) { all().forEach((b) => { b.disabled = false; }); ui.say(r.line, "err"); return; }
+      if (!r.ok) { all().forEach((b) => { b.disabled = false; }); ui.say(r.line, r.gone ? "err" : "ours"); return; }
       impClear(ui);
       ui.say(r.lines, r.saved.length ? "ok" : "err");
       if (r.saved.length && ui.saved) ui.saved(r);
@@ -20469,7 +20556,7 @@
     IMP.busy = true;
     let r;
     try { r = await impPost(`/api/resume_import/${up.id}/save`, { keep }); } finally { IMP.busy = false; }
-    if (!r.ok) return { ok: false, line: r.gone ? OT("upl.gone", "That file is deleted, so I can't use it.") : impFailLine(r) };
+    if (!r.ok) return { ok: false, gone: !!r.gone, line: r.gone ? OT("upl.gone", "That file is deleted, so I can't use it.") : impFailLine(r) };
     const saved = r.saved || [];
     if (saved.length) await impAfterSave(r);
     return { ok: true, saved, missing: r.missing || [],
@@ -20485,12 +20572,13 @@
   // Add resume (the box every "Add resume" button opens)
   const WIZ_IMP = {
     box: $("#wizImp"),
+    bar: $("#wizRead"),
     acts: $("#wizImpActs"),            // beside Not now in the box's own footer
     cls: { main: "btn btn-primary", other: "btn btn-ghost" },
     exit: true,                        // Not now
     say: (lines, cls) => impMsg($("#wizCvMsg"), lines, cls),
     hush: () => { $("#wizCvMsg").hidden = true; },
-    busy: (on) => $("#wizDrop")?.classList.toggle("is-busy", on),
+    busy: (on) => { $("#wizDrop").hidden = on; },
     reviewing: (on) => {
       $("#wizDrop").hidden = on; $("#wizCvP").hidden = on;
       $("#wizard .wiz-card")?.classList.toggle("is-wide", on);
@@ -21437,11 +21525,28 @@
      window.__maudVoice logs each line's start and end (Date.now()), for the end-to-end film. */
   const MAUD_VOICE_DIR = "/static/tour/voice/";
   const MAUD_VOICE_LINES = ["welcome", "home", "resumes", "resumes_kept", "jobs", "jobs_opt", "jobs_h1b", "jobs_gc", "jobs_more", "jobs_open", "jobs_record", "jobs_tailor", "writes", "resume", "fill_press", "fill", "fill_yours", "submit", "tracker", "tracker_applied", "tracker_drag", "projects", "projects_github", "interview", "interview_setup", "interview_ready"];
-  const MAUD_VOICE_VOLUME = 0.7;
+  const MAUD_VOICE_VOLUME = 70;            // percent, until the person picks their own (maudVolume)
   const MAUD_VOICE_CAP_MS = 20000;         // a line that never ends (a stalled file) lets go after this
   // the state rides on ORB (set up before this part of the page runs: a mute from Settings may come first)
   function maudV() { return ORB.voice || (ORB.voice = { els: {}, line: "", end: null }); }
   function maudMuted() { return !!(ORB.cfg && ORB.cfg.muted); }
+  // (2026-12-26) how loud Maud speaks, 1 to 100: the person's own slider, kept in Maud's preferences.
+  // ORB.volNow is the slider's value while its save is on the way (a late answer never moves it back)
+  function maudVolume() {
+    const v = Number(ORB.volNow || (ORB.cfg && ORB.cfg.volume));
+    return v >= 1 && v <= 100 ? Math.round(v) : MAUD_VOICE_VOLUME;
+  }
+  function maudVolumeSet(v) {
+    ORB.volNow = Math.max(1, Math.min(100, Math.round(Number(v) || 0)));
+    const a = maudV().els[maudV().line];
+    if (a) { try { a.volume = maudVolume() / 100; } catch { /* the next line has it */ } }
+    clearTimeout(ORB.volTimer);
+    ORB.volTimer = setTimeout(async () => {
+      const sent = ORB.volNow;
+      await orbSettings({ volume: sent, from: "tour" });
+      if (ORB.volNow === sent) { ORB.cfg = Object.assign({}, ORB.cfg || {}, { volume: sent }); ORB.volNow = 0; }
+    }, 300);
+  }
   function maudVoiceLog(line, ev) {
     try {
       const l = (window.__maudVoice = window.__maudVoice || []);
@@ -21498,7 +21603,7 @@
       a.addEventListener("playing", onPlay); a.addEventListener("ended", onEnd); a.addEventListener("error", onErr);
       cap = setTimeout(() => { try { a.pause(); } catch { /* let go anyway */ } finish(false, "cap"); }, MAUD_VOICE_CAP_MS);
       try {
-        a.volume = MAUD_VOICE_VOLUME;
+        a.volume = maudVolume() / 100;
         a.currentTime = 0;
         const p = a.play();
         if (p && p.catch) p.catch(() => finish(false, "blocked"));
@@ -21517,8 +21622,11 @@
   }
   // the shell's word for a moment of the tour's practice fill ("fill": Maud types, the first field is next)
   try { window.tailorShell?.onTourMoment?.((m) => { if (ORB.tourMoment) ORB.tourMoment(String(m || "")); }); } catch { /* no shell */ }
-  // the bar's speaker button: Mute Maud / Unmute Maud, kept in her preferences
-  function maudMuteBtn() {
+  // (2026-12-26, the owner: testers were startled in a library or a meeting) Maud's sound: the
+  // speaker button (Mute Maud / Unmute Maud) and how loud, on the hello before anything plays and on
+  // every step of the tour. The slider at its left end is mute; both are kept in her preferences.
+  function maudSoundCtl() {
+    const wrap = el("span", "bb-vol");
     const b = el("button", "btn btn-sm btn-ghost bb-mute");
     b.type = "button";
     const paint = () => {
@@ -21526,17 +21634,28 @@
       b.classList.toggle("is-muted", m);
       const w = m ? OT("orb.tour.unmute", "Unmute Maud") : OT("orb.tour.mute", "Mute Maud");
       b.setAttribute("aria-label", w); b.setAttribute("title", w);
+      r.value = String(m ? 0 : maudVolume());
     };
-    paint();
-    b.addEventListener("click", () => {
-      const m = !maudMuted();
+    const mute = (m) => {
       ORB.cfg = Object.assign({}, ORB.cfg || {}, { muted: m });
       if (m) maudHush(); else maudVoicePrep();
+      orbSettings({ muted: m, from: "tour" });
+    };
+    const r = el("input", "bb-range");
+    r.type = "range"; r.min = "0"; r.max = "100"; r.step = "5";
+    r.setAttribute("aria-label", OT("orb.tour.volume", "Maud's volume"));
+    paint();
+    b.addEventListener("click", () => { mute(!maudMuted()); paint(); orbPush(); });
+    r.addEventListener("input", () => {
+      const v = Number(r.value) || 0;
+      // slid down to nothing: mute, and unmuting brings back the volume from before the slide
+      if (v > 0) maudVolumeSet(v); else { clearTimeout(ORB.volTimer); ORB.volNow = 0; }
+      if ((v === 0) !== maudMuted()) mute(v === 0);
       paint();
       orbPush();
-      orbSettings({ muted: m, from: "tour" });
     });
-    return b;
+    wrap.appendChild(b); wrap.appendChild(r);
+    return wrap;
   }
 
   /* ---------------------------------------------------------------- Maud's welcome and tour (2026-12-18)
@@ -21598,19 +21717,25 @@
     else if (!box.hidden) return false;
     try { localStorage.setItem(ORB_WELCOME_KEY, "1"); localStorage.setItem(ORB_TOUR_DUE, "1"); } catch { /* shown, not remembered */ }
     clearTimeout(ORB.introTimer);
-    ORB.welcomeDue = false; ORB.welcomeOn = true;
+    ORB.welcomeDue = false; ORB.welcomeOn = true; ORB.welcomeSaid = false;
     ORB.dailyAsked = true;                // no daily message on the first day: the hello is enough
     delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
     const t = el("span", "bb-fill-text is-whole");
-    // (2026-12-20) the words of Maud's recorded hello, said as it shows
-    t.textContent = OT("orb.welcome", "Hi, I'm Maud. Job hunting on a visa is hard work. Let me show you how we make it lighter.");
+    // (2026-12-26, the owner) the hello shows in SILENCE: a tester in a library or a meeting is not
+    // spoken to out of nowhere. It says the tour has sound, with the speaker and the volume beside
+    // the button, and Maud's recorded hello is said only once Start the tour is pressed.
+    t.textContent = OT("orb.welcome", "Hi, I'm Maud. Job hunting on a visa is hard work. Let me show you how we make it lighter.")
+      + " " + OT("orb.welcomeSound", "This tour has sound.");
     box.appendChild(t);
+    const row = el("span", "bb-row bb-hello");
+    row.appendChild(maudSoundCtl());
     // one way on: the tour (no "Not now", the owner 2026-12-18)
     const go = el("button", "btn btn-sm btn-primary");
     go.type = "button"; go.textContent = OT("orb.welcomeGo", "Start the tour");
-    go.addEventListener("click", () => orbTourStart());
-    box.appendChild(go);
+    go.addEventListener("click", () => orbWelcomeGo(go));
+    row.appendChild(go);
+    box.appendChild(row);
     // the tour's jobs are looked for while the hello is read (its first step shows one)
     ORB.tourPool = null; ORB.tourJob = null;
     try { tourPool(); } catch { /* looked for again by the step */ }
@@ -21619,8 +21744,22 @@
     clearTimeout(ORB.nudgeTimer);
     orbPush();
     maudVoicePrep();
-    maudSay("welcome");
     return true;
+  }
+  // Start the tour: Maud says the recorded hello, then the first step comes by itself. Next (the
+  // same button, while the hello is said), Mute or the slider at zero goes there at once; muted
+  // from the start, there is no hello to wait for.
+  function orbWelcomeGo(go) {
+    if (!ORB.welcomeOn) return;
+    if (ORB.welcomeSaid) { ORB.welcomeSaid = false; orbTourStart(); return; }
+    ORB.welcomeSaid = true;
+    const said = maudSay("welcome");
+    if (maudV().line === "welcome") { go.textContent = OT("orb.tour.next", "Next"); orbPush(); }
+    said.then(() => {
+      if (!ORB.welcomeSaid) return;                    // Next was pressed
+      ORB.welcomeSaid = false;
+      if (ORB.welcomeOn && !ORB.tour) orbTourStart();  // else the hello was taken away
+    });
   }
   function orbTourStart() {
     ORB.welcomeOn = false;
@@ -21757,7 +21896,7 @@
     delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
     const row = el("span", "bb-row bb-tourbar");
-    row.appendChild(maudMuteBtn());
+    row.appendChild(maudSoundCtl());
     const count = el("span", "bb-count");
     count.textContent = OT("orb.tour.count", "{n} of {m}").replace("{n}", t.i + 1).replace("{m}", n);
     row.appendChild(count);

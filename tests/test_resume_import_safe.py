@@ -295,3 +295,45 @@ def test_text_recognition_that_fails_reads_as_no_text(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "rapidocr_onnxruntime", types.SimpleNamespace(RapidOCR=Boom))
     pdf = _pdf(tmp_path / "blank.pdf", [])
     assert W._ocr_pdf(str(pdf), 1) == ""
+
+
+# ------------------------------------------------- the bar and whose fault it is (2026-12-26, the owner)
+def test_the_bar_follows_the_real_steps(tmp_path):
+    seen = []
+
+    class Watched(Ctx):
+        def stage(self, name):
+            seen.append(name)
+
+    out = _imp(tmp_path, _pdf(tmp_path / "r.pdf", RESUME), Watched(llm=Naive()))
+    assert out["ok"] and out["review"]["items"] and seen == ["reading", "filling"]
+
+    class Broken(Ctx):
+        def stage(self, name):
+            raise RuntimeError("no page is listening")
+
+    assert _imp(tmp_path, _pdf(tmp_path / "r.pdf", RESUME), Broken(llm=Naive()))["ok"]      # never stops the read
+
+
+def test_the_page_can_ask_which_step_it_is_at(monkeypatch):
+    from ui import app as A
+    c, token = A.app.test_client(), "abcdef12-3456"
+    assert c.get(f"/api/resume_import/stage/{token}").get_json()["stage"] == ""
+    A._ImportCtx(token).stage("filling")
+    assert c.get(f"/api/resume_import/stage/{token}").get_json()["stage"] == "filling"
+    A._IMPORT_STAGE.clear()
+    A._ImportCtx("").stage("filling")                            # no token: nothing kept
+    assert A._IMPORT_STAGE == {}
+
+
+def test_a_failure_on_our_side_never_blames_the_file():
+    line = _fn("impFailLine")
+    assert '"imp.ours", "Something went wrong on our side. Your resume is fine."' in line and "impCantRead" not in line
+    up = _fn("impUpload")
+    # a file we truly can't read keeps its own words; ours says so, once (no pop-up over it)
+    assert 'ui.say(impRefusal(r, file.name), "err")' in up and 'ui.say(impFailLine(r, true), "ours")' in up
+    assert "if (impOwnPopup(r)) apiFailed(res, data);" in up
+    # Try again reads the same file; one bar in all three places
+    assert "IMP.again = file;" in up and "obUpload(IMP.again)" in APP
+    for host in ("#obRead", "#wizRead", "#profRead"):
+        assert f'bar: $("{host}")' in APP, host
