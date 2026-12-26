@@ -297,6 +297,49 @@ jobs:
           [ -n "$ok" ] || { echo "the installed app did not bring its engine up"; exit 1; }
           echo "installed app started its engine"
 
+      # The INSTALLED app, used the way a person would (packaging/installed_check/run.cjs): two people
+      # on one computer sign in, chat, have a form filled, sign out and delete, and neither may ever
+      # see the other's data. A stand-in company server, so no AI is used. A release cannot go out
+      # when any of it fails: publish needs this job.
+      - name: Install the app (Mac)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" shell-electron/release/*.dmg
+          ditto "$RUNNER_TEMP/dmg/SponsorJobs.app" /Applications/SponsorJobs.app
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          echo "INSTALLED_APP=/Applications/SponsorJobs.app/Contents/MacOS/SponsorJobs" >> "$GITHUB_ENV"
+
+      - name: Install the app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem shell-electron/release/*.exe | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $setup -ArgumentList '/S', '/D=C:\SponsorJobsCheck' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the installer ended with $($p.ExitCode)" }
+          if (-not (Test-Path 'C:\SponsorJobsCheck\SponsorJobs.exe')) { throw 'the app was not installed' }
+          'INSTALLED_APP=C:\SponsorJobsCheck\SponsorJobs.exe' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Use the installed app as two people
+        shell: bash
+        timeout-minutes: 12
+        env:
+          SHOT_DIR: ${{ github.workspace }}/installed-check
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1600x1000x24" node packaging/installed_check/run.cjs /opt/SponsorJobs/sponsorjobs
+          else
+            node packaging/installed_check/run.cjs "$INSTALLED_APP"
+          fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: installed-check-${{ matrix.label }}
+          path: installed-check
+          if-no-files-found: ignore
+          retention-days: 7
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: installer-${{ matrix.label }}

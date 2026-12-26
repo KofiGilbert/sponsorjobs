@@ -66,5 +66,16 @@ const main = read(path.join(ROOT, "shell-electron", "main.js"));
 assert.ok(main.indexOf("accountSpace.open({ app })") < main.indexOf('getPath("userData")'));
 assert.ok(main.indexOf("accountSpace.open({ app })") < main.indexOf('require("./session_keep")'));
 assert.ok(/code === accountSpace\.RESTART_CODE\) \{ restartForAccount\(\)/.test(main));
+// a copy started with its own profile (a test beside the installed app) never touches the shared logs
+{
+  const own = path.join(tmp, "copy"), shared = path.join(tmp, "shared");
+  fs.mkdirSync(own); fs.mkdirSync(shared); fs.writeFileSync(path.join(shared, "engine.log"), "THE INSTALLED APP");
+  const p = { userData: own, logs: shared };
+  const copy = space.open({ app: { getPath: (n) => p[n], setPath: (n, v) => { p[n] = v; },
+                                   commandLine: { hasSwitch: (n) => n === "user-data-dir" } }, env: {} });
+  assert.deepStrictEqual(fs.readdirSync(shared), ["engine.log"]);
+  assert.strictEqual(p.logs, path.join(own, "logs", "accounts", copy.key));
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("ok");
