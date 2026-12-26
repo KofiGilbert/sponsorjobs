@@ -25,10 +25,11 @@
 // sees it. The final redirect goes only to the app's own loopback address (127.0.0.1 / localhost),
 // carrying the bearer token in the URL FRAGMENT (#token=...), which browsers never send to a server.
 //
-// Invite-only (src/testers.ts, 2026-12-17): while INVITE_ONLY is "1", a proven e-mail that no account
-// has yet, and that is not on the invite list, is refused with reason "invite_required" (403 for the
-// code, #error=invite_required for Google) and no account is made or changed. Asking for a code
-// answers the same for every address, so nobody can learn who is invited without the inbox.
+// Invite-only (src/testers.ts, 2026-12-17): while INVITE_ONLY is "1", an e-mail that no account has
+// yet, and that is not on the invite list, is refused with reason "invite_required" (403 for the
+// code, #error=invite_required for Google) and no account is made or changed. Since 2026-12-25 that
+// answer comes when the code is asked for, and no e-mail goes out; the check at the code stays, for
+// an invite taken away in between. An invited address and one with an account answer the same.
 
 import { accountByEmail, identify, plainEmail, resolve, sha256Hex, signInWithEmail, TOKEN_TTL_SECONDS, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
@@ -90,6 +91,15 @@ const clientIp = (req: Request) => networkKey(req.headers.get("CF-Connecting-IP"
 
 const emailOff = () => json({ error: "email sign-in is not configured" }, 503);
 
+const tooManyCodes = () =>
+  json({ error: "too many codes requested; wait a while and try again", reason: "rate_limited" }, 429);
+
+/** One network's own requests, this hour and today, whatever the address. */
+async function networkSlots(ip: string): Promise<Slot[]> {
+  const i = await sha256Hex(ip);
+  return [{ key: `i:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" }, { key: `codesendnet:${i}`, cap: SENDS_PER_NETWORK_PER_DAY }];
+}
+
 /** Count one code e-mail for this address from this network, for this address in all, and for this
  * network (this hour, and today), and take its slot of the shared mail budget; false when any is at
  * its limit, and then nothing is counted, so one network alone cannot use up an address's hour. One
@@ -100,9 +110,8 @@ async function allowSend(db: D1Database, email: string, ip: string, now: number,
   const slots: Slot[] = [
     { key: `ei:${e}:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" },
     { key: `e:${e}`, cap: SENDS_PER_ADDRESS_PER_HOUR, per: "send_hour" },
-    { key: `i:${i}`, cap: SENDS_PER_HOUR, per: "send_hour" },
+    ...await networkSlots(ip),
     { key: `codesend:${e}`, cap: SENDS_PER_ADDRESS_PER_DAY },
-    { key: `codesendnet:${i}`, cap: SENDS_PER_NETWORK_PER_DAY },
     ...mailSlots("signin", mailLimit, { newAddress }),
   ];
   return takeAll(db, slots, now);
@@ -128,8 +137,14 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
   const net = clientIp(req);
   if (await netLocked(env.DB, email, net, now)) return tooManyFails();
   const newAddress = !(await accountByEmail(env.DB, email));
+  if (newAddress && !(await maySignIn(env, email))) {
+    // Told now, without an e-mail. Counted for the network like a code, but not for the address or
+    // the mail budget: nothing is sent.
+    if (!(await takeAll(env.DB, await networkSlots(net), now))) return tooManyCodes();
+    return json({ error: INVITE_MESSAGE, reason: INVITE_REQUIRED }, 403);
+  }
   if (!(await allowSend(env.DB, email, net, now, newAddress, await mailDailyLimit(env)))) {
-    return json({ error: "too many codes requested; wait a while and try again", reason: "rate_limited" }, 429);
+    return tooManyCodes();
   }
   const code = newCode();
   const salt = tokenUrlsafe(16);

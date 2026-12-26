@@ -1,7 +1,8 @@
 """Invite-only testers in the app (2026-12-17, the owner; the broker side is worker/src/testers.ts).
 
 Pinned here, offline:
-  * a new email that is not invited: the broker's 403 invite_required becomes the sign-in screen's
+  * a new email that is not invited: the broker's 403 invite_required (when the code is asked for,
+    or at the code) becomes the sign-in screen's
     plain line, "SponsorJobs is invite-only right now. Ask us for an invite at
     support@sponsorjobs.ai.", with a Copy button for the address, in all five languages;
   * Google: the callback page says it in the browser and tells the waiting sign-in screen, once, and
@@ -57,7 +58,7 @@ USAGE = {"tier": "free", "access": "preview", "preview_size": 10,
 
 
 class Broker:
-    """/account/me, /me/usage and an /account/email/verify that refuses: not invited."""
+    """/account/me, /me/usage, and the two email sign-in steps, which refuse: not invited."""
 
     def __init__(self, usage=None):
         self.usage = usage or USAGE
@@ -70,7 +71,7 @@ class Broker:
         return 404, None
 
     def post(self, path, body):
-        if path == "/account/email/verify":
+        if path in ("/account/email/start", "/account/email/verify"):
             return 403, {"error": INVITE_LINE, "reason": "invite_required"}
         return 404, None
 
@@ -88,6 +89,19 @@ def test_not_invited_is_its_own_error_code_and_no_token_is_kept(A, monkeypatch):
     assert r.status_code == 403
     assert r.get_json() == {"error": INVITE_LINE, "error_code": "invite_required"}
     assert A._cred("TAILOR_ACCOUNT_TOKEN") in (None, "")
+
+
+def test_not_invited_is_said_when_the_code_is_asked_for(A, monkeypatch):
+    c = _client(A, monkeypatch, Broker())
+    r = c.post("/api/account/email/start", json={"email": "new@example.com"})
+    assert r.status_code == 403
+    assert r.get_json() == {"error": INVITE_LINE, "error_code": "invite_required"}
+
+
+def test_the_first_step_shows_the_invite_line_and_never_moves_on_to_the_code():
+    send = APP_JS.split("async function sendCode() {", 1)[1].split("function tickResend()", 1)[0]
+    assert 'if (d.error_code === "invite_required") { clearInterval(siTimer); siInvite(true); return false; }' in send
+    assert APP_JS.count("if (!(await sendCode())) return;") == 2          # "Continue with email" and "Resend code"
 
 
 def test_the_sign_in_screen_has_the_line_and_a_copy_button():

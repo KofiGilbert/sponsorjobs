@@ -41,46 +41,81 @@ function stubMail() {
   });
   return mails;
 }
-/** Ask for a code and type it from the same network, as the person would. */
+/** Ask for a code and type it from the same network, as the person would. `verify` is the answer to
+ * the request for a code when that was refused. */
 async function signInByCode(email: string, o: { token?: string; env?: Partial<Env> } = {}) {
   const ip = freshIp();
   const mails = stubMail();
   const e = { ...ON, ...(o.env ?? {}) };
   const start = await call("/account/email/start", { body: { email }, headers: { "CF-Connecting-IP": ip }, env: e });
   vi.restoreAllMocks();
+  if (start.status !== 200) return { start, verify: start, mails };
   const code = /\b(\d{6})\b/.exec(mails.at(-1)!.text)![1]!;
   const verify = await call("/account/email/verify", { body: { email, code }, token: o.token, env: e, headers: { "CF-Connecting-IP": ip } });
-  return { start, verify };
+  return { start, verify, mails };
 }
+/** A live code for this address and network, put straight into the store. */
+async function storedCode(email: string, ip: string, code: string) {
+  const hex = async (v: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)))]
+    .map((x) => x.toString(16).padStart(2, "0")).join("");
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.prepare("INSERT INTO signin_codes(email, net, code_hash, salt, expires, attempts, created) VALUES(?, ?, ?, 'salt', ?, 0, ?)")
+    .bind(email, await hex(ip), await hex(`salt:${email}:${code}`), now + 600, now).run();
+}
+const mailCounted = async () =>
+  (await env.DB.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM limit_counts WHERE key LIKE 'mail:%'").first<{ n: number }>())!.n;
 const accountsWith = async (email: string) =>
   Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM accounts WHERE email = ?").bind(email.toLowerCase()).first<{ n: number }>())!.n);
 
 describe("the invite gate: e-mail code", () => {
-  it("refuses a new e-mail that is not invited, with invite_required, and makes no account", async () => {
+  const REFUSED = { error: "SponsorJobs is invite-only right now. Ask us for an invite at support@sponsorjobs.ai.",
+                    reason: "invite_required" };
+
+  it("answers invite_required when a code is asked for, sends no e-mail, and makes no account", async () => {
     const email = freshEmail();
-    const { start, verify } = await signInByCode(email);
-    expect(start.status).toBe(200);
-    expect(verify.status).toBe(403);
-    expect(verify.data).toEqual({ error: "SponsorJobs is invite-only right now. Ask us for an invite at support@sponsorjobs.ai.",
-                                  reason: "invite_required" });
-    expect(verify.data.token).toBeUndefined();
+    const before = await mailCounted();
+    const { start, mails } = await signInByCode(email);
+    expect(start.status).toBe(403);
+    expect(start.data).toEqual(REFUSED);
+    expect(mails).toHaveLength(0);
+    expect(await mailCounted()).toBe(before);
     expect(await accountsWith(email)).toBe(0);
+    const row = await env.DB.prepare("SELECT 1 AS ok FROM signin_codes WHERE email = ?").bind(email).first();
+    expect(row).toBeNull();
   });
 
-  it("does not attach an uninvited e-mail to the caller's anonymous account either", async () => {
+  it("requests from one network are counted, so its answers stop at the network's own limit", async () => {
+    const ip = freshIp();
+    const mails = stubMail();
+    const got: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      got.push((await call("/account/email/start", { body: { email: freshEmail("many") }, headers: { "CF-Connecting-IP": ip }, env: ON })).status);
+    }
+    expect(got).toEqual([403, 403, 403, 403, 403, 429, 429]);
+    expect(mails).toHaveLength(0);
+  });
+
+  it("refuses at the code too, when the invite was taken away after the code went out", async () => {
+    const email = freshEmail("gone"), ip = freshIp();
+    await storedCode(email, ip, "123456");
     const a = await newAccount({ trial: false });
-    const r = (await signInByCode(freshEmail(), { token: a.token })).verify;
+    const r = await call("/account/email/verify", { body: { email, code: "123456" }, token: a.token, env: ON, headers: { "CF-Connecting-IP": ip } });
     expect(r.status).toBe(403);
+    expect(r.data).toEqual(REFUSED);
+    expect(await accountsWith(email)).toBe(0);
+    // nor is it attached to the caller's anonymous account
     const row = await env.DB.prepare("SELECT email FROM accounts WHERE account_id = ?").bind(a.id).first<{ email: string | null }>();
     expect(row!.email).toBeNull();
   });
 
-  it("asking for a code answers the same for an invited and an uninvited address (no enumeration)", async () => {
-    const inv = freshEmail("inv"), not = freshEmail("not");
+  it("an invited address and one with an account get the same answer, and a code", async () => {
+    const inv = freshEmail("inv");
     await invite(inv);
-    const a = (await signInByCode(inv)).start, b = (await signInByCode(not)).start;
-    expect([a.status, b.status]).toEqual([200, 200]);
-    expect(a.data).toEqual(b.data);
+    const old = await signedInAccount(freshEmail("has"));
+    const a = await signInByCode(inv), b = await signInByCode(old.email);
+    expect([a.start.status, b.start.status]).toEqual([200, 200]);
+    expect(a.start.data).toEqual(b.start.data);
+    expect([a.mails.length, b.mails.length]).toEqual([1, 1]);
   });
 
   it("an invited e-mail creates its account with the Tester allowance, not the trial", async () => {
@@ -136,12 +171,9 @@ describe("the invite gate: e-mail code", () => {
     expect(u.data.trial.tester).toBeUndefined();
   });
 
-  it("a wrong code is still just a wrong code for an uninvited address (the gate never runs before the proof)", async () => {
-    const email = freshEmail();
-    const ip = freshIp();
-    stubMail();
-    await call("/account/email/start", { body: { email }, headers: { "CF-Connecting-IP": ip }, env: ON });
-    vi.restoreAllMocks();
+  it("a wrong code is still just a wrong code for an uninvited address (the proof comes first)", async () => {
+    const email = freshEmail(), ip = freshIp();
+    await storedCode(email, ip, "123456");
     const r = await call("/account/email/verify", { body: { email, code: "000000" }, env: ON, headers: { "CF-Connecting-IP": ip } });
     expect(r.status).toBe(400);
     expect(r.data.reason).toBe("bad_code");
