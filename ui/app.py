@@ -15481,7 +15481,8 @@ TESTER_INTERVIEW_USED_TEXT = "You've used your live interview for this test."
 @_guard
 def account_email_start():
     """Email sign-in, step 1: {email} -> the broker emails a 6-digit code. No passwords anywhere.
-    Errors carry an `error_code` the sign-in screen shows inline: rate_limited, bad_email, off."""
+    Errors carry an `error_code` the sign-in screen shows inline: rate_limited, bad_email, off,
+    invite_required (no code is sent to a new email that is not invited)."""
     email = str((request.json or {}).get("email", "")).strip()
     if not _EMAIL_RE.fullmatch(email) or len(email) > 254:
         return jsonify({"error": "Enter a valid email address.", "error_code": "bad_email"}), 400
@@ -15496,6 +15497,8 @@ def account_email_start():
                         "error_code": "rate_limited"}), 429
     if st == 400:
         return jsonify({"error": "Enter a valid email address.", "error_code": "bad_email"}), 400
+    if st == 403 and (data or {}).get("reason") == "invite_required":
+        return jsonify({"error": INVITE_ONLY_TEXT, "error_code": "invite_required"}), 403
     if st == 503:
         return jsonify({"error": "Email sign-in isn't available yet.", "error_code": "off"}), 503
     return jsonify({"error": "Couldn't send the code. Try again in a moment.", "error_code": "failed"}), 502

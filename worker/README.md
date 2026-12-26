@@ -21,7 +21,7 @@ implementation; it does not replace or change anything in `backend/`.
 | `GET /health` | `{ok, real_providers}`; `real_providers` is true when `ANTHROPIC_API_KEY` is set |
 | `POST /account/register` | new anonymous account; 50 per network per day (`429 register_limit`) |
 | `GET /account/me` | `{account_id, email}` (`email` is null until the person signs in) |
-| `POST /account/email/start` | `{email}`: e-mails a 6-digit code valid 10 minutes (5 per address and 5 per network per hour, `429 rate_limited`) |
+| `POST /account/email/start` | `{email}`: e-mails a 6-digit code valid 10 minutes (5 per address and 5 per network per hour, `429 rate_limited`; while invite-only, `403 invite_required` for a new address that is not invited, and no e-mail) |
 | `POST /account/email/verify` | `{email, code}` (+ the device token, if any): `{token, account_id, email}`; `400 bad_code` / `400 expired` |
 | `GET /account/google/start?redirect=<app callback>` | 302 to Google (PKCE + one-time state); the redirect must be `http://127.0.0.1:*` or `http://localhost:*` |
 | `GET /account/google/callback` | 302 to the app callback with `#token=...` (or `#error=cancelled` / `#error=signin_failed`) |

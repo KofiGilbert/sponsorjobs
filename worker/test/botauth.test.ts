@@ -9,7 +9,8 @@
 // a test here.
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { CAREER_SITE_HOSTS, isCareerSite, onSite } from "../src/applysites";
+import { sha256Hex } from "../src/accounts";
+import { ATS_HOSTS, CAREER_SITE_HOSTS, isAtsHost, isCareerSite, onSite } from "../src/applysites";
 import {
   DIRECTORY_CONTENT_TYPE, DIRECTORY_PATH, DIRECTORY_TTL_SECONDS, REQUEST_TTL_SECONDS, RUN_TTL_SECONDS, RUNS_PER_ACCOUNT_PER_DAY,
   SIGN_SITES_PER_DAY, SIGNATURE_AGENT, SIGNS_PER_ACCOUNT_PER_DAY, SIGNS_PER_MINUTE,
@@ -248,9 +249,12 @@ describe("POST /agent/sign: who may ask, and for what", () => {
     expect(none.status).toBe(403);
     expect(none.data.reason).toBe("not_apply_site");
     expect((await sign(token, "careers.walmart.com", KEYED, { site: "other.example" })).data.reason).toBe("not_apply_site");
-    // The site's own domain is fine: a sign-in host, a port, the bare domain.
-    for (const a of ["careers.walmart.com", "login.walmart.com", "walmart.com", "careers.walmart.com:443"]) {
+    // The application host itself, with a port or not; no other host of the employer's.
+    for (const a of ["careers.walmart.com", "careers.walmart.com:443"]) {
       expect((await sign(token, a, KEYED, { site: "careers.walmart.com" })).status, a).toBe(200);
+    }
+    for (const a of ["login.walmart.com", "walmart.com", "www.walmart.com", "x.careers.walmart.com"]) {
+      expect((await sign(token, a, KEYED, { site: "careers.walmart.com" })).data.reason, a).toBe("not_apply_site");
     }
     // An Oracle-looking host outside the recruiting shape is not a hiring system.
     expect((await sign(token, "app.oraclecloud.com", KEYED, {})).status).toBe(403);
@@ -303,7 +307,7 @@ describe("POST /agent/sign: who may ask, and for what", () => {
     const env = { ...KEYED, SIGN_SITES_PER_DAY: "2" };
     expect((await sign(token, "careers.cisco.com", env)).status).toBe(200);
     expect((await sign(token, "jobs.boeing.com", env)).status).toBe(200);
-    expect((await sign(token, "login.cisco.com", env, { site: "careers.cisco.com" })).status).toBe(200);  // same site
+    expect((await sign(token, "careers.cisco.com", env)).status).toBe(200);  // same site
     const r = await raw("/agent/run", { body: { site: "careers.nike.com" }, token, env });
     expect(r.status).toBe(429);
     expect(r.data.reason).toBe("site_limit");
@@ -337,9 +341,8 @@ describe("only the job list's employer career sites are signed (security batch 3
       expect(r.data.reason, site).toBe("not_apply_site");
       expect((await sign(token, site, KEYED, { site })).status, site).toBe(403);
     }
-    // A known employer's career site, a host on its domain, Amazon's, and a hiring system still sign.
+    // A known employer's career site, Amazon's, and a hiring system still sign.
     expect((await sign(token, "careers.walmart.com")).status).toBe(200);
-    expect((await sign(token, "login.walmart.com", KEYED, { site: "careers.walmart.com" })).status).toBe(200);
     expect((await sign(token, "www.amazon.jobs")).status).toBe(200);
     expect((await sign(token, "acme.wd5.myworkdayjobs.com")).status).toBe(200);
   });
@@ -347,9 +350,41 @@ describe("only the job list's employer career sites are signed (security batch 3
   it("the list is the career-site lane's allowlist (config/careersites.json) plus amazon.jobs", () => {
     expect([...CAREER_SITE_HOSTS].filter((h) => h !== "www.amazon.jobs").sort()).toEqual([...testEnv.TEST_CAREER_SITES].sort());
     expect(isCareerSite("careers.walmart.com")).toBe(true);
-    expect(isCareerSite("walmart.com:443")).toBe(true);
+    expect(isCareerSite("careers.walmart.com:443")).toBe(true);
+    expect(isCareerSite("walmart.com:443")).toBe(false);
+    expect(isCareerSite("login.walmart.com")).toBe(false);
     expect(isCareerSite("walmart.example")).toBe(false);
     expect(isCareerSite("com")).toBe(false);
+  });
+
+  it("a company's main site and a sign-in service are not application sites: no run, no signature", async () => {
+    const { token } = await paidAccount();
+    const { env: testBindings } = await import("./helpers");
+    const now = Math.floor(Date.now() / 1000);
+    for (const site of ["walmart.com", "www.walmart.com", "login.walmart.com", "www.accenture.com", "www.gapinc.com", "www.gdit.com",
+                        "www.novartis.com", "corporate.target.com", "greenhouse.io", "www.greenhouse.io", "www.icims.com",
+                        "www.adp.com", "login.icims.com", "signin.adp.com", "auth.greenhouse.io", "sso.us.icims.com"]) {
+      const r = await raw("/agent/run", { body: { site }, token, env: KEYED });
+      expect(r.status, site).toBe(403);
+      expect(r.data.reason, site).toBe("not_apply_site");
+      // nor inside a run on an application site
+      expect((await sign(token, site, KEYED, { site: "careers.walmart.com" })).data.reason, site).toBe("not_apply_site");
+    }
+    // nor with a run that was opened on such a site earlier
+    const me = (await call("/account/me", { token })).data.account_id;
+    await testBindings.DB.prepare("INSERT INTO agent_runs(run_hash, user, site, created, expires) VALUES(?, ?, 'walmart.com', ?, ?)")
+      .bind(await sha256Hex("run:earlier"), me, now, now + 600).run();
+    expect((await sign(token, "walmart.com", KEYED, { site: "walmart.com", run: "earlier" })).data.reason).toBe("not_apply_site");
+  });
+
+  it("application hosts of every hiring system still count, the two whose own domain is the application site included", () => {
+    for (const d of ATS_HOSTS) expect(isAtsHost(`acme.${d}`), d).toBe(true);
+    for (const h of ["boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com", "apply.workable.com",
+                     "jobs.smartrecruiters.com", "career4.successfactors.com", "careers-acme.icims.com", "recruiting.paylocity.com",
+                     "recruiting2.ultipro.com", "workforcenow.adp.com", "jobs.dayforcehcm.com", "id-logistics.recruitee.com",
+                     "www.governmentjobs.com", "www.paycomonline.net", "ecqa.fa.us2.oraclecloud.com"]) {
+      expect(isAtsHost(h), h).toBe(true);
+    }
   });
 
   it("the daily caps fit one person applying", () => {
@@ -359,8 +394,10 @@ describe("only the job list's employer career sites are signed (security batch 3
 });
 
 describe("the pieces", () => {
-  it("onSite: the run site's registrable domain, or on shared hosting the very host and below", () => {
-    expect(onSite("jobs.acme.co.uk", "careers.acme.co.uk")).toBe(true);
+  it("onSite: the run site's very host", () => {
+    expect(onSite("careers.acme.co.uk:443", "Careers.acme.co.uk")).toBe(true);
+    expect(onSite("jobs.acme.co.uk", "careers.acme.co.uk")).toBe(false);
+    expect(onSite("acme.co.uk", "careers.acme.co.uk")).toBe(false);
     expect(onSite("jobs.other.co.uk", "careers.acme.co.uk")).toBe(false);
     expect(onSite("acme.herokuapp.com", "acme.herokuapp.com")).toBe(true);
     expect(onSite("evil.herokuapp.com", "acme.herokuapp.com")).toBe(false);

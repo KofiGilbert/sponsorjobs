@@ -13,6 +13,12 @@ import { estimateTokens } from "./messages";
 export const MAX_TOOLS = 16;
 export const MAX_TOOLS_CHARS = 32_000;     // the tools' JSON, after the checks below
 export const MAX_SYSTEM_BLOCKS = 4;
+/** The resume chat's tools (agent/resume_chat.py TOOLS): the only ones a call may bring without a
+ * paid plan (src/index.ts). Every other tool loop is the apply agent, which is paid only. A new chat
+ * tool must be added here, and deployed, before the app that sends it. */
+export const RESUME_CHAT_TOOLS: ReadonlySet<string> = new Set([
+  "resume_snapshot", "read_upload_summary", "github_status", "list_repos", "rank_repos_for_jd", "assess_resume_projects",
+  "propose_add_projects", "add_github_projects", "fill_page", "suggest_projects_for_jd"]);
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 const CHOICE_TYPES = new Set(["auto", "any", "tool", "none"]);
 

@@ -70,7 +70,7 @@ export interface Env {
   // the desktop app's local address, as in backend/server.py.
   TAILOR_APP_URL?: string;
   CHECKOUT_RETURN_URL?: string;
-  APP_CALLBACK_PORTS?: string;      // the engine's loopback ports, comma-separated (default 57000,57010,57100)
+  APP_CALLBACK_PORTS?: string;      // the engine's loopback ports, comma-separated (default 57000, the installed app)
   // Passwordless sign-in (src/signin.ts). E-mail codes are sent through Resend when its key is set
   // (a secret), or through Cloudflare Email Service when an EMAIL send_email binding exists; with
   // neither, /account/email/* answers "email sign-in is not configured".

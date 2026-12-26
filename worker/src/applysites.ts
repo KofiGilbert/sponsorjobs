@@ -2,10 +2,11 @@
 //
 // A port of the lists the desktop app's navigation fence uses (submit/policy.py ATS_HOSTS,
 // ATS_HOST_PATTERNS, SHARED_HOSTING and registrable_domain; submit/allowlist.py PROHIBITED_HOSTS).
-// Keep them in step: the app only asks for signatures inside a run's fence, and the Worker
-// refuses anything outside the same rules.
+// Keep them in step: the app only asks for signatures inside a run's fence. The Worker is stricter
+// than the fence (2026-12-25): it signs for application hosts only, never for a company's main site
+// or a sign-in service; the app sends those requests unsigned.
 
-/** Hiring systems' own domains (and their sub-domains): signed without further question. */
+/** Hiring systems' own domains. An application host is one below them (isAtsHost). */
 export const ATS_HOSTS: readonly string[] = [
   "greenhouse.io", "lever.co", "ashbyhq.com", "workable.com", "recruitee.com", "smartrecruiters.com",
   "myworkdayjobs.com", "icims.com", "taleo.net", "successfactors.com", "jobvite.com",
@@ -22,7 +23,7 @@ export const ATS_HOST_PATTERNS: readonly RegExp[] = [/(^|\.)fa(\.[a-z0-9-]+)?\.o
 
 /** Employer career sites the job list reads (config/careersites.json, the career-site lane's
  * verified allowlist, sourcing/careersite.py) plus Amazon's (sourcing/amazonjobs.py). An apply run
- * on a site that is not a hiring system must be on one of these employers' own domains: the server,
+ * on a site that is not a hiring system must be on one of these very hosts: the server,
  * not the app, decides which employer sites are job application sites, so a signature under our
  * name is never handed out for a domain a client merely names (security batch 3). A job whose
  * apply page is elsewhere still works, unsigned, as before signing existed. Keep it in step with
@@ -63,6 +64,16 @@ export const CAREER_SITE_HOSTS: readonly string[] = [
   "www.santandercareers.com", "www.synchronycareers.com", "www.yelp.careers",
 ];
 
+/** Hiring systems whose own domain, not a host below it, is where people apply. */
+const ATS_APEX_HOSTS: readonly string[] = ["governmentjobs.com", "paycomonline.net"];
+
+/** Hosts that only sign people in, by the name in front of the hiring system's domain. */
+const IDENTITY_LABEL = /^(login|logon|signin|sign-in|signon|sso|auth|oauth|idp|identity|id|account|accounts)\d*$/;
+
+/** Career sites in the list above that are the company's main site: read for jobs, never signed. */
+const MAIN_SITE_HOSTS: readonly string[] = ["corporate.target.com", "www.accenture.com", "www.gapinc.com", "www.gdit.com",
+  "www.novartis.com"];
+
 /** Job boards whose terms forbid automation: never signed for (CLAUDE.md 7). */
 export const PROHIBITED_HOSTS: readonly string[] = ["linkedin.com", "indeed.com", "glassdoor.com", "ziprecruiter.com",
   "monster.com", "dice.com"];
@@ -97,9 +108,13 @@ export function registrableDomain(host: string): string {
 
 const within = (h: string, list: readonly string[]) => list.some((a) => h === a || h.endsWith(`.${a}`));
 
+/** Is `host` a hiring system's application host: below one of their domains (or one of the few
+ * whose own domain is it), and not a sign-in host? Their main sites are not. */
 export const isAtsHost = (host: string): boolean => {
   const h = bareHost(host);
-  return within(h, ATS_HOSTS) || ATS_HOST_PATTERNS.some((re) => re.test(h));
+  if (ATS_APEX_HOSTS.includes(h)) return true;
+  if (IDENTITY_LABEL.test(h.split(".")[0]!)) return false;
+  return (within(h, ATS_HOSTS) && !ATS_HOSTS.includes(h)) || ATS_HOST_PATTERNS.some((re) => re.test(h));
 };
 
 export const isProhibitedHost = (host: string): boolean => within(bareHost(host), PROHIBITED_HOSTS);
@@ -123,24 +138,15 @@ export function siteKey(site: string): string {
   return isSuffix(key) ? "" : key;
 }
 
-let careerKeys: Set<string> | null = null;
+const CAREER_HOSTS = new Set(CAREER_SITE_HOSTS.filter((h) => !MAIN_SITE_HOSTS.includes(h)).map(bareHost));
 
-/** Is `site` on a known employer career site's own domain (CAREER_SITE_HOSTS, compared by siteKey:
- * "login.walmart.com" is on "careers.walmart.com")? A hiring system's host is a separate question
- * (isAtsHost). */
-export function isCareerSite(site: string): boolean {
-  careerKeys ??= new Set(CAREER_SITE_HOSTS.map(siteKey).filter(Boolean));
-  const k = siteKey(site);
-  return !!k && careerKeys.has(k);
-}
+/** Is `site` one of the known employer career sites (CAREER_SITE_HOSTS), by its very host? Another
+ * host of the same employer (its main site, a sign-in service) is not. A hiring system's host is a
+ * separate question (isAtsHost). */
+export const isCareerSite = (site: string): boolean => CAREER_HOSTS.has(bareHost(site));
 
-/** Is `authority` part of the application site `site` (the run's apply host)? The same host, or
- * the same registrable domain (on shared hosting: the same host or one below it). */
+/** Is `authority` the application site `site` (the run's apply host) itself? */
 export function onSite(authority: string, site: string): boolean {
   const a = bareHost(authority);
-  const s = bareHost(site);
-  if (!a || !s) return false;
-  const key = siteKey(s);
-  if (!key) return false;
-  return a === key || a.endsWith(`.${key}`);
+  return a !== "" && a === bareHost(site);
 }

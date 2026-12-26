@@ -12,15 +12,15 @@
 // Privacy, as in the Python broker: nothing here stores prompts, resumes or replies. D1 holds
 // only account ids, token hashes and usage counts.
 
-import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
-import { networkKey } from "./limits";
+import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken, sha256Hex } from "./accounts";
+import { giveBack, networkKey, type Slot, takeAll } from "./limits";
 import { checkDocuments } from "./documents";
 import { checkImage, takeImage, type CheckedImage } from "./images";
 import { DeleteBlocked, deleteAccount, wasDeleted } from "./account_delete";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
 import { addSpend } from "./ai_credit";
-import { BadRequest, type ToolArgs, toolArgs } from "./tools";
+import { BadRequest, RESUME_CHAT_TOOLS, type ToolArgs, toolArgs } from "./tools";
 import { checkMessages, estimateTokens, type Message, messagesChars, messagesTokens } from "./messages";
 import { HELP_SYSTEM_PROMPT } from "./help_prompt";
 import { aiStatus, describeAi, recordOk, recordOutage } from "./outage";
@@ -39,7 +39,7 @@ import {
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   trialCallSafety, trialCaps, trialInterviewGiveBack, trialInterviewsUsed, trialView, recordedAllowance,
-  chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_POOL_DAILY_TOKENS, HELP_PURPOSE, helpModel,
+  chicagoDayOf, HELP_DAILY_LIMIT, HELP_DAILY_LIMIT_PAID, HELP_ACCOUNT_SHARE, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_NETWORK_SHARE, HELP_NO_EMAIL_SHARE, HELP_POOL_DAILY_TOKENS, HELP_PURPOSE, helpModel,
 } from "./metering";
 import {
   addCreditLotOnce, addCreditOnce, avatarBalance, type AvatarHold, avatarSessionOwner, chargeableSeconds, consumeAvatar,
@@ -55,7 +55,7 @@ import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
 import { reverseGrant } from "./refunds";
-import { applySubscriptionEvent, customerOf, endLapsedStudentPrice, freeSwitchPreview, liveSub, paidAbove, portalUrl, previewSwitch, repriceAfterReversal, setCanceling, subById, subView, switchIsUp, switchPlan } from "./subscriptions";
+import { applySubscriptionEvent, customerOf, endLapsedStudentPrice, freeSwitchPreview, liveSub, paidAbove, periodPlan, portalUrl, previewSwitch, repriceAfterReversal, setCanceling, subById, subView, SwitchBusy, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import { createConversation, endConversation, transcript } from "./tavus";
 import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate } from "./support";
@@ -210,7 +210,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     help: purposeIn === HELP_PURPOSE, tools: Array.isArray(b.tools) && b.tools.length > 0, purpose: purposeIn });
   if (docRefusal) return json(docRefusal.body, docRefusal.status);
   // Maud's help answers: free for every account, counted per Chicago day, never metered here.
-  if (purposeIn === HELP_PURPOSE) return helpComplete(env, user, b, messages, now, nowMs);
+  if (purposeIn === HELP_PURPOSE) return helpComplete(req, env, user, b, messages, now, nowMs);
   // (2026-12-24) Autofill's look at one stubborn box: one PNG of that box (src/images.ts), checked
   // and counted before anything is metered or sent
   let image: CheckedImage | null;
@@ -234,9 +234,8 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   const system = ta.system;
   // Estimate the input up front so one oversized prompt or history cannot blow past a capped plan
   // on the company key; the plain check only sees usage AFTER the spend. The tool definitions are
-  // input too, so they count. ~4 ASCII characters a token, but one token for any other character
-  // (src/messages.ts estimateTokens), so a Chinese or Japanese prompt is not held at a quarter of
-  // what it costs.
+  // input too, so they count. By the kind of character (src/messages.ts estimateTokens), so digits,
+  // symbols, or a Chinese or Japanese prompt are not held at a quarter of what they cost.
   const estTokens = estimateTokens(prompt) + ta.tokens + messagesTokens(messages) + (image ? image.tokens : 0);
   const { state, freePoolTokens, freePoolCap } = await loadState(env.DB, user, period, day, now);
   // The app names what a call is for in `purpose`; anything else is tailoring. The apply agent is
@@ -250,7 +249,10 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   const trialOn = trialActive(state, now);
   const chat = CHAT_PURPOSES.has(purpose);
   const creditChat = chat && (state.creditTokens ?? 0) > 0;
-  if ((PAID_ONLY_PURPOSES.has(purpose) && !paid) ||
+  // `purpose` is the app's own word and may be missing, so the tools decide too: without a paid plan
+  // only the resume chat's own tools run.
+  const agentTools = (ta.tools ?? []).some((t) => !RESUME_CHAT_TOOLS.has(t.name));
+  if (((PAID_ONLY_PURPOSES.has(purpose) || agentTools) && !paid) ||
       (TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn && !creditChat)) {
     return json({ error: PAID_ONLY_MESSAGE, reason: "paid_only", tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   }
@@ -375,6 +377,18 @@ async function upstreamFailure(env: Env, err: unknown, model: string, now: numbe
   return new Response(JSON.stringify(payload), { status: 503, headers: { "content-type": "application/json", ...headers } });
 }
 
+/** The shares of a day's help pool that a call from an account that is not paying counts against
+ * (src/metering.ts HELP_*_SHARE). The network and the account are kept only as hashes. */
+async function helpShares(req: Request, user: string, day: string, pool: number, hasEmail: boolean): Promise<Slot[]> {
+  const cap = (pct: number) => Math.floor((pool * pct) / 100);
+  const net = networkKey(req.headers.get("CF-Connecting-IP") || "unknown");
+  return [
+    { key: `helpnet:${await sha256Hex(`${day}:${net}`)}`, cap: cap(HELP_NETWORK_SHARE) },
+    { key: `helpacct:${await sha256Hex(user)}`, cap: cap(HELP_ACCOUNT_SHARE) },
+    ...(hasEmail ? [] : [{ key: "helpnoemail", cap: cap(HELP_NO_EMAIL_SHARE) }]),
+  ];
+}
+
 /** /llm/complete with purpose "help": Maud answers a question about how the app works from the
  * help articles the app sends as its (cached) system prompt (2026-12-16). Any account may ask,
  * whatever its plan or trial state: no paywall, and nothing is taken from the trial's resumes, a
@@ -384,7 +398,7 @@ async function upstreamFailure(env: Env, err: unknown, model: string, now: numbe
  * and never a temperature (Claude Haiku 5.5 and Sonnet 5.5 refuse one). The answer names the model
  * that wrote it, and a refusal comes back as stop_reason "refusal" with no text (Haiku 5.5 has no
  * fallback model) for the app to answer in its own words. */
-async function helpComplete(env: Env, user: string, b: Record<string, unknown>, messages: Message[] | null,
+async function helpComplete(req: Request, env: Env, user: string, b: Record<string, unknown>, messages: Message[] | null,
                             now: number, nowMs: number): Promise<Response> {
   let ta: ToolArgs;
   try {
@@ -419,10 +433,11 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
   const day = chicagoDayOf(nowMs);
   // (2026-12-21) paying accounts (a plan or pay-as-you-go credit) get HELP_DAILY_LIMIT_PAID a day.
   // HELP_DAILY_LIMIT (an eval run) overrides both.
-  let paid = false;
+  let paid = false, hasEmail = true;
   try {
     const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
     paid = passActive(state, now) || (state.creditCents ?? 0) > 0;
+    hasEmail = Boolean(state.hasEmail);
   } catch { /* the lower limit */ }
   const limit = env.HELP_DAILY_LIMIT ? intVar(env.HELP_DAILY_LIMIT, HELP_DAILY_LIMIT)
     : paid ? HELP_DAILY_LIMIT_PAID : HELP_DAILY_LIMIT;
@@ -436,7 +451,18 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
   // and settled to the real use after. Accounts in HELP_UNLIMITED_ACCOUNTS count too. Past the
   // ceiling the answer is the per-account limit's, word for word.
   const hold = Math.max(1, Math.floor(estimateTokens(prompt) + estimateTokens(sysText) + messagesTokens(messages))) + wantOut;
-  if (!(await reserveHelpPool(env.DB, day, hold, intVar(env.HELP_POOL_DAILY_TOKENS, HELP_POOL_DAILY_TOKENS)))) {
+  const pool = intVar(env.HELP_POOL_DAILY_TOKENS, HELP_POOL_DAILY_TOKENS);
+  // An account that is not paying also takes it from its own, its network's and (with no e-mail)
+  // the no-e-mail accounts' share of the pool, in one all-or-nothing batch first.
+  const shares = paid || unlimited ? [] : await helpShares(req, user, day, pool, hasEmail);
+  const noon = Date.parse(`${day}T12:00:00Z`) / 1000;       // so the counters' day is the Chicago day
+  const settle = async (spent: number) => {
+    await settleHelpPool(env.DB, day, hold, spent);
+    await giveBack(env.DB, shares, noon, hold - spent);
+  };
+  const shared = await takeAll(env.DB, shares, noon, hold);
+  if (!shared || !(await reserveHelpPool(env.DB, day, hold, pool))) {
+    if (shared) await giveBack(env.DB, shares, noon, hold);
     await returnHelp(env.DB, user, day);
     return json({ error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit, used: limit, left: 0 }, 429);
   }
@@ -447,10 +473,10 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
                                                    maxTokens: wantOut, effort: "low" });
   } catch (err) {
     await returnHelp(env.DB, user, day);
-    await settleHelpPool(env.DB, day, hold, 0);
+    await settle(0);
     return upstreamFailure(env, err, model, now);
   }
-  await settleHelpPool(env.DB, day, hold, out.input_tokens + out.output_tokens);
+  await settle(out.input_tokens + out.output_tokens);
   await recordOk(env, now);
   await addSpend(env, out.cost_micro, now);
   await addHelpTokens(env.DB, user, day, out.input_tokens, out.output_tokens);
@@ -912,6 +938,14 @@ function productId(req: Request): string {
 const alreadySubscribed = () => json({ error: "you already have a plan; cancel it or let it end first",
                                       reason: "already_subscribed" }, 409);
 
+/** Is the period running now paid for? users.paid_until is the last paid renewal's end (0 on an
+ * account last granted before it was kept: then the end of its access). */
+async function periodPaid(db: D1Database, user: string, now: number): Promise<boolean> {
+  const u = await db.prepare("SELECT paid_until, pass_until FROM users WHERE user = ?").bind(user)
+    .first<{ paid_until: number; pass_until: number }>();
+  return (u?.paid_until || u?.pass_until || 0) > now;
+}
+
 /** Buy a renewing plan: {interval: "monthly" | "quarterly", consent: true, tier?: "pro"}. The client
  * names the interval, and "pro" when it wants Pro (2026-12-09, monthly only, never student-priced);
  * otherwise the price tier (student or standard) is picked HERE from the stored student check.
@@ -1007,33 +1041,46 @@ const billingSwitch = withBilling(async ({ req, env, now, nowMs }, b) => {
   if (tier === "student" && !studentEligible(await studentRow(env.DB, user), Math.max(now, row.current_period_end || 0))) {
     return json({ error: "confirm a school email first", reason: "student_required" }, 403);
   }
+  // The plan this period was paid at: while a change waits for the renewal it is the account's, not
+  // the subscription's. Up or down, the charge and what is given are all measured from it.
+  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
+  const paid = passActive(state, now) ? state.plan : null;
+  const base = periodPlan(row, paid);
+  // Back to a dearer plan paid for this period is "Keep Pro", free, never a second charge or a
+  // second allowance.
+  const keep = paidAbove(row, paid) === target;
+  const up = !keep && switchIsUp(base, target);
   // A renewal that failed is not paid for: a move up would charge only the difference for a period
   // the plan never paid. Update the card first (the billing portal), then switch.
-  if (row.status === "past_due" && switchIsUp(row.plan, target)) {
+  if (up && row.status === "past_due") {
     return json({ error: "your last payment failed; update your card first", reason: "payment_failed" }, 409);
+  }
+  // The same while a renewal is being charged: its payment grants the plan it was billed at, which
+  // would replace the upgrade. And without a running paid period there is nothing to upgrade.
+  if (up && (!paid || !(await periodPaid(env.DB, user, now)))) {
+    return json({ error: "your renewal is still going through; try again in a little while", reason: "renewal_pending" }, 409);
   }
   // {preview: true} on a move to a dearer plan: what it charges today, nothing changes yet.
   // The switch itself may pass back the preview's proration_date (if it is recent) so the charge
   // equals the amount shown.
   const pd = Number(bd.proration_date);
   const prorationDate = Number.isInteger(pd) && pd <= now && pd > now - 3600 ? pd : undefined;
-  // The plan paid for this period, while a move down waits for the renewal: going back to it is
-  // "Keep Pro", free (this period was paid at it), never a second charge or a second allowance.
-  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
-  const paid = passActive(state, now) ? state.plan : null;
-  const keep = paidAbove(row, paid) === target;
   try {
     if (bd.preview === true) {
-      if (keep || !switchIsUp(row.plan, target)) return json({ preview: freeSwitchPreview(row, target, now, keep) });
-      return json({ preview: await previewSwitch(b, row, target, now) });
+      if (!up) return json({ preview: freeSwitchPreview(row, target, now, keep, base) });
+      return json({ preview: await previewSwitch(b, row, target, now, base) });
     }
-    const after = await switchPlan(env, b, row, target, now, prorationDate, keep);
+    const after = await switchPlan(env, b, row, target, now, prorationDate, { base, stored: paid ?? base, keep });
     const { state: st2 } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
     return json({ subscription: subView(after, passActive(st2, now) ? st2.plan : null) });
   } catch (err) {
     if (err instanceof Error && /^stripe \S+ 402\b/.test(err.message)) {
       console.error("switch declined:", err.message);
       return json({ error: "your card was declined", reason: "payment_failed" }, 402);
+    }
+    if (err instanceof SwitchBusy) {
+      console.log(`switch: ${err.message}`);
+      return json({ error: "your plan is being changed; try again in a moment", reason: "busy" }, 409);
     }
     return stripeFailed("switch", err);
   }

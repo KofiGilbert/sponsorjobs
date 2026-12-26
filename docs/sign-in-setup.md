@@ -146,7 +146,10 @@ npx wrangler secret put GOOGLE_CLIENT_SECRET
 
 - A code is 6 random digits, valid 10 minutes, and only a scrambled (hashed) copy is stored.
 - 5 wrong tries and the code is dead; the person asks for a new one.
-- At most 5 code e-mails per address per hour, and 5 per network per hour.
+- At most 5 code e-mails per address per hour, and 5 per network per hour. An address also has a
+  daily ceiling; part of it is kept for a network or device that signed in to it before.
+- While sign-up is invite-only, a new address that is not invited is told so when it asks for a
+  code, and no e-mail is sent.
 - If the e-mail already has an account, signing in switches this device to that account (so a
   pass bought on the laptop shows up on the desktop). If it is a new e-mail, it is added to the
   account the device was already using, so anything already on it (a pass, usage) stays.
