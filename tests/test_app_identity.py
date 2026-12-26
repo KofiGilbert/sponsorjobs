@@ -97,7 +97,8 @@ def test_adopt_saves_a_token_that_the_broker_verifies(A, monkeypatch):
     saved = {}
     monkeypatch.setattr(A, "_save_cred", lambda k, v: saved.__setitem__(k, v))
     import requests
-    monkeypatch.setattr(requests, "get", lambda *a, **k: type("R", (), {"status_code": 200})())
+    monkeypatch.setattr(requests, "get", lambda *a, **k: type("R", (), {
+        "status_code": 200, "json": lambda self: {"account_id": "acct_1", "email": "a@b.co"}})())
     r = _client(A).post("/api/account/adopt", json={"token": "tok_google", "nonce": A._new_signin_nonce()})
     assert r.status_code == 200 and saved["TAILOR_ACCOUNT_TOKEN"] == "tok_google"
 

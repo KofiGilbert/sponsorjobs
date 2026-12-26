@@ -20,6 +20,10 @@ const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
+// First of all: everything this app stores goes into the open account's own profile
+// (account_space.js), before any module or Chromium asks where that is.
+const accountSpace = require("./account_space");
+const accountHome = accountSpace.open({ app });
 const frames = require("./frames");
 const pageWorld = require("./page_world");
 const fillBudget = require("./fill_budget");
@@ -177,7 +181,9 @@ async function ensureServer() {
     }
     throw startError(`a program that is not working holds 127.0.0.1:${PORT} (an old engine?)`, START_IN_USE);
   }
-  const env = { ...process.env, TAILOR_SERVER_ONLY: "1", TAILOR_SESSION_TOKEN: SESSION_TOKEN };
+  const env = { ...process.env, TAILOR_SERVER_ONLY: "1", TAILOR_SESSION_TOKEN: SESSION_TOKEN,
+                // one folder per account, and who restarts whom when it changes (account_space.js)
+                TAILOR_ACCOUNT_STATE: accountHome.stateFile, TAILOR_SHELL_RESTARTS: "1" };
   if (app.isPackaged) {
     // The official installer is the "SponsorJobs" edition: AI runs on the company service, so
     // nobody needs a key (docs/editions in memory: decided 2026-10-07). Running from source is
@@ -239,12 +245,25 @@ function spawnEngine() {
   child.on("error", (err) => console.error("[engine] could not start:", err && err.message));
   child.on("exit", (code, signal) => {
     console.warn(`[engine] stopped (exit ${code}${signal ? ", signal " + signal : ""})`);
-    if (child !== pyChild || quitting || !engineUp) return;
+    if (child !== pyChild || quitting) return;
+    if (code === accountSpace.RESTART_CODE) { restartForAccount(); return; }
+    if (!engineUp) return;
     engineUp = false;
     onEngineGone(code, signal);
   });
   pyChild = child;
   return child;
+}
+
+// The account changed (sign in, sign out, delete, erase): the engine named the next account's folder
+// and ended. The whole app starts again in that account's profile, so no cookie, page, cache or
+// variable of the previous one is left. TAILOR_NO_RELAUNCH: a test starts the next run itself.
+function restartForAccount() {
+  if (quitting) return;
+  console.log("[shell] the account changed: starting again");
+  if (win && !win.isDestroyed()) win.hide();
+  if (process.env.TAILOR_NO_RELAUNCH !== "1") app.relaunch(accountSpace.relaunchOptions());
+  app.quit();
 }
 
 async function startEngine() {

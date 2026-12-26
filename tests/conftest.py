@@ -7,6 +7,7 @@ network is involved (CLAUDE.md §12).
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -17,6 +18,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# One data folder, straight where the test says: most tests hand the engine a folder and look inside
+# it. The real per-account folders are on in tests/test_two_accounts.py (ui/account_space.py).
+os.environ.setdefault("TAILOR_ACCOUNT_SPACES", "0")
 
 from llm.base import FakeLLM  # noqa: E402
 from tailoring.compiler import find_pdflatex  # noqa: E402

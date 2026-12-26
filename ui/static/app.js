@@ -310,10 +310,34 @@
     if (!r.ok || data.error) throw apiFailed(r, data);
     return data;
   }
+  // (2026-12-25) The account changed on this computer: each account has its own data, so the app
+  // starts again in the other one's (ui/account_space.py; the desktop app restarts itself). The
+  // screen is covered at once, so nothing of the last account stays readable, and a page in a
+  // browser drops what it kept and loads again when the engine is back.
+  let acctSwitchOn = false;
+  function acctSwitching() {
+    if (acctSwitchOn) return;
+    acctSwitchOn = true;
+    const c = document.createElement("div");
+    c.className = "acct-switch"; c.id = "acctSwitch"; c.setAttribute("role", "status");
+    c.innerHTML = '<span class="spin"></span><span></span>';
+    c.lastChild.textContent = T("acct.switching", "One moment...");
+    document.body.appendChild(c);
+    if (typeof orbPush === "function") orbPush();
+    if (window.tailorShell) return;
+    try { localStorage.clear(); sessionStorage.clear(); } catch { /* private window */ }
+    const t = setInterval(async () => {
+      try {
+        const r = await fetch("/api/lock/status", { cache: "no-store" });
+        if (r.ok) { clearInterval(t); window.location.replace("/"); }
+      } catch { /* still starting */ }
+    }, 700);
+  }
   // A failed call: the pop-up its reason needs, and the Error to throw (also for multipart calls).
   const tourRunning = () => { try { return !!(ORB && ORB.tour); } catch { return false; } };
   function apiFailed(r, data) {
-    if (data.reason === "locked") showLock();      // App Lock engaged mid-session
+    if (data.reason === "switching") acctSwitching();   // the account just changed: a new start is coming
+    else if (data.reason === "locked") showLock();      // App Lock engaged mid-session
     // No key yet: this is the moment it is needed, so ask for it right here (just in time),
     // rather than at first launch or behind a "you have no key" screen.
     else if (data.reason === "no_key" && window.__openAiKeyBox) window.__openAiKeyBox();
@@ -9542,7 +9566,8 @@
     const btn = $("#memEraseYes");
     btn.disabled = true;
     try {
-      await api("/api/memory/erase", { resumes: $("#memEraseResumes").checked });
+      const r = await api("/api/memory/erase", { resumes: $("#memEraseResumes").checked });
+      if (r && r.restart) { acctSwitching(); return; }
       $("#memEraseBox").hidden = true; $("#memErase").hidden = false; $("#memEraseResumes").checked = false;
       toast(MT("mem.erased", "Erased. Your memory is now empty."));
       await Promise.all([memLoad(), ansLoad(), loadLinkedinReview(), memLoadMay()]);
@@ -16049,6 +16074,7 @@
         clearDigits(); otp?.classList.add("is-bad"); digits()[0]?.focus();
         return;
       }
+      if (d.restart) { acctSwitching(); return; }
       await signedIn();
     } catch (err) {
       st.hidden = true; siErr("signinCodeErr", T("signin.failed", "Couldn't sign you in. Try again."));
@@ -16118,6 +16144,7 @@
           if (Date.now() - started > 10 * 60 * 1000) { stopGooglePoll(); return; }
           try {
             const s = await fetch("/api/account/status").then(r => r.json());
+            if (s && (s.restart || s.reason === "switching")) { stopGooglePoll(); acctSwitching(); return; }
             if (s && s.email) { stopGooglePoll(); await signedIn(); }
             else if (s && s.signin_refused === "invite_required") { stopGooglePoll(); siInvite(true); }
           } catch { /* keep waiting */ }
@@ -16148,7 +16175,11 @@
   // Sign out: this device forgets the email account and goes back to a fresh free account.
   $("#menuSignout")?.addEventListener("click", async () => {
     closeAcctMenu();
-    try { await api("/api/account/signout", {}); toast(T("signin.signedOut", "Signed out.")); }
+    try {
+      const r = await api("/api/account/signout", {});
+      if (r && r.restart) { acctSwitching(); return; }
+      toast(T("signin.signedOut", "Signed out."));
+    }
     catch (e) { if (!e.reason) toast(e.message || T("signin.signoutFailed", "Couldn't sign out. Try again.")); }
     await loadAccount();
   });
@@ -16226,6 +16257,14 @@
     const before = SJ_ACCT && SJ_ACCT.access;
     try {
       const s = await api("/api/account/status");
+      if (s && s.restart) { acctSwitching(); return; }
+      if (s && s.space && !window.tailorShell && localStorage.getItem("sj.space") !== s.space) {
+        // a browser page: what it remembers belongs to one account
+        const other = localStorage.getItem("sj.space");
+        if (other) { localStorage.clear(); sessionStorage.clear(); }
+        localStorage.setItem("sj.space", s.space);
+        if (other) { window.location.replace("/"); return; }
+      }
       ACCT_STATUS = s || null;
       SJ_ACCT = s || null;
       ACCT_EMAIL = (s && s.email) || null;
@@ -16461,7 +16500,8 @@
     if (DA.busy || !delAcctMatch()) return;
     DA.busy = true; delAcctErr(""); delAcctSync();
     try {
-      await api("/api/account/delete", { email: $("#delAcctEmail").value.trim(), erase_local: $("#delAcctLocal").checked });
+      const r = await api("/api/account/delete", { email: $("#delAcctEmail").value.trim(), erase_local: $("#delAcctLocal").checked });
+      if (r && r.restart) { delAcct.hidden = true; acctSwitching(); return; }
       DA.busy = false;
       delAcct.hidden = true;
       closeSettings();

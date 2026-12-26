@@ -282,7 +282,8 @@ def test_a_write_from_the_app_itself_goes_through(S, site):
 # ---------------------------------------------------------------- the sign-in nonce
 def _ok_broker(monkeypatch, saved):
     import requests
-    monkeypatch.setattr(requests, "get", lambda *a, **k: type("R", (), {"status_code": 200})())
+    monkeypatch.setattr(requests, "get", lambda *a, **k: type("R", (), {
+        "status_code": 200, "json": lambda self: {"account_id": "acct_1", "email": "a@b.co"}})())
 
 
 def test_adopt_without_a_nonce_is_refused(A, monkeypatch):

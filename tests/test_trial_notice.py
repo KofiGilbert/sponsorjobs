@@ -128,7 +128,7 @@ def test_the_notice_is_the_plan_prompt_once_per_account():
                  'if (e.target === e.currentTarget) closePlanPrompt();'):
         assert wire in APP_JS, wire
     # read after every account read, once the sign-up screen has had its say
-    acct = APP_JS.split("async function loadAccount() {", 1)[1][:900]
+    acct = APP_JS.split("async function loadAccount() {", 1)[1][:1700]
     assert acct.index("syncSignupFirst();") < acct.index("maybeTrialNotice();")
 
 

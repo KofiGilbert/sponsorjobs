@@ -263,7 +263,7 @@ def test_maud_chat_runs_on_credit_and_autofill_stays_plan_only(engine, monkeypat
 
 # --------------------------------------------------------------------------- the page
 def test_the_page_routes_credit_refusals_to_the_pop_up_and_the_one_line():
-    api = APP_JS[APP_JS.index("const moment = r.headers.get(\"X-SJ-Moment\");"):][:1200]
+    api = APP_JS[APP_JS.index("const moment = r.headers.get(\"X-SJ-Moment\");"):][:2400]
     assert 'data.reason === "out_of_credit" && window.__topup) window.__topup(data)' in api
     assert 'data.reason === "credit_tokens_used") creditTokensUsed(data)' in api
     info = _fn("creditTokensInfo", 700)

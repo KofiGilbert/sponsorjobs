@@ -18,4 +18,4 @@ The page, What SponsorJobs knows about you, shows each fact with where it came f
 - Edit changes a fact.
 - Forget removes it, so forms and resumes stop using it. You can also delete the chat lines it came from.
 - Export everything makes one zip of your facts, answers, choices, history and chat diary.
-- Erase everything removes your profile, answers, choices, chat diary, interview notes and photo from this computer. You can tick to erase your resumes and applications too. It cannot be undone.
+- Erase everything removes your profile, answers, choices, chat diary, interview notes and photo from this computer. You can tick to erase your resumes, applications, projects and job site sign-ins too. It cannot be undone.
