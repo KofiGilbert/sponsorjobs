@@ -1098,7 +1098,7 @@
   {
    "id": "memEraseResumes",
    "sel": "#memEraseResumes",
-   "label": "And my resumes and applications",
+   "label": "And my resumes and everything else",
    "key": "",
    "page": "profile",
    "kind": "tick box",

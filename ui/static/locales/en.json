@@ -1224,7 +1224,7 @@
   "mem.eraseBtn": "Erase everything",
   "mem.eraseNote": "Your profile, answers, choices, chat diary, interview notes and photo, from this computer. It cannot be undone.",
   "mem.eraseQ": "Erase everything SponsorJobs knows about you?",
-  "mem.eraseResumes": "And my resumes, applications, projects and job site sign-ins",
+  "mem.eraseResumes": "And my resumes and everything else",
   "mem.eraseYes": "Erase it all",
   "mem.erased": "Erased. Your memory is now empty.",
   "mem.eraseFail": "Couldn't erase your memory. Try again.",
