@@ -37,7 +37,7 @@ import { addSpend } from "./ai_credit";
 import { chicagoDayOf, helpModel } from "./metering";
 import { countSend, mailerFrom, type Mail } from "./mailer";
 import { giveMailBack, type MailKind, takeMail } from "./mail_budget";
-import { type Slot, takeAll } from "./limits";
+import { giveBack, type Slot, takeAll } from "./limits";
 import { emailHtml } from "./email_layout";
 import { type AuthorCols, byOf, ensureProfile } from "./team_profiles";
 
@@ -209,13 +209,6 @@ const publicCase = (c: SupportCase) => ({
 const publicMessage = (m: SupportMessage, origin?: string) => ({ id: m.id, sender: m.sender, text: m.text, at: m.created_at,
   ...(m.sender === "team" && origin ? { by: byOf(origin, m) } : {}) });
 
-/** How many cases this account opened today on the Chicago clock. */
-async function newCasesToday(db: D1Database, user: string, nowMs: number): Promise<number> {
-  const rows = await db.prepare("SELECT created_at FROM support_cases WHERE account_id = ? AND created_at >= ?")
-    .bind(user, Math.floor(nowMs / 1000) - 30 * 3600).all<{ created_at: number }>();
-  const today = chicagoDayOf(nowMs);
-  return rows.results.filter((r) => chicagoDayOf(r.created_at * 1000) === today).length;
-}
 
 export async function supportCreate(req: Request, env: Env, nowMs: number): Promise<Response> {
   const user = await identify(req, env);
@@ -251,7 +244,11 @@ export async function supportCreate(req: Request, env: Env, nowMs: number): Prom
     return json({ ok: true, added: true, case: publicCase({ ...open, status: "waiting", updated_at: now }),
                   team_online: await teamOnline(env.DB, now) });
   }
-  if ((await newCasesToday(env.DB, user, nowMs)) >= DAILY_NEW_CASES) {
+  // Claim one of the day's new-case slots ATOMICALLY (takeAll), so concurrent first requests cannot
+  // both pass the cap and open two cases at once. The Chicago day is in the key, so the cap resets at
+  // Chicago midnight as documented; the counter row is given back below if no case ends up created.
+  const newCaseSlots: Slot[] = [{ key: `newcase:${chicagoDayOf(nowMs)}:${await sha256Hex(user)}`, cap: DAILY_NEW_CASES }];
+  if (!(await takeAll(env.DB, newCaseSlots, now))) {
     return json({ error: `You have sent ${DAILY_NEW_CASES} cases today. Try again tomorrow.`, reason: "support_daily_limit",
                   limit: DAILY_NEW_CASES }, 429);
   }
@@ -269,7 +266,10 @@ export async function supportCreate(req: Request, env: Env, nowMs: number): Prom
       if (!String(err instanceof Error ? err.message : err).includes("UNIQUE")) throw err;
     }
   }
-  if (!made) return json({ error: "could not make a case number, try again" }, 503);
+  if (!made) {
+    await giveBack(env.DB, newCaseSlots, now);     // the claim never became a case
+    return json({ error: "could not make a case number, try again" }, 503);
+  }
   if (lines.length) {
     await env.DB.batch(lines.map((l) => env.DB.prepare(
       "INSERT INTO support_messages(case_id, sender, text, created_at, context) VALUES(?, ?, ?, ?, 1)").bind(made!.id, l.sender, l.text, now)));

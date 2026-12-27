@@ -80,7 +80,14 @@ beforeEach(async () => {
     if (req.url === SITEVERIFY_URL) {
       const f = new URLSearchParams(await req.text());
       verifies.push(f);
-      return new Response(JSON.stringify({ success: f.get("secret") === TEST_SECRET && f.get("response") === "good-token" }), { status: 200 });
+      // "good-token" solves cleanly on our host+action; "wrong-host"/"wrong-action" are tokens
+      // siteverify accepts but reports as solved elsewhere (a replay from another site/action).
+      const tok = f.get("response");
+      if (f.get("secret") !== TEST_SECRET) return new Response(JSON.stringify({ success: false }), { status: 200 });
+      if (tok === "good-token") return new Response(JSON.stringify({ success: true, hostname: "sponsorjobs.ai", action: "site_chat" }), { status: 200 });
+      if (tok === "wrong-host") return new Response(JSON.stringify({ success: true, hostname: "evil.example", action: "site_chat" }), { status: 200 });
+      if (tok === "wrong-action") return new Response(JSON.stringify({ success: true, hostname: "sponsorjobs.ai", action: "other" }), { status: 200 });
+      return new Response(JSON.stringify({ success: false }), { status: 200 });
     }
     if (req.url.startsWith("https://api.anthropic.com/")) {
       anthropic.push(await req.json());
@@ -200,6 +207,24 @@ describe("bot check", () => {
     // after 2 hours the session is checked again
     await env.DB.prepare("UPDATE site_chat_sessions SET verified_at = verified_at - ? WHERE session = ?").bind(VERIFY_SECONDS + 1, s).run();
     expect((await ask(s, "Still there?", { ip, turnstile: null })).status).toBe(403);
+  });
+
+  it("does not create a session row until the bot check passes", async () => {
+    const s = newSession();
+    const sessions = async () =>
+      Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM site_chat_sessions WHERE session = ?").bind(s).first<{ n: number }>())?.n ?? 0);
+    expect((await ask(s, "hi", { turnstile: null })).status).toBe(403);
+    expect(await sessions()).toBe(0);                 // no token -> no row
+    expect((await ask(s, "hi", { turnstile: "bad-token" })).status).toBe(403);
+    expect(await sessions()).toBe(0);                 // failed check -> still no row
+    expect((await ask(s, "hi")).status).toBe(200);    // good token -> the row is created now
+    expect(await sessions()).toBe(1);
+  });
+
+  it("rejects a Turnstile token solved on another site or for another action", async () => {
+    expect((await ask(newSession(), "hi", { turnstile: "wrong-host" })).status).toBe(403);
+    expect((await ask(newSession(), "hi", { turnstile: "wrong-action" })).status).toBe(403);
+    expect(anthropic).toHaveLength(0);
   });
 
   it("validates the session id and the message", async () => {

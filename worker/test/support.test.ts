@@ -6,7 +6,6 @@ import worker from "../src/index";
 import type { Env } from "../src/env";
 import { resetAccessCertCache } from "../src/access";
 import { RESEND_API } from "../src/mailer";
-import { chicagoDayOf } from "../src/metering";
 import { ALERT_GAP_SECONDS, EXPIRE_SECONDS, MAX_MESSAGE, MAX_SUMMARY, MESSAGES_PER_CASE_PER_DAY, SUPPORT_ALERT_TO, TEAM_ONLINE_SECONDS, teamOnline } from "../src/support";
 import { DEFAULT_MAIL_DAILY_LIMIT, mailBudgets } from "../src/mail_budget";
 const BUDGET = mailBudgets(DEFAULT_MAIL_DAILY_LIMIT);
@@ -198,9 +197,9 @@ describe("sending a case", () => {
     expect(over.data.reason).toBe("support_daily_limit");
     // another account is not touched
     expect((await send((await newAccount()).token)).status).toBe(200);
-    // a case from yesterday (Chicago) does not count
-    await env.DB.prepare("UPDATE support_cases SET created_at = created_at - 86400 WHERE account_id = ?").bind(a.id).run();
-    expect(chicagoDayOf(Date.now() - 86_400_000)).not.toBe(chicagoDayOf(Date.now()));
+    // the cap is the day's atomic counter, keyed by the Chicago day: once it rolls over to a new day
+    // (here, the day's counters cleared) the account can open cases again
+    await env.DB.prepare("DELETE FROM limit_counts").run();
     expect((await send(a.token)).status).toBe(200);
   });
 });

@@ -180,31 +180,52 @@ async function session(db: D1Database, id: string, now: number): Promise<Session
     "ON CONFLICT(session) DO UPDATE SET last_at = excluded.last_at RETURNING *").bind(id, now, now).first<Session>())!;
 }
 
-/** Cloudflare Turnstile's server-side check of the widget's token. */
+// The widget (site/maud-chat.js) renders on these hosts with this action. siteverify echoes back the
+// host the challenge was solved on and the widget's action; a token solved on another site or for
+// another action is a replay from elsewhere and is refused, so one solved challenge cannot be spent
+// against our endpoints. An empty/absent hostname or action counts as a mismatch, not a pass.
+export const TURNSTILE_HOSTS = ["sponsorjobs.ai", "www.sponsorjobs.ai", "localhost", "127.0.0.1"];
+export const TURNSTILE_ACTION = "site_chat";
+
+/** Cloudflare Turnstile's server-side check of the widget's token, bound to our host and action. */
 async function turnstileOk(secret: string, token: string, ip: string): Promise<boolean> {
   try {
     const form = new URLSearchParams({ secret, response: token });
     if (ip) form.set("remoteip", ip);
     const r = await fetch(SITEVERIFY_URL, { method: "POST", body: form });
-    const j = (await r.json()) as { success?: unknown };
-    return j?.success === true;
+    const j = (await r.json()) as { success?: unknown; hostname?: unknown; action?: unknown };
+    if (j?.success !== true) return false;
+    if (typeof j.hostname !== "string" || !TURNSTILE_HOSTS.includes(j.hostname)) return false;
+    if (j.action !== TURNSTILE_ACTION) return false;
+    return true;
   } catch (err) {
     console.error("turnstile check failed:", err instanceof Error ? err.message : err);
     return false;
   }
 }
 
-/** The session passed the bot check in the last 2 hours FROM THIS NETWORK (`ipKey`, ipKeyOf), or
- * passes it now with `token`. A check passed on one network does not carry to another, so one solved
- * check cannot be spread over many networks' per-network limits. */
-async function botCheck(env: Env, s: Session, token: unknown, ip: string, ipKey: string, now: number): Promise<boolean> {
-  if (s.verified_at !== null && now - s.verified_at < VERIFY_SECONDS && s.verified_net === ipKey) return true;
-  if (typeof token !== "string" || !token || token.length > 4096) return false;
-  if (!(await turnstileOk(env.TURNSTILE_SECRET!, token, ip))) return false;
-  await env.DB.prepare("UPDATE site_chat_sessions SET verified_at = ?, verified_net = ? WHERE session = ?").bind(now, ipKey, s.session).run();
-  s.verified_at = now;
-  s.verified_net = ipKey;
-  return true;
+/** The verified session for a chat/handoff request, or null when the bot check fails.
+ *
+ * A returning session that passed the bot check in the last 2 hours FROM THIS NETWORK (`ipKey`,
+ * ipKeyOf) is returned as-is (a check passed on one network does not carry to another, so one solved
+ * check cannot be spread over many networks' per-network limits). Otherwise a fresh Turnstile solve
+ * is required, and ONLY on a passing solve is the session row created/updated. Unauthenticated
+ * traffic therefore cannot create site_chat_sessions rows: the row is written after the bot check,
+ * never before it. */
+async function verifiedSession(env: Env, id: string, token: unknown, ip: string, ipKey: string, now: number): Promise<Session | null> {
+  const db = env.DB;
+  const existing = await db.prepare("SELECT * FROM site_chat_sessions WHERE session = ?").bind(id).first<Session>();
+  if (existing && existing.verified_at !== null && now - existing.verified_at < VERIFY_SECONDS && existing.verified_net === ipKey) {
+    await db.prepare("UPDATE site_chat_sessions SET last_at = ? WHERE session = ?").bind(now, id).run();
+    existing.last_at = now;
+    return existing;
+  }
+  if (typeof token !== "string" || !token || token.length > 4096) return null;
+  if (!(await turnstileOk(env.TURNSTILE_SECRET!, token, ip))) return null;
+  return (await db.prepare(
+    "INSERT INTO site_chat_sessions(session, created_at, last_at, verified_at, verified_net) VALUES(?, ?, ?, ?, ?) " +
+    "ON CONFLICT(session) DO UPDATE SET last_at = excluded.last_at, verified_at = excluded.verified_at, verified_net = excluded.verified_net " +
+    "RETURNING *").bind(id, now, now, now, ipKey).first<Session>())!;
 }
 
 async function openCaseOf(db: D1Database, s: Session): Promise<SupportCase | null> {
@@ -350,9 +371,9 @@ async function siteChat(req: Request, env: Env, nowMs: number): Promise<Response
   const text = cleanText(raw, MAX_QUESTION);
   const db = env.DB;
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
-  const s = await session(db, sid, now);
   const ipKey = await ipKeyOf(env, ip);
-  if (!(await botCheck(env, s, b.turnstile, ip, ipKey, now))) return json({ reason: "bot_check" }, 403);
+  const s = await verifiedSession(env, sid, b.turnstile, ip, ipKey, now);
+  if (!s) return json({ reason: "bot_check" }, 403);
   const day = chicagoDayOf(nowMs);
   const open = await openCaseOf(db, s);
   if (open) return toPerson(env, s, open, text, ipKey, day, now, null);
@@ -428,9 +449,9 @@ async function siteHandoff(req: Request, env: Env, nowMs: number): Promise<Respo
   if (!env.TURNSTILE_SECRET) return json({ reason: "not_configured" }, 503);
   const db = env.DB;
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
-  const s = await session(db, sid, now);
   const ipKey = await ipKeyOf(env, ip);
-  if (!(await botCheck(env, s, b.turnstile, ip, ipKey, now))) return json({ reason: "bot_check" }, 403);
+  const s = await verifiedSession(env, sid, b.turnstile, ip, ipKey, now);
+  if (!s) return json({ reason: "bot_check" }, 403);
   const day = chicagoDayOf(nowMs);
   const text = cleanText(raw, MAX_HANDOFF);
   const open = await openCaseOf(db, s);
