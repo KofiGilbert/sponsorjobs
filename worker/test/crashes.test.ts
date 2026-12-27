@@ -150,6 +150,16 @@ describe("POST /crash", () => {
     expect((await send(REPORT, { ip: "198.51.100.100" })).status).toBe(200);     // another network
   });
 
+  it("holds the account cap under a concurrent burst (the counter is atomic)", async () => {
+    const a = await newAccount();
+    const extra = 8;
+    const burst = await Promise.all(
+      Array.from({ length: CRASH_ACCOUNT_DAILY + extra }, () => send(REPORT, { token: a.token })));
+    // A read-then-count check would let several of the burst slip past; the guarded counter must not.
+    expect(burst.filter((r) => r.status === 200).length).toBe(CRASH_ACCOUNT_DAILY);
+    expect(burst.filter((r) => r.status === 429 && r.data.reason === "crash_limit").length).toBe(extra);
+  });
+
   it(`deletes reports older than ${KEEP_DAYS} days, with their dumps, when a new one comes in`, async () => {
     await send({ ...REPORT, dump_b64: dumpB64(100) });
     const [old] = await rows();
