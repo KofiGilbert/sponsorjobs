@@ -9,7 +9,7 @@
 // the job list (public postings only) for at most ACCOUNT_CACHE_MS more. Tokens are never logged;
 // the cache key is the token's sha256.
 
-import { resolve, sha256Hex } from "./accounts";
+import { resolve, sha256Hex, devHeaderUser } from "./accounts";
 import type { Env } from "./env";
 
 export const ACCOUNT_CACHE_MS = 60_000;
@@ -22,9 +22,9 @@ export function forgetAccounts(): void {
 }
 
 /** The account behind the request's `Authorization: Bearer <token>`, or null. Same rule as
- * accounts.identify (a valid token wins; the X-Tailor-User header only when DEV_HEADER_AUTH=1),
- * with valid tokens remembered for a minute. An unknown token is never cached, so a fresh
- * registration works at once. */
+ * accounts.identify (a valid token wins; otherwise the X-Tailor-User dev fallback, honoured only
+ * off a production host — see devHeaderUser), with valid tokens remembered for a minute. An unknown
+ * token is never cached, so a fresh registration works at once. */
 export async function accountFor(req: Request, env: Env, nowMs: number): Promise<string | null> {
   const auth = req.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
@@ -43,8 +43,7 @@ export async function accountFor(req: Request, env: Env, nowMs: number): Promise
       return id;
     }
   }
-  if (env.DEV_HEADER_AUTH === "1") return req.headers.get("X-Tailor-User") || null;
-  return null;
+  return devHeaderUser(req, env);
 }
 
 /** The client's network, as Cloudflare's edge reports it (a client cannot set this header). */
