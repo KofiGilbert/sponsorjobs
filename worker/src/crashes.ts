@@ -103,15 +103,12 @@ export async function crashReport(req: Request, env: Env, nowMs: number): Promis
   // stored a blank row in the admin list, 2026-12-23)
   if (!cleanReport(b, now).app_version) return json({ error: "not a crash report", reason: "no_version" }, 400);
   const user = await identify(req, env);
-  if (user) {
-    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM crash_reports WHERE account_id = ? AND created_at > ?")
-      .bind(user, now - 86_400).first<{ n: number }>();
-    if ((n?.n ?? 0) >= CRASH_ACCOUNT_DAILY) return json({ error: "too many reports today", reason: "crash_limit" }, 429);
-  } else {
-    const net = networkKey(req.headers.get("CF-Connecting-IP") || "unknown");
-    if (!(await takeDaily(env.DB, `crash:${net}`, now, CRASH_NETWORK_DAILY))) {
-      return json({ error: "too many reports today", reason: "crash_limit" }, 429);
-    }
+  // One atomic daily counter, per account when signed in, else per network. The guarded counter (one
+  // INSERT .. ON CONFLICT .. WHERE n < cap) is what holds the cap: a read-then-count check let a burst
+  // of concurrent reports from one account slip past CRASH_ACCOUNT_DAILY and write extra rows + dumps.
+  const key = user ? `crash:acct:${user}` : `crash:${networkKey(req.headers.get("CF-Connecting-IP") || "unknown")}`;
+  if (!(await takeDaily(env.DB, key, now, user ? CRASH_ACCOUNT_DAILY : CRASH_NETWORK_DAILY))) {
+    return json({ error: "too many reports today", reason: "crash_limit" }, 429);
   }
   const r = cleanReport(b, now);
   const dump = env.CRASH_BUCKET ? decodeDump(b.dump_b64) : null;
