@@ -117,17 +117,28 @@ export async function emailOf(db: D1Database, accountId: string): Promise<string
   return row?.email || null;
 }
 
-/** Who is calling: a valid bearer token wins; otherwise, ONLY when DEV_HEADER_AUTH=1, the
- * X-Tailor-User header (the Python broker's dev fallback). In production an unknown or missing
- * token is simply no user (401). */
+/** The X-Tailor-User dev fallback, or null. The header stands in for a bearer token ONLY when
+ * DEV_HEADER_AUTH=1 AND the request did not arrive on a production host. The deployed Worker answers
+ * only on *.sponsorjobs.ai (custom_domain routes, workers_dev:false), so even a stray DEV_HEADER_AUTH=1
+ * in production can never turn a client-supplied header into an account — the header is honoured only
+ * under local dev (localhost / 127.0.0.1) and the tests (broker.test / api.test). Defence in depth
+ * on top of the var being "0" in prod. */
+export function devHeaderUser(req: Request, env: Env): string | null {
+  if (env.DEV_HEADER_AUTH !== "1") return null;
+  const host = new URL(req.url).hostname.toLowerCase();
+  if (host === "sponsorjobs.ai" || host.endsWith(".sponsorjobs.ai")) return null;
+  return req.headers.get("X-Tailor-User") || null;
+}
+
+/** Who is calling: a valid bearer token wins; otherwise the X-Tailor-User dev fallback
+ * (devHeaderUser). In production an unknown or missing token is simply no user (401). */
 export async function identify(req: Request, env: Env): Promise<string | null> {
   const auth = req.headers.get("Authorization") ?? "";
   if (auth.startsWith("Bearer ")) {
     const id = await resolve(env.DB, auth.slice("Bearer ".length).trim());
     if (id) return id;
   }
-  if (env.DEV_HEADER_AUTH === "1") return req.headers.get("X-Tailor-User") || null;
-  return null;
+  return devHeaderUser(req, env);
 }
 
 /** Count one new account for this network today; false once the daily limit is reached. One
