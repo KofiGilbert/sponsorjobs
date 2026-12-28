@@ -56141,3 +56141,5 @@
 {"name": "Patagonia Health Inc", "norm": "patagonia health", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "workday:patagonia.wd503/PWCareers lists 0 US jobs", "status": "miss", "ts": 1798133410}
 {"name": "Weave Grid Inc", "norm": "weave grid", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "ashby:weave-grid lists 0 US jobs", "status": "miss", "ts": 1798133410}
 {"name": "Dyopath Llc", "norm": "dyopath", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:dyopath lists 0 US jobs", "status": "miss", "ts": 1798133410}
+{"name": "Future Integrated Systems Llc", "norm": "future integrated systems", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:future lists 0 US jobs", "status": "miss", "ts": 1798490117}
+{"name": "Insight Data Llc", "norm": "insight data", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:insight lists 0 US jobs", "status": "miss", "ts": 1798490117}
