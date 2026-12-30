@@ -21496,7 +21496,8 @@
         box.appendChild(go);
       }
       const later = el("button", "btn btn-sm btn-ghost");
-      later.type = "button"; later.textContent = OT("orb.dailyLater", "Not today");
+      // a tip with nothing to do is only read and closed (Kofi, 2026-12-30)
+      later.type = "button"; later.textContent = m.action && m.action.label ? OT("orb.dailyLater", "Not today") : OT("orb.intro.ok", "Got it");
       later.addEventListener("click", done);
       box.appendChild(later);
       const off = el("button", "btn btn-sm btn-ghost");

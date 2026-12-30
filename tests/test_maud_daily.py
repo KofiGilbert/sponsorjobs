@@ -249,3 +249,11 @@ def test_shipped_audiences_and_the_clearance_tip():
         assert msgs[i]["audience"] == "student", i
     for i in ("d081", "d082", "d083", "d084", "d088", "d089", "d090", "d025"):
         assert msgs[i]["audience"] == "visa", i
+
+
+def test_a_tip_with_nothing_to_do_closes_with_got_it():
+    """"Not today" turns down an action. Half of the tips have none: those are read and closed."""
+    line = next(x for x in JS.splitlines() if "later.textContent" in x and "orb.dailyLater" in x)
+    assert 'm.action && m.action.label ? OT("orb.dailyLater", "Not today") : OT("orb.intro.ok", "Got it")' in line
+    for lang in ("en", "de", "es", "fr", "pt"):
+        assert json.loads((ROOT / f"ui/static/locales/{lang}.json").read_text())["orb.intro.ok"]
