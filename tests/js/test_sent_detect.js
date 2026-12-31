@@ -34,6 +34,8 @@ eq(D.pathShape("/x/00000000-0000-4000-8000-000000000006/apply"), "/x/:id/apply",
 
 // ------------------------------------------------------------------------- the combiner
 let clock = 10_000_000;
+// the shell's own looks at the page after a send with no thank-you text: every few seconds, clean
+const watched = (det) => { det.look(); clock += D.HOLD_MS + 1; det.look(); };
 const fired = [], asked = [];
 const mk = () => D.createDetector({ now: () => clock, onFire: (r) => fired.push(r), onAsk: (a) => asked.push(a) });
 const GH = "https://job-boards.greenhouse.io/acme/jobs/7000001";
@@ -99,7 +101,9 @@ eq(fired.length, n, "the Greenhouse post alone (0.8) does not fire: a 200 with e
 assert(d.state().evidence.some((e) => e.label === "sent to Greenhouse"), "but it is kept as evidence");
 clock += 3000;
 d.signal({ kind: "probe", frame: true, frameUrl: FRAME, url: FRAME, clickAt: clock - 4000, filledAtClick: 14, filledNow: 0, fieldsNow: 20 });
-eq(fired.length, n + 1, "post + the frame reset to blank fires");
+eq(fired.length, n, "post + the frame reset to blank waits for a look at the page");
+watched(d);
+eq(fired.length, n + 1, "and fires when the page stays clean");
 const last = fired[fired.length - 1];
 eq(last.how, "combined", "two kinds together");
 eq(last.evidence.map((e) => e.kind), ["network-ats", "form-reset"], "the evidence, strongest first");
@@ -115,6 +119,7 @@ d.signal({ kind: "network", method: "POST", url: "https://boards.greenhouse.io/e
 eq(d.state().evidence.length, 0, "a post with no click known yet waits");
 clock += 2000;
 d.signal({ kind: "probe", frame: true, frameUrl: FRAME, url: FRAME, clickAt, filledAtClick: 14, filledNow: 0, fieldsNow: 20 });
+watched(d);
 eq([fired.length, fired[fired.length - 1].evidence.map((e) => e.kind).join("+")], [n + 1, "network-ats+form-reset"],
    "the waiting post counts once the click is read, with the reset it fires");
 // a post from BEFORE the click never counts
@@ -125,15 +130,18 @@ clock += 500;
 d.signal({ kind: "probe", frame: true, frameUrl: FRAME, url: FRAME, clickAt: clock, filledAtClick: 14, filledNow: 14, fieldsNow: 20 });
 eq(d.state().evidence.length, 0, "a post that came before the person's click is not about it");
 
-// a reset alone never fires, and a generic post + reset does
+// a reset alone never fires, and a post to the site's own address with it does not either: any save
+// looks the same (2026-12-31, JPMorgan Chase on Oracle). The page's own words decide.
 d = mk(); n = fired.length;
 d.arm({ recordId: 4, startUrl: "https://jobs.example.com/apply/1", fillUrl: "https://jobs.example.com/apply/1" });
 d.signal({ kind: "probe", url: "https://jobs.example.com/apply/1", clickAt: clock - 500, filledAtClick: 9, filledNow: 9, fieldsNow: 12 });
 d.signal({ kind: "probe", url: "https://jobs.example.com/apply/1", clickAt: clock - 500, filledAtClick: 9, filledNow: 0, fieldsNow: 12 });
 eq(fired.length, n, "a cleared form alone is not proof (a site may clear on an error)");
 d.signal({ kind: "network", method: "POST", url: "https://jobs.example.com/api/applications", status: 201, type: "Fetch" });
-eq(fired.length, n + 1, "a form post to the site + the cleared form fires");
-eq(fired[fired.length - 1].label, "sent to the site", "labelled by the strongest");
+watched(d);
+eq(fired.length, n, "a form post to the site + the cleared form is not proof");
+d.signal({ kind: "page", how: "model", pageUrl: "https://jobs.example.com/apply/1/done" });
+eq([fired.length, fired[fired.length - 1].label], [n + 1, "thank-you page"], "the page's own words are");
 
 // a reset needs a form that was really filled, and the click
 d = mk(); n = fired.length;
@@ -226,6 +234,7 @@ eq(d.leave("agent"), null, "the agent recorded the send itself: no ask");
   dp.signal({ kind: "submit-click", at: clock, filled: 9 });
   dp.signal({ kind: "network", method: "POST", url: GH, status: 200 });
   dp.signal({ kind: "form-reset", filledBefore: 9, filledAfter: 0 });
+  watched(dp);
   eq(fired.length, nf + 1, "a later Submit that goes through still fires");
   assert(D.classifyAny({ method: "POST", url: GH, status: 500 }, new Set()).kind === "network-ats", "classifyAny reads the send whatever the answer");
   assert(dp.state() === null || dp.state().fired, "the state says it fired");
@@ -243,6 +252,56 @@ eq(d.leave("agent"), null, "the agent recorded the send itself: no ask");
   clock += 20000;
   ds.signal({ kind: "probe", url: "https://acme.wd5.myworkdayjobs.com/x", clickAt: clock - 1000, filledAtClick: 12, filledNow: 12, fieldsNow: 20 });
   eq(ds.state().clicked, true, "the person's own Submit after it still is");
+}
+
+// ------------------------------------------------ sent, but the page says fix this (2026-12-31)
+// JPMorgan Chase on Oracle: the person pressed Submit, the site answered 200, folded the form into
+// cards ("Fields to fix: 1") and said "You have 2 issues that need to be fixed". Not sent.
+{
+  const JPM = "https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/1/apply/section/2";
+  const POST = { kind: "network", method: "POST", url: "https://acme.fa.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobApplications", status: 200, type: "XHR" };
+  const asks = [];
+  const mkd = () => D.createDetector({ now: () => clock, onFire: (r) => fired.push(r), onAsk: (a) => asks.push(a) });
+  let nf = fired.length;
+  let o = mkd();
+  o.arm({ recordId: 50, startUrl: JPM, fillUrl: JPM });
+  let at = clock; clock += 800;
+  o.signal(POST);
+  o.signal({ kind: "probe", url: JPM, clickAt: at, filledAtClick: 6, filledNow: 0, fieldsNow: 0, trouble: 0 });
+  watched(o); watched(o);
+  eq(fired.length, nf, "the form folded away after a save is not a send");
+  o.leave("left-site");
+  eq([asks.length, asks[0] && asks[0].clicked], [1, true], "leaving with no thank-you page asks the person instead");
+
+  // a known hiring system's submit answered 200, the form gone, and the page shows what is wrong
+  for (const how of ["the page marks it", "the model reads it"]) {
+    o = mkd(); clock += 5000;
+    o.arm({ recordId: how, startUrl: GH, fillUrl: GH });
+    at = clock; clock += 800;
+    o.signal({ kind: "network", method: "POST", url: GH, status: 200 });
+    o.signal({ kind: "probe", url: GH, clickAt: at, filledAtClick: 9, filledNow: 0, fieldsNow: 0, trouble: how === "the page marks it" ? 2 : 0 });
+    o.look({ trouble: how === "the model reads it" });
+    watched(o);
+    o.signal({ kind: "probe", url: GH, clickAt: at, filledAtClick: 9, filledNow: 0, fieldsNow: 0, trouble: 0 });   // the message closed
+    o.signal({ kind: "network", method: "POST", url: GH, status: 200 });                                          // a late save
+    watched(o);
+    eq(fired.length, nf, how + ": that press never counts, even once the message is gone");
+    // fixed, and Submit pressed again: the new press counts
+    at = clock; clock += 800;
+    o.signal({ kind: "network", method: "POST", url: GH, status: 200 });
+    o.signal({ kind: "probe", url: GH, clickAt: at, filledAtClick: 10, filledNow: 0, fieldsNow: 0, trouble: 0 });
+    watched(o);
+    eq(fired.length, ++nf, how + ": the next Submit, taken by the site, does");
+  }
+  // held and clean, then the person leaves the page: it was sent
+  o = mkd(); clock += 5000;
+  o.arm({ recordId: 53, startUrl: GH, fillUrl: GH });
+  at = clock; clock += 800;
+  o.signal({ kind: "network", method: "POST", url: GH, status: 200 });
+  o.signal({ kind: "probe", url: GH, clickAt: at, filledAtClick: 9, filledNow: 0, fieldsNow: 0, trouble: 0 });
+  o.look();
+  o.leave("left-site");
+  eq([fired.length, asks.length], [nf + 1, 1], "leaving a clean page after a real send marks it, with no question");
 }
 
 // ------------------------------------------------------------------- the page probe

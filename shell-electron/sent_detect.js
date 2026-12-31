@@ -24,6 +24,17 @@
 // (The person's own confirmation EMAIL is the engine's evidence: ui/app.py, inbox/matching.py.)
 //
 // Combined as independent signals, 1 - prod(1 - c) over the kinds seen; it fires at FIRE_AT.
+//
+// (2026-12-31, JPMorgan Chase on Oracle: Submit pressed, the site answered 200, folded its form
+// into cards reading "Fields to fix: 1" and showed "You have 2 issues that need to be fixed". The
+// post and the vanished fields together marked it Applied, the celebration played and the person
+// was taken to the Tracker, with nothing sent.) So:
+//   * a post to the application's own site is any save, not a send: with the form gone it still
+//     never fires. It needs the page's own words, or the person's yes; else they are asked;
+//   * a known hiring system's submit with the form gone is HELD: it fires only once the page has
+//     been looked at for HOLD_MS after it with no sign of trouble on it (look());
+//   * trouble on the page after the press (a field marked invalid, an error shown, or the model
+//     reading "the site did not take it") ends that press: nothing before it counts (refused()).
 // Everything that depends on the click (network, form-reset, popup) belongs to the LAST click:
 // a new click starts them over, so an earlier failed attempt never adds to a later one.
 //
@@ -44,6 +55,7 @@ const WEIGHT = {
   "said-yes": 1,
 };
 const FIRE_AT = 0.85;
+const HOLD_MS = 6 * 1000;                  // a send with no thank-you text waits this long, watched
 const CLICK_WINDOW_MS = 2 * 60 * 1000;     // what follows a click this soon is about that click
 const MIN_FILLED = 3;                      // a "reset" needs a form that really was filled
 // (2026-12-03, Tyson Foods on Workday) a press the page noted well before this application's watch
@@ -181,6 +193,23 @@ const CLICK_PROBE_JS = `(() => {
     }
     return { filled, fields };
   };
+  // What the page itself marks wrong: a visible field marked invalid, a visible error element with
+  // words in it. A count only, never the words.
+  const troubles = () => {
+    let n = 0;
+    const ERR = /(^|[-_ ])(errors?|invalid|has-error|is-invalid)([-_ ]|$)/i;
+    for (const el of document.querySelectorAll("[aria-invalid='true'], [class*='error' i], [class*='invalid' i], [id*='error' i]")) {
+      const r = el.getBoundingClientRect();
+      if (!(r.width > 1 && r.height > 1)) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+      if (el.getAttribute("aria-invalid") === "true") { n++; continue; }
+      const name = (String(el.getAttribute("class") || "") + " " + String(el.id || "")).replace(/([a-z])([A-Z])/g, "$1-$2");
+      const t = String(el.innerText || "").trim();
+      if (ERR.test(name) && t && t.length <= 300) n++;
+    }
+    return n;
+  };
   if (!window.__sjSentProbe) {
     window.__sjSentProbe = true;
     const note = (e) => {
@@ -204,7 +233,7 @@ const CLICK_PROBE_JS = `(() => {
   try { rec = JSON.parse(window.__sjSentClick || sessionStorage.getItem("__sjSentClick") || "null"); } catch (e) { rec = null; }
   const c = count();
   return { url: location.href, clickAt: rec ? Number(rec.at) || 0 : 0, filledAtClick: rec ? Number(rec.filled) || 0 : 0,
-           filledNow: c.filled, fieldsNow: c.fields };
+           filledNow: c.filled, fieldsNow: c.fields, trouble: rec ? troubles() : 0 };
 })()`;
 
 // ------------------------------------------------------------------ the app's own presses
@@ -291,6 +320,17 @@ function createDetector(o) {
     if (st.fired) return;
     const snap = snapshot(st);
     if (snap.confidence < FIRE_AT) return;
+    // the page's own words, or the person's yes, decide at once; anything else is held (look())
+    if (!st.evidence.has("page") && !st.evidence.has("said")) {
+      const net = st.evidence.get("network");
+      if (!net || net.kind !== "network-ats") return;
+      if (!st.heldAt) { st.heldAt = now(); return; }
+      if (!st.lookedAt || st.lookedAt - st.heldAt < HOLD_MS) return;
+    }
+    fire(st, snap, last);
+  }
+
+  function fire(st, snap, last) {
     st.fired = true;
     fired.add(keyOf(st));
     snap.how = howOf(snap.evidence);
@@ -301,7 +341,17 @@ function createDetector(o) {
 
   function clickBoundReset(st) {
     for (const fam of CLICK_BOUND) st.evidence.delete(fam);
+    st.heldAt = 0;
+    st.lookedAt = 0;
   }
+  // The page says the site did not take this press: nothing seen before counts, and nothing that
+  // still comes from it (a late answer) does. Only the page's own thank-you text, or a new press.
+  function refuse(st) {
+    if (!st.clickAt || st.fired) return;
+    st.refusedAt = st.clickAt;
+    clickBoundReset(st);
+  }
+  const refusedNow = (st) => !!st.refusedAt && st.refusedAt === st.clickAt;
 
   // The page's click note is read every few seconds, but the site's post answers in under one: a
   // post or a window seen before the click is known is kept, and counted once the click turns out
@@ -325,6 +375,7 @@ function createDetector(o) {
   const afterClick = (st) => st.clickAt && now() - st.clickAt <= CLICK_WINDOW_MS;
   function clickBound(st, s, at) {
     if (!st.clickAt || at < st.clickAt || at - st.clickAt > CLICK_WINDOW_MS) return;
+    if (refusedNow(st) && !(s.kind === "network" && Number(s.status) >= 400)) return;
     if (s.kind === "network") {
       const r = classifyRequest(s, st.sites);
       if (r) add(st, Object.assign({}, r, { kind: r.kind }));
@@ -343,7 +394,8 @@ function createDetector(o) {
   }
   function maybeLater(st, s) {
     const at = now();
-    if (afterClick(st)) { clickBound(st, s, at); return; }
+    if (afterClick(st)) clickBound(st, s, at);
+    // kept too: it may belong to a second press whose note is not read yet (fixed, Submit again)
     st.early.push({ s: { kind: s.kind, method: s.method, url: s.url, status: s.status, type: s.type }, at });
     const cut = at - CLICK_WINDOW_MS;
     st.early = st.early.filter((x) => x.at >= cut).slice(-50);
@@ -365,13 +417,15 @@ function createDetector(o) {
         // a page or frame's CLICK_PROBE_JS answer: a new click, and whether the form went blank
         if (s.clickAt) onClick(st, Number(s.clickAt), s.filledAtClick, where);
         if (!afterClick(st) || !s.clickAt || Number(s.clickAt) !== st.clickAt) break;
+        if (Number(s.trouble) > 0) { refuse(st); break; }
+        if (refusedNow(st)) break;
         const before = Number(s.filledAtClick) || 0;
         const gone = Number(s.fieldsNow) === 0;
         if (before >= MIN_FILLED && (gone || Number(s.filledNow) === 0)) add(st, { kind: "form-reset", gone, where: site });
         break;
       }
       case "form-reset": {
-        if (!afterClick(st)) break;
+        if (!afterClick(st) || refusedNow(st)) break;
         const before = Number(s.filledBefore != null ? s.filledBefore : st.clickFilled) || 0;
         const after = Number(s.filledAfter) || 0;
         if (before >= MIN_FILLED && after === 0) add(st, { kind: "form-reset", gone: !!s.gone, where: site });
@@ -415,13 +469,23 @@ function createDetector(o) {
       if (cur && !cur.fired) this.leave("switched");
       const st = { recordId, startUrl: a.startUrl || "", fillUrl: a.fillUrl || "", pageUrl: "", armedAt: now(),
                    sites: new Set([siteOf(a.startUrl), siteOf(a.fillUrl)].filter(Boolean)),
-                   clickAt: 0, clickFilled: 0, clickWhere: "", evidence: new Map(), early: [], fired: false, asked: false };
+                   clickAt: 0, clickFilled: 0, clickWhere: "", heldAt: 0, lookedAt: 0, refusedAt: 0, evidence: new Map(), early: [], fired: false, asked: false };
       if (a.again) fired.delete(keyOf(st));
       if (fired.has(keyOf(st))) st.fired = true;      // announced already this session: once per record
       cur = st;
       return snapshot(st);
     },
     signal,
+    // The shell looked at the page, top page and frames (every few seconds while it watches).
+    // trouble: the model read that the site did not take the application.
+    look(l) {
+      const st = cur;
+      if (!st || st.fired) return;
+      if (l && l.trouble) { refuse(st); return; }
+      if (!st.heldAt) return;
+      st.lookedAt = now();
+      maybeFire(st, null);
+    },
     // "Fill again" on an application already announced: its next send counts again.
     forget(recordId) {
       fired.delete("r:" + recordId);
@@ -434,6 +498,11 @@ function createDetector(o) {
       const st = cur;
       if (!st) return null;
       let ask = null;
+      // held, and the page was clean when last looked at: leaving it now changes nothing
+      if (!st.fired && st.heldAt && st.lookedAt) {
+        const snap = snapshot(st);
+        if (snap.confidence >= FIRE_AT) fire(st, snap, null);
+      }
       if (!st.fired && !st.asked && /^(left-site|closed|switched)$/.test(String(reason || ""))) {
         st.asked = true;
         ask = { recordId: st.recordId, url: st.startUrl, reason, clicked: !!st.clickAt };
@@ -468,7 +537,7 @@ function signal(s) {
 function onSignal(cb) { _watchers.add(cb); return () => _watchers.delete(cb); }
 
 module.exports = {
-  WEIGHT, FIRE_AT, CLICK_WINDOW_MS, MIN_FILLED, CLICK_PROBE_JS,
+  WEIGHT, FIRE_AT, HOLD_MS, CLICK_WINDOW_MS, MIN_FILLED, CLICK_PROBE_JS,
   siteOf, pathShape, classifyRequest, classifyAny, labelOf, combine, createDetector,
   configure, signal, onSignal, shared, appInput, drivenAt, resetDriving,
 };
