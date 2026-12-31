@@ -1136,7 +1136,10 @@ function armSuccessWatch(wc, startUrl, recordId) {
     if (v && v.problem && !appDriving() && !(v.problem === "error" && Date.now() - _lastFillEnd < 20000)) {
       siteSaid({ kind: v.problem, recordId: recordId || null, moved: !!(v.res && v.res.moved) });
     }
-    if (v && v.applied) sentDetect.signal({ kind: "page", how: "model", pageUrl: wc.getURL() || "", res: v.applied });
+    if (v && v.applied) { sentDetect.signal({ kind: "page", how: "model", pageUrl: wc.getURL() || "", res: v.applied }); return; }
+    // (2026-12-31, JPMorgan Chase on Oracle) a send without a thank-you text counts only after the
+    // page was looked at with no trouble on it
+    sentDetect.shared().look({ trouble: !!(v && v.problem === "error") });
   };
   const timer = setInterval(check, 2500);
   const onNav = () => { model.navigated(); setTimeout(check, 1500); };

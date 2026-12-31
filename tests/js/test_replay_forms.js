@@ -251,7 +251,8 @@ async function dropRun(page, frame) {
 // exactly what the shell feeds it: the click probe before and after, the network, the page marker.
 async function confirmRun(page, frame, A, sc, js, net) {
   const fired = [];
-  const d = sent.createDetector({ onFire: (r) => fired.push(r) });
+  let ahead = 0;                                    // the shell's looks a few seconds apart, without the wait
+  const d = sent.createDetector({ now: () => Date.now() + ahead, onFire: (r) => fired.push(r) });
   const startUrl = page.url();
   d.arm({ recordId: 1, startUrl, fillUrl: frame.url() });
   // the person's own answers to the rest (any option), as their clicks would
@@ -264,7 +265,9 @@ async function confirmRun(page, frame, A, sc, js, net) {
   net.length = 0;
   await frame.click("#submit");                     // the PERSON's click
   await page.waitForTimeout(1200);
-  for (const r of net) d.signal(Object.assign({ kind: "network" }, r));
+  // the embedded form is Greenhouse's own: its post goes to Greenhouse's address, not this stand-in's
+  const real = (r) => (sc.embedConfirm && r.method === "POST" ? { url: "https://boards.greenhouse.io/embed/job_app?for=instacart&token=7000007" } : {});
+  for (const r of net) d.signal(Object.assign({ kind: "network" }, r, real(r)));
   const now = sc.frame ? page.frames().find((f) => f !== page.mainFrame()) : page.mainFrame();
   await now.waitForLoadState("load").catch(() => {});
   await page.waitForTimeout(300);
@@ -274,6 +277,7 @@ async function confirmRun(page, frame, A, sc, js, net) {
     const hit = await now.evaluate("window.TailorAutofill.detectSuccess()");
     if (hit) { d.signal({ kind: "page", how: "marker", pageUrl: now.url() }); d.signal({ kind: "page", how: "marker", pageUrl: now.url() }); }
   }
+  d.look(); ahead += sent.HOLD_MS + 1; d.look();
   return { fired: fired.length, how: fired[0] && fired[0].how, kinds: fired[0] ? fired[0].evidence.map((e) => e.kind) : [],
            posts: net.filter((r) => r.method === "POST").length,
            debug: process.env.SJ_REPLAY_DEBUG ? { net, state: d.state(), url: now.url(), subs: await now.evaluate("window.fxSubmits").catch(() => "x") } : undefined };
