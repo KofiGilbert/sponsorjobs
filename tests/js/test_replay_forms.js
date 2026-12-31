@@ -265,7 +265,9 @@ async function confirmRun(page, frame, A, sc, js, net) {
   net.length = 0;
   await frame.click("#submit");                     // the PERSON's click
   await page.waitForTimeout(1200);
-  for (const r of net) d.signal(Object.assign({ kind: "network" }, r));
+  // the embedded form is Greenhouse's own: its post goes to Greenhouse's address, not this stand-in's
+  const real = (r) => (sc.embedConfirm && r.method === "POST" ? { url: "https://boards.greenhouse.io/embed/job_app?for=instacart&token=7000007" } : {});
+  for (const r of net) d.signal(Object.assign({ kind: "network" }, r, real(r)));
   const now = sc.frame ? page.frames().find((f) => f !== page.mainFrame()) : page.mainFrame();
   await now.waitForLoadState("load").catch(() => {});
   await page.waitForTimeout(300);
