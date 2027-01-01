@@ -86,4 +86,13 @@ function create({ electronUa, chromeVersion }) {
   return { userAgent: chrome, uaFor, apply };
 }
 
-module.exports = { chromeUserAgent, isGoogleSignIn, create };
+// (2027-01-01, Kofi: Google stuck on "Verifying it's you... Complete sign-in using your passkey")
+// Chromium tells sites passkeys work, but on a Mac or Linux the app has no window that asks for one,
+// so a site that asks waits forever. Site pages there say the truth: no passkeys, so the site asks
+// for the password. Windows has its own passkey window, outside the app, and is left as it is.
+// -> webPreferences for the pane, and for a window a site opens
+function sitePrefs(platform) {
+  return (platform || process.platform) === "win32" ? {} : { disableBlinkFeatures: "WebAuth" };
+}
+
+module.exports = { chromeUserAgent, isGoogleSignIn, create, sitePrefs };

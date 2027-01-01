@@ -23839,13 +23839,25 @@ async function tourPrep(d) {
     ORB.seenP = p; p.then(() => { if (ORB.seenP === p) ORB.seenP = null; });
     orbPush();
   }
+  // (2027-01-01, Kofi: "Resume ready for Google [Apply]" over Google's own sign-in, mid application)
+  // A site's page on screen: the person is at work there, and Maud's reminders wait until it is
+  // closed. What they remind of stays in her chat's list.
+  let orbSiteUrl = "";
+  function orbOnSite() {
+    return /^https?:/i.test(orbSiteUrl) && !!(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"));
+  }
+  document.addEventListener("sj:pane-url", (e) => {
+    orbSiteUrl = String((e.detail && e.detail.url) || "");
+    // one already up steps back (never the team's answer)
+    if (ORB.nudge && ORB.nudge.id !== "support" && orbOnSite()) { orbHideMsg(); orbPush(); }
+  });
   async function orbPoll(peek) {
     if (!ORB.on || !ORB.cfg) return;
     if (ORB.seenP) await ORB.seenP;               // the look is saved before the count is asked for
     const asked = Date.now();
     const autofill = !!orbAutofillBar() || !!(typeof AGENT !== "undefined" && AGENT.busy);
     const q = new URLSearchParams({ typing: orbTyping() ? "1" : "0", autofill: autofill ? "1" : "0" });
-    if (peek || !ORB.cfg.nudges || ORB.intro || ORB.nudge || BG_BUILD || orbWelcomeBusy()) q.set("peek", "1");
+    if (peek || !ORB.cfg.nudges || ORB.intro || ORB.nudge || BG_BUILD || orbWelcomeBusy() || orbOnSite()) q.set("peek", "1");
     let r = null;
     try { r = await orbApi("/api/orb/nudge?" + q.toString()); } catch { return; }
     if (!r) return;
@@ -23853,7 +23865,7 @@ async function tourPrep(d) {
     ORB.count = Number(r.count) || 0;
     // (an answer asked for before the chat was opened is stale: the chat's look already cleared it)
     if (asked >= ORB.seenAt) ORB.badge = Number(r.badge) || 0;
-    if (r.nudge) {
+    if (r.nudge && !orbOnSite()) {
       orbShowNudge(r.nudge);
       // out of sight: an OS notification too (the bubble is there when they come back)
       let front = true;

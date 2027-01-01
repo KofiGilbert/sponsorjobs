@@ -32,7 +32,7 @@ def test_never_over_other_work():
                   "classList.contains(\"is-active\")"):
         assert guard in BODY, guard
     # a nudge waits while the intro shows, and leaving the page takes it away
-    assert "ORB.intro || ORB.nudge || BG_BUILD || orbWelcomeBusy()) q.set(\"peek\", \"1\")" in JS
+    assert "ORB.intro || ORB.nudge || BG_BUILD || orbWelcomeBusy() || orbOnSite()) q.set(\"peek\", \"1\")" in JS
     assert "if (ORB.intro && ORB.intro !== page) { orbHideMsg(); orbPush(); }" in BODY
     # (2026-12-18) every page gets its line on its first visit: no "one line a session" limit
     # any more. Never over a pop-up, Maud's welcome or tour, and Jobs waits for its own

@@ -57,7 +57,7 @@ function childOptions(parent) {
     parent: parent || undefined, modal: false, width, height, minWidth: 360, minHeight: 420,
     autoHideMenuBar: true, minimizable: true, fullscreenable: true, show: true,
     backgroundColor: "#ffffff",
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: Object.assign({ sandbox: true, contextIsolation: true, nodeIntegration: false }, require("./browser_identity").sitePrefs()),
   }, at);
 }
 
