@@ -96,7 +96,7 @@ def test_the_welcome_comes_once_after_the_onboarding():
 def test_nothing_else_takes_the_bubble_while_the_welcome_or_tour_is_on():
     assert "function orbWelcomeBusy() { return !!(ORB.welcomeDue || ORB.welcomeOn || ORB.tour); }" in JS
     assert "orbWelcomeBusy()" in _fn("orbDaily")
-    assert "|| BG_BUILD || orbWelcomeBusy()) q.set(\"peek\", \"1\")" in JS      # nudges wait
+    assert "|| BG_BUILD || orbWelcomeBusy() || orbOnSite()) q.set(\"peek\", \"1\")" in JS      # nudges wait
     hide = _fn("orbHideMsg")
     assert "ORB.welcomeOn = false" in hide and "if (ORB.tour) orbTourClear();" in hide
 
