@@ -137,7 +137,7 @@ async function walkRun(deps) {
   // to the section above it; a section is announced at its first filled field (one with nothing
   // filled is never a line); coming back to a section (a later round) adds to it quietly.
   const secs = new Map();
-  let sec = null, readDone = false;
+  let sec = null, readDone = !!deps.inside;   // (a card inside the page: read already)
   let lastLand = 0;                                  // when the last field began to fill (t.gap)
   const pg = Number(deps.page) || 0;
   const secEnd = () => {
@@ -229,6 +229,12 @@ async function walkRun(deps) {
       const inside = new Set((await js(`window.TailorAutofill.refsInModal(${q(fields.map((f) => f.ref))})`, 3000)) || []);
       fields = fields.filter((f) => inside.has(f.ref));
     }
+    // (2026-12-31) a folded card is open: its boxes only (KO draws them again as they are answered)
+    let cardIn = null;
+    if (deps.inside) {
+      cardIn = new Set((await js("window.TailorAutofill.cardRefs()", 4000)) || []);
+      fields = fields.filter((f) => cardIn.has(f.ref));
+    }
     if (round === 0 && walked.size) {
       const keep = [];
       for (const f of fields) {
@@ -258,7 +264,8 @@ async function walkRun(deps) {
     // profile, for every box the plan did not answer
     if (deps.extraPlan) {
       try {
-        const extra = await deps.extraPlan();
+        let extra = await deps.extraPlan();
+        if (cardIn && Array.isArray(extra)) extra = extra.filter((o) => o && cardIn.has(o.ref));
         if (Array.isArray(extra) && extra.length) {
           const base = plan && plan.ok ? plan : { ok: true, ops: [], left: [], cost: (plan && plan.cost) || 0 };
           const have = new Set((base.ops || []).map((o) => o.ref));
@@ -475,7 +482,8 @@ async function walkRun(deps) {
       let w = await cjs(`window.TailorAutofill.walkTo(${q(ref)})`, 3000);
       if (!w || !w.ok) { done.add(ref); continue; }
       if (w.covered) return stopFor(w.covered);
-      if (w.unseen) { dbg("a box out of the person's sight: left alone"); done.add(ref); continue; }
+      // (the end check still names it when it is required and empty: a skipped box is never "done")
+      if (w.unseen) { dbg("“" + String(w.label || (byRef.get(ref) || {}).label || "a box").slice(0, 40) + "” is out of the person's sight" + (w.why ? " (" + w.why + ")" : "") + ": left alone"); done.add(ref); continue; }
       if (!c.top) {
         // a frame cannot tell whether its field is in the person's sight (the top page may be
         // scrolled away from the frame): measured from the top page, scrolled there when it is not
@@ -899,6 +907,34 @@ async function walkRun(deps) {
     }
     // between rounds (the page read again, the plan) no field is in hand
     if (deps.field) { try { deps.field(null); } catch (e) { /* never in the walk's way */ } }
+  }
+  // (2026-12-31, JPMorgan on Oracle) the page's folded cards that miss a box (nextCard): each is
+  // opened, filled from the profile's own entry like any other box, and saved with its own Save. One
+  // that still misses a required box stays open: the end check names that box, and only one opens at a time.
+  if (!deps.inside && live()) {
+    const skip = [];
+    const next = () => js(`window.TailorAutofill.nextCard ? window.TailorAutofill.nextCard(${q(deps.entries || {})}, ${q(skip)}) : null`, 4000);
+    for (let n = 0; n < 12 && live(); n++) {
+      let c = await next();
+      // a section with no card yet: the site may still be reading the resume into it
+      if (c && c.add && !c.k) { await deps.wait(2500); c = await next(); }
+      if (!c || !c.ref) break;
+      skip.push(c.key);
+      const w = await js(`window.TailorAutofill.walkTo(${q(c.ref)})`, 3000);
+      if (w && w.covered) return stopFor(w.covered);
+      if (deps.field) { try { deps.field(c.label, c.ref, true); } catch (e) { /* never in the walk's way */ } }
+      await js(`window.TailorAutofill.pointAt(${q(c.ref)}, ${q(c.label)})`, 3000);
+      const o = await js(`window.TailorAutofill.openCard(${q(c.ref)}, ${q({ add: !!c.add, k: c.k })})`, 10000);
+      if (!o || !o.ok) { dbg("card “" + String(c.label).slice(0, 50) + "”: " + ((o && o.why) || "it did not open")); continue; }
+      const sub = await walkRun(Object.assign({}, deps, { inside: true, walked: new Set(), tries: new Map(), planLeft: new Set(), skipLeft: false }));
+      out.filled += sub.filled; out.uploaded += sub.uploaded; out.cost += sub.cost; out.walked += sub.walked; out.looks = (out.looks || 0) + (sub.looks || 0);
+      for (const k of ["needs", "notes", "files", "order"]) out[k] = out[k].concat(sub[k]);
+      if (sub.eyes) out.eyes = (out.eyes || []).concat(sub.eyes);
+      if (sub.modal) { out.modal = sub.modal; return out; }
+      const sv = await js("window.TailorAutofill.saveCard()", 14000);
+      dbg("card “" + String(c.label).slice(0, 50) + "”: " + (c.add ? "added, " : "") + "filled " + sub.filled + ", " + (sv && sv.ok ? "saved" : "not saved (" + ((sv && sv.why) || "no answer") + (sv && sv.left && sv.left.length ? ": " + sv.left.join(", ").slice(0, 80) : "") + ")"));
+      if (!sv || !sv.ok) { if ((await js("window.TailorAutofill.cardRefs()", 3000) || []).length) break; }
+    }
   }
   // a window the last field opened (the resume going in): the caller deals with it
   { const m = await modalNow(); if (m) return stopFor(m); }

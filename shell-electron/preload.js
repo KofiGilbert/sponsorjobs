@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld("tailorShell", {
   // The page open in the Browser tab, read once ({url, title, html, text, canonical}); a LinkedIn
   // page answers only {url, linkedin: true} (2026-11-26, Autofill on a job the app does not know).
   readPage: () => ipcRenderer.invoke("pane:read-job"),
+  // what the application open in the Browser still asks for (labels only), for a question to Maud
+  pageAsks: () => ipcRenderer.invoke("pane:asks"),
   // A job link the engine could not fetch, opened out of sight in the app's own browser and read
   // the same way ({url, title, html, text, canonical} or null; never LinkedIn) (2026-12-14).
   readUrl: (url) => ipcRenderer.invoke("pane:read-url", String(url || "")),

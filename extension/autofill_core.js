@@ -597,8 +597,12 @@ function qsaSafe(sel, root) {
     if (el.id) { const l = labelFor(el); if (l) bits.push(l.textContent); }
     const p = el.closest && el.closest("label"); if (p) bits.push(p.textContent);
     bits.push(ariaLabelledText(el));
-    return HONEYPOT_RE.test(bits.filter(Boolean).join(" ")) || (typedBox(el) && outOfSight(el));
+    return HONEYPOT_RE.test(bits.filter(Boolean).join(" ")) || (typedBox(el) && outOfSight(seenFace(el)));
   }
+  // (2026-12-31, Capital One on Workday: every From and To was skipped as out of sight, and the page
+  // was called done) a date's Month / Year box is bare: the site draws "MM" / "YYYY" over it, and
+  // that drawn date is what the person sees and types on. It is judged by the date around it.
+  const seenFace = (el) => (isDateSeg(el) ? segGroupOf(el) : el);
 
   // ---- (2026-12-25) A box the person cannot see is not theirs to have filled, however it is kept
   // out of sight: by its own style or by anything around it (see-through, cut to nothing, shrunk,
@@ -749,7 +753,7 @@ function qsaSafe(sel, root) {
     const typed = typedBox(el), t = String(el.type || "").toLowerCase();
     if (t === "file") return false;
     if (t === "radio" || t === "checkbox") return toggleUnseen(el);
-    return typed ? outOfSight(el, { now: true }) : false;
+    return typed ? outOfSight(seenFace(el), { now: true }) : false;
   }
 
   // (2026-12-11, Walmart) A one-time code box: the code the site sent to the person's email or
@@ -1479,6 +1483,7 @@ function qsaSafe(sel, root) {
         let removed = false;
         const secs = sectionsOf(kind);
         for (const sec of secs) {
+          if (sec.card) continue;                                          // the card walk's
           const head = cleanText(sec.heading.textContent);
           if (kind === "edu") {
             const school = sectionValue(sec, HIST_LABELS.school).value;
@@ -2782,7 +2787,7 @@ function qsaSafe(sel, root) {
       if (raw === "checkbox") label = checkboxLabel(el, label);
       if (raw === "checkbox" && !el.checked && preferredBox(el, label)) return;   // never ticked
       const f = { ref: fieldRef(el), label: (label || "Résumé / CV").slice(0, 200),
-                  type: fieldType(el), required: isRequired(el, label) };
+                  type: fieldType(el), required: isRequired(el, label) || (isDateSeg(el) && dateRequired(el)) };
       if (el.tagName.toLowerCase() === "select") {
         f.options = [...el.options].map((o) => (o.textContent || o.value).trim())
           .filter((t) => t && !isPlaceholderText(t)).slice(0, MAX_CHOICES);              // keeps "Choose not to disclose"
@@ -3959,6 +3964,8 @@ function qsaSafe(sel, root) {
         if (!_timedOut && !loading(el) && (optionsFor(el).length > 0 || emptyNotice(el))) sawList = true;
       }
     }
+    // (2026-12-31, JPMorgan's Education card) "MBA" in a list of levels is its "Master's Degree"
+    if (!best && want.text) best = await degreeRow(el, want.text, isInput);
     // (a Workday prompt takes only a choice of its list: text typed into it is dropped on blur,
     // so it is never an answer, and was once counted as filled on every pass)
     if (!best && isInput && want.freeText && want.text && !hasValueBox(el) && !isPromptInput(el)) {
@@ -4055,6 +4062,23 @@ function qsaSafe(sel, root) {
     for (const [lv, re] of DEGREE_LEVELS) if (re.test(s)) return lv;
     return "";
   }
+  // The row of an open list that is this degree's (MBA: "Master of Business Administration", else the
+  // list's only Master's): the whole list first, then searched by the level's own word. null: none
+  async function degreeRow(el, text, isInput) {
+    const lv = degreeLevel(text);
+    if (!lv) return null;
+    for (const q of ["", { doctorate: "Doctor", masters: "Master", bachelors: "Bachelor", associates: "Associate", "high school": "High School" }[lv]]) {
+      if (over() || (q && !isInput)) break;
+      if (isInput && el.value !== q) { setNativeValue(el, q); await sleep(STEP_MS * 3); if (q) await waitBest(el, () => 0, WIDGET_WAIT_MS, TYPED_SETTLE_MS); }
+      const pool = optionsFor(el), of = (x) => degreeLevel(optionText(x)), said = (x) => (x.textContent || "").replace(/\s+/g, " ").trim();
+      if (!q && pool.length && !pool.some(of)) return null;               // no list of degrees ("MA" the state)
+      const same = pool.filter((x) => of(x) === lv);
+      if (same.length === 1 && (q || new Set(pool.map(of).filter(Boolean)).size >= 3)) return { opt: same[0], score: 1 };
+      const hit = same.length > 1 ? wdChoose(same.map(said), text) : "";
+      if (hit) return { opt: same.find((x) => said(x) === hit), score: 1 };
+    }
+    return null;
+  }
   // {ok:true, value, other?} | {ok:false, why: "no-match"|"no-list"|"did-not-stick"|"over-budget",
   // options: [...up to 12], typed}. ``o.strict``: the saved answer's strict scorer; ``o.other``:
   // when nothing matches, take the list's own "Other" / "Not listed" choice and say so.
@@ -4108,13 +4132,7 @@ function qsaSafe(sel, root) {
       }
       // (2026-12-24, AutoZone on Oracle: "MBA" in a list of degree levels became "Other") a degree
       // named by its title picks the list's choice of the same level (MBA -> Master's), never Other
-      if (!best && degreeLevel(text)) {
-        if (isInput && el.value) { setNativeValue(el, ""); await sleep(STEP_MS * 3); }
-        const pool = optionsFor(el);
-        const want = degreeLevel(text);
-        const same = pool.filter((x) => degreeLevel(optionText(x)) === want);
-        if (same.length === 1 && new Set(pool.map((x) => degreeLevel(optionText(x))).filter(Boolean)).size >= 3) best = { opt: same[0], score: 1 };
-      }
+      if (!best) best = await degreeRow(el, text, isInput);
       let other = false;
       if (!best && o.other) {
         // nothing in the list says it: the list's own "Other", from the unfiltered list first
@@ -6069,6 +6087,7 @@ function qsaSafe(sel, root) {
   }
   function sectionsOf(kind) {
     { const ds = datasetRows(kind); if (ds.length) return ds; }
+    if (_card && _card.kind === kind) { const box = cardForm(); if (box) return [{ n: 1, box, heading: cardHeading(_card.el) || box, card: _card }]; }
     const out = [];
     for (const hd of qsaDeep("h1, h2, h3, h4, h5, h6, [role='heading'], legend")) {
       const m = SECTION_RES[kind].exec(cleanText(hd.textContent));
@@ -6080,6 +6099,116 @@ function qsaSafe(sel, root) {
     }
     return out.sort((a, b) => a.n - b.n);
   }
+  // ---- (2026-12-31, JPMorgan on Oracle) FOLDED CARDS: Oracle's Education and Experience sections
+  // turn the resume into cards ("Unnamed Major, DePaul University 12/2025"). A card's boxes are not on
+  // the page until its Edit is pressed, so a card missing a required box read as a page with nothing
+  // left: "Ready to send", and the site refused it. Read from Oracle's own page code (oj-hcm-ce,
+  // profile-item-inline): the card is [data-profile-item-tile], marked data-profile-item-invalid=
+  // "true" while a box in it is wrong or missing; Edit opens its boxes in .profile-item-content (or a
+  // window), one card at a time, and nothing counts until the card's own Save is pressed. The walk
+  // opens each such card, fills it from the profile's matching school or job, and saves it.
+  const CARD_SEL = "[data-profile-item-tile='true']";
+  const CARD_FORM = ".profile-item-content, .app-dialog__container-apply-flow";
+  const CARD_ADD = "button.apply-flow-profile-item-tile__new-tile";
+  const CARD_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  let _card = null;                          // the card the walk has open: {el, kind, name, k}
+  // kind -> how many cards the walk added to a section that came with none (-1: it came with its own).
+  // Any other count means the site or the person put cards there too: nothing more is added
+  const _cardAdds = {};
+  const cardsAll = () => qsaDeep(CARD_SEL).filter(boxShown);
+  function cardBad(el) { return el.getAttribute("data-profile-item-invalid") === "true"; }
+  // the heading of the section a card (or its Add button) sits in: the nearest one above it
+  function cardHeading(el) {
+    for (let n = el && el.parentElement, i = 0; n && i < 14; n = n.parentElement, i++) {
+      const hs = qsaSafe("h1, h2, h3, h4, h5, h6, [role='heading'], legend", n).filter((h) => boxShown(h) && !h.closest(CARD_FORM)
+        && (el.compareDocumentPosition(h) & 2));
+      if (hs.length) return hs[hs.length - 1];
+    }
+    return null;
+  }
+  function cardKind(el) {
+    const t = cleanText((cardHeading(el) || {}).textContent || "");
+    return DATASET_TITLE.edu.test(t) ? "edu" : DATASET_TITLE.work.test(t) ? "work" : "";
+  }
+  // the school or employer on a card, else its title (never Oracle's own "Unnamed ...")
+  function cardName(el) {
+    const words = (sel) => cleanText(((qsaSafe(sel, el)[0] || {}).textContent) || "");
+    const org = words("[class*='summary-subtitle']").replace(/\s*\d{1,2}\/\d{4}.*$|\s*\b(19|20)\d{2}\b.*$/, "").trim();
+    const title = words("[class*='summary-title']");
+    return org || (/^unnamed\b/i.test(title) ? "" : title);
+  }
+  function cardLabel(el) {
+    const head = cleanText((cardHeading(el) || {}).textContent || "").replace(/\s*\*\s*$/, ""), name = cardName(el);
+    return (head && name ? head + ": " + name : head || name || "An entry on this page").slice(0, 90);
+  }
+  // the boxes of the card that is open now
+  function cardForm() {
+    return qsaDeep(CARD_FORM).find((f) => boxShown(f) && qsaSafe("input, select, textarea, [role='combobox']", f).some(boxShown)) || null;
+  }
+  function cardRefs() {
+    const f = cardForm();
+    return f ? extractForm({}).map((x) => x.ref).filter((r) => { const el = elByRef(r); return !!el && f.contains(el); }) : [];
+  }
+  // The next card to work on: one the site marks wrong, else (a section that came with no card at
+  // all) the next of the profile's own entries. ``have``: how many jobs / schools the profile has.
+  // {key, ref, label, kind, add} or null
+  function nextCard(have, skip) {
+    if (cardForm()) return null;                       // one is open already: the person's own
+    const skipped = new Set(skip || []);
+    const all = cardsAll();
+    for (const el of all) {
+      const ref = fieldRef(el);
+      if (cardBad(el) && !skipped.has(ref)) return { key: ref, ref, label: cardLabel(el), kind: cardKind(el), add: false };
+    }
+    for (const b of qsaDeep(CARD_ADD)) {
+      if (!boxShown(b) || b.disabled) continue;
+      const kind = cardKind(b), n = Math.min(Number((have || {})[kind]) || 0, kind === "work" ? 5 : 3);
+      if (!kind || !n) continue;
+      const mine = all.filter((el) => cardKind(el) === kind).length;
+      if (!(kind in _cardAdds)) _cardAdds[kind] = mine === 0 ? 0 : -1;
+      const key = "add-" + kind + "-" + mine;
+      if (_cardAdds[kind] === mine && mine < n && !skipped.has(key)) return { key, ref: fieldRef(b), label: cleanText((cardHeading(b) || {}).textContent || ""), kind, add: true, k: mine };
+    }
+    return null;
+  }
+  // Open it (its own Edit, or the section's Add) and wait for its boxes.
+  async function openCard(ref, o) {
+    const el = elByRef(ref);
+    if (!el || cardForm()) return { ok: false, why: el ? "another card is open" : "the card is gone" };
+    const add = !!(o && o.add);
+    const NOT = /\b(delete|remove|view)\b/i;
+    const words = (b) => [b.getAttribute("aria-label"), b.title, b.className, b.textContent].join(" ");
+    const btn = add || tagOf(el) === "BUTTON" ? el
+      : qsaSafe("button, [role='button']", el).filter((b) => boxShown(b) && !b.disabled && !NOT.test(words(b))).sort((a, b) => /edit|change/i.test(words(b)) - /edit|change/i.test(words(a)))[0];
+    if (!btn) return { ok: false, why: "no way to open it" };
+    _card = { el, kind: cardKind(el), name: add ? "" : cardName(el), k: add ? Number(o.k) || 0 : -1 };
+    press(btn);
+    for (let t = 0; t < 60 && !cardForm(); t++) await sleep(STEP_MS);
+    if (!cardForm()) { _card = null; return { ok: false, why: "it did not open" }; }
+    await sleep(STEP_MS * 4);                          // its lists are drawn just after its boxes
+    return { ok: true, name: _card.name };
+  }
+  // Press the open card's own Save, only when none of its required boxes is empty, and wait until
+  // the site folds it. {ok, why, left: [labels]}
+  async function saveCard() {
+    const f = cardForm(), c = _card;
+    if (!f || !c) return { ok: false, why: "no card is open" };
+    const left = verifyForm().needs.filter((x) => { const el = elByRef(x.ref); return !!el && f.contains(el); }).map((x) => x.label);
+    if (left.length) return { ok: false, why: "a required box is empty", left };
+    const whole = f.closest(".profile-item-container, [role='dialog']") || f;
+    const bs = qsaSafe("button", whole).filter((b) => boxShown(b) && !b.disabled);
+    const save = bs.find((b) => b.classList.contains("save-btn") || /profileItemInlineSaveButton|DialogButton$/.test(b.getAttribute("data-qa") || ""))
+      || bs.find((b) => /^(save|done|update)$/i.test(cleanText(b.textContent || "")));
+    if (!save) return { ok: false, why: "it has no Save" };
+    press(save);
+    for (let t = 0; t < 80 && cardForm(); t++) await sleep(STEP_MS);
+    if (cardForm()) return { ok: false, why: "the site did not take it" };
+    _card = null;
+    if (c.k >= 0) _cardAdds[c.kind] = c.k + 1;
+    await sleep(STEP_MS * 3);
+    return { ok: !(c.el.isConnected && c.k < 0 && cardBad(c.el)), why: "" };
+  }
+
   const HIST_LABELS = {
     title: /^(?:job |position |role )?title\b|^position$|^role$/i,
     company: /^(?:company|employer|organi[sz]ation)(?: name)?\b/i,
@@ -6298,6 +6427,13 @@ function qsaSafe(sel, root) {
     const box = sp.closest("[data-automation-id^='formField'], fieldset") || segGroupOf(sp);
     const lab = box ? qsaSafe("legend, label", box).find((l) => cleanLabel(l.textContent)) : null;
     return lab ? cleanLabel(lab.textContent) : boxLabel(sp);
+  }
+  // (2026-12-31, Capital One) is the date required? Its star (or aria-required) is on the date's own
+  // label or box, never on its Month and Year boxes, so an empty one read as optional.
+  function dateRequired(sp) {
+    const g = segGroupOf(sp), box = sp.closest("[data-automation-id^='formField'], fieldset") || g;
+    if ([sp, g, box].some((n) => n && n.getAttribute("aria-required") === "true")) return true;
+    return qsaSafe("legend, label", box).some((l) => REQUIRED_MARK.test(cleanText(l.textContent || "")) || REQUIRED_CLASS.test(String(l.className || "")));
   }
   // The date a segment belongs to, brought into view: {ok, segs: [{part, ref, x, y, have,
   // focused}], label, err}
@@ -6618,6 +6754,7 @@ function qsaSafe(sel, root) {
     return n;
   }
   function addButtonFor(kind, last) {
+    if (last && last.card) return null;
     if (last && last.dataset) {
       const own = qsaSafe("button, [role='button'], a", last.dataset).find((b) => !b.closest(".datasetField__row")
         && /^(?:\+\s*)?add\b/i.test(cleanText(b.textContent || b.getAttribute("aria-label") || "")) && boxShown(b) && !b.disabled);
@@ -7018,6 +7155,9 @@ function qsaSafe(sel, root) {
       if (!items.length) continue;
       let secs = sectionsOf(kind);
       if (!secs.length) {
+        // (2026-12-31, JPMorgan: a blank second job was opened and filled) folded cards ARE this
+        // section's entries, and their Add belongs to the card walk (nextCard)
+        if (cardsAll().length || qsaDeep(CARD_ADD).some(boxShown) || cardForm()) continue;
         const add = firstAddFor(kind);
         if (!add) continue;
         press(add);
@@ -7025,7 +7165,7 @@ function qsaSafe(sel, root) {
         secs = sectionsOf(kind);
         if (!secs.length) continue;
       }
-      while (secs.length < items.length) {
+      while (secs.length < items.length && !secs[0].card) {
         const add = addButtonFor(kind, secs[secs.length - 1]);
         if (!add) break;
         const n0 = secs.length;
@@ -7040,13 +7180,14 @@ function qsaSafe(sel, root) {
       const nameRe = kind === "work" ? HIST_LABELS.company : HIST_LABELS.school;
       const used = new Set();
       const placed = secs.map((sec) => {
-        const named = sectionValue(sec, nameRe).value;
+        const named = sectionValue(sec, nameRe).value || (sec.card ? sec.card.name : "");
+        if (sec.card && sec.card.k >= 0) return { sec, named: named || "new", hit: sec.card.k < items.length ? sec.card.k : -1, sure: true };
         const hit = named ? items.findIndex((it, k) => !used.has(k) && sameOrg(kind === "work" ? it.company : it.school, named)) : -1;
         if (hit >= 0) used.add(hit);
         return { sec, named, hit, sure: hit >= 0 };
       });
       for (const p of placed) {
-        if (p.hit >= 0 || p.named) continue;
+        if (p.hit >= 0 || p.named || p.sec.card) continue;
         const k = items.findIndex((it, k2) => !used.has(k2));
         if (k >= 0) { used.add(k); p.hit = k; }
       }
@@ -7058,7 +7199,7 @@ function qsaSafe(sel, root) {
           : { school: item.school, field: item.field };
         // (2026-12-03, Intuit on Avature) a dataset row is ONE entry: its boxes get this entry's own
         // answers over any single answer the plan gave every such box (the current job in every row)
-        const own = p.sec.dataset ? { fix: true } : {};
+        const own = p.sec.dataset || p.sec.card ? { fix: true } : {};
         const ym = (w) => (w && w.y ? w.y + "-" + String(w.m || 1).padStart(2, "0") : "");
         const past = (w) => !!(w && w.y) && (w.y * 12 + (w.m || 12)) <= (() => { const d = new Date(); return d.getFullYear() * 12 + d.getMonth() + 1; })();
         for (const el of qsaSafe("select", box)) {
@@ -7109,8 +7250,8 @@ function qsaSafe(sel, root) {
           const key = Object.keys(textFor).find((k) => HIST_LABELS[k].test(lab));
           if (!key || !textFor[key]) continue;
           if (isWidgetInput(el) || isPromptInput(el)) {
-            if (!comboValue(el) && !chosenPills(el).length) ops.push({ ref: fieldRef(el), op: "select", text: String(textFor[key]), from: "history", kind: key,
-                                                                     context: kind === "edu" ? String(item.degree || "") : "" });
+            if (!comboValue(el) && !chosenPills(el).length) ops.push(Object.assign({ ref: fieldRef(el), op: "select", text: String(textFor[key]), from: "history", kind: key,
+                                                                     context: kind === "edu" ? String(item.degree || "") : "" }, own));
             continue;
           }
           if (emptyBox(el)) ops.push(Object.assign({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history" }, own));
@@ -7124,6 +7265,18 @@ function qsaSafe(sel, root) {
           // own title and location over a different one already there
           else if (p.sure && (key === "title" || key === "location") && canon(el.value) !== canon(textFor[key])) {
             ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history", fix: true });
+          }
+        }
+        // (2026-12-31) an open card's own lists: this entry's degree, and its dates picked as a month
+        // and a year (the plan sees no school's name beside them, and guessed for the newest one)
+        if (p.sec.card) {
+          for (const cb of qsaSafe("[role='combobox'], button[aria-haspopup='listbox']", box)) {
+            if (!boxShown(visibleBox(cb)) || comboValue(cb) || chosenPills(cb).length || ops.some((o) => o.ref === fieldRef(cb))) continue;
+            const lab = boxLabel(cb) || widgetLabel(cb) || "";
+            const when = HIST_LABELS.from.test(lab) ? item.start : HIST_LABELS.to.test(lab) && !item.current ? item.end : null;
+            const want = kind === "edu" && HIST_LABELS.degree.test(lab) ? String(item.degree || "")
+              : when && /\bmonth\b/i.test(lab) && when.m ? CARD_MONTHS[Number(when.m) - 1] || "" : when && /\byear\b/i.test(lab) && when.y ? String(when.y) : "";
+            if (want) ops.push(Object.assign({ ref: fieldRef(cb), op: "select", text: want, from: "history", kind: /degree/i.test(lab) ? "degree" : "date" }, own));
           }
         }
         // (2026-12-03, Tyson Foods) a school's Degree is a select button ("Select One"): its level
@@ -7772,7 +7925,7 @@ function qsaSafe(sel, root) {
     if (el && unseenNow(el)) {
       try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* as it is */ }
       await plainSleep(60);
-      if (unseenNow(el)) return Object.assign({}, r, { unseen: true });
+      if (unseenNow(el)) return Object.assign({}, r, { unseen: true, why: unseenWhy(seenFace(el), { now: true }) || "" });
     }
     return r;
   }
@@ -8227,6 +8380,8 @@ function qsaSafe(sel, root) {
     }
     if (isWidgetInput(el) || el.getAttribute("role") === "combobox") return !!(comboValue(el) || chosenPills(el).length);
     if (listButton(el)) return !!buttonChoice(el);                     // its words once it holds an answer
+    if (isDateSeg(el)) return !!spinDigits(el);                        // read where the site draws it too
+    if (el.__sjCard) return !(el.isConnected && cardBad(el));          // a folded card: right once the site says so
     // (2026-12-25, WHOOP on Ashby: a pressed Yes was named as the person's) a group of pressed
     // buttons holds its answer once one is pressed; an ARIA checkbox once it is checked
     if (el.getAttribute && el.getAttribute("data-tailor-widget") === "radio") return qsaSafe("[role='radio'], button[aria-pressed]", el).some(isOn);
@@ -9485,6 +9640,7 @@ function qsaSafe(sel, root) {
   function requiredNow(el, f) {
     if (f && f.required) return true;
     try {
+      if (isDateSeg(el) && dateRequired(el)) return true;
       if (el.required || el.getAttribute("aria-required") === "true" || el.getAttribute("data-sj-ax-required") === "1") return true;
       const g = el.closest && el.closest("[role='radiogroup'], [role='group'], fieldset");
       if (g && (g.getAttribute("aria-required") === "true" || g.getAttribute("data-sj-ax-required") === "1")) return true;
@@ -9595,10 +9751,14 @@ function qsaSafe(sel, root) {
         // is read-only by design, which shown() reads as "not for a person": its box on screen counts
         const onScreen = f.widget ? boxShown(visibleBox(el)) : shown(visibleBox(el));
         if (!onScreen && !(tagOf(el) === "INPUT" && /^file$/i.test(el.type || ""))) continue;
-        const has = holdsAnswer(el, f);
+        // a date is ONE item, by its own name ("From"), held once every part of it is
+        const dg = isDateSeg(el) ? segGroupOf(el) : null;
+        const segs = dg ? qsaSafe(SPIN_SEL, dg).filter(boxShown) : [];
+        for (const x of segs) seen.add(x);
+        const has = dg ? segs.length > 0 && segs.every((x) => spinDigits(x)) : holdsAnswer(el, f);
         out.total++;
         if (has) out.filled++;
-        const label = shortName(el) || cleanLabel(f.label || "");
+        const label = (dg && dateLabelOf(el)) || shortName(el) || cleanLabel(f.label || "");
         if (requiredNow(el, f) && !has) { out.needs.push({ ref: f.ref, label }); continue; }
         let bad = false;
         try { bad = (has ? staleFree(el) : errorTied(el)) || (has && typeof el.checkValidity === "function" && !el.checkValidity()); } catch (e) { bad = false; }
@@ -9607,6 +9767,13 @@ function qsaSafe(sel, root) {
           const n = deleteButtons(uploadArea(el) || el.parentElement || el).length;
           if (n > 1) out.dup_uploads.push({ ref: f.ref, label, files: n });
         }
+      }
+      // (2026-12-31, JPMorgan) a folded card the site marks wrong, named by its school or job
+      for (const el of cardsAll()) {
+        out.total++;
+        if (!cardBad(el)) { out.filled++; continue; }
+        el.__sjCard = true;
+        out.needs.push({ ref: fieldRef(el), label: cardLabel(el) });
       }
       for (const p of pickAnyLists()) {
         if (seen.has(p.el)) continue;
@@ -9690,6 +9857,17 @@ function qsaSafe(sel, root) {
              invalid: v.invalid.length, dup_uploads: v.dup_uploads.length, multi_ticked: v.multi_ticked.length };
   }
 
+  // (2026-12-31, Capital One: "7 errors" on the page and Maud's chat knew of none) what the page
+  // still asks for, in its own words, for a question to Maud: {page, needs: ["Work Experience 1, From", ...]}
+  function pageAsks() {
+    const v = verifyForm(), out = [];
+    for (const d of v.needs.concat(v.invalid)) {
+      const t = [entryOf(d.ref).replace(/\s*\(.*$/, ""), String(d.label || "").replace(/\s*\*\s*$/, "")].filter(Boolean).join(", ");
+      if (t && !out.includes(t)) out.push(t.slice(0, 80));
+      if (out.length >= 12) break;
+    }
+    return { page: String(pageName() || "").slice(0, 80), needs: out };
+  }
   function leftover() {
     const out = [];
     for (const f of extractForm({ onlyEmpty: true })) {
@@ -9707,11 +9885,13 @@ function qsaSafe(sel, root) {
           }
         }
       }
-      const label = cleanLabel(f.label);
+      if (el && isDateSeg(el) && spinDigits(el)) continue;               // drawn beside its bare box
+      const label = (el && isDateSeg(el) && dateLabelOf(el)) || cleanLabel(f.label);
       if (label && !out.includes(label)) out.push(label);
     }
     // a pick-any list with nothing picked (pickAnyLists): named once
     try { for (const p of withRoots(() => pickAnyLists())) if (p.required && !p.picked && p.label && !out.includes(p.label)) out.push(p.label); } catch (e) { /* as it is */ }
+    for (const el of cardsAll()) if (cardBad(el)) { const l = cardLabel(el); if (!out.includes(l)) out.push(l); }
     // a list whose search did not finish, or is still open: the person's (or the agent's) to look at
     for (const label of searchTroubles()) if (!out.includes(label)) out.push(label);
     return out;
@@ -9822,6 +10002,7 @@ function qsaSafe(sel, root) {
     // the agent's page view leaves out what a person cannot see or must not fill
     honeypot, parkedOffCanvas,
     // (2026-11-26) what the site's own parse or draft filled, checked against the profile
+    nextCard, openCard, cardRefs, saveCard, pageAsks,
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, markPersons, askPart, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,

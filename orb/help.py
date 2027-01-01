@@ -199,6 +199,15 @@ def screen_line(screen: dict | None, page: str = "") -> str:
             ctrls.append(t)
         if len(ctrls) >= SCREEN_MAX_CONTROLS:
             break
+    # (2026-12-31) the company's application open in the app's browser: what it still asks for
+    site = screen.get("site") if isinstance(screen.get("site"), dict) else {}
+    asks = [t for t in (_label(x, SCREEN_MAX_HEADING) for x in (site.get("needs") or [])[:12] if isinstance(x, str)) if t] \
+        if isinstance(site.get("needs"), list) else []
+    if asks:
+        at = _label(site.get("page"), SCREEN_MAX_HEADING)
+        bits.append("The company's application is open in the app's browser" + (f' at its page "{at}"' if at else "")
+                    + ". Boxes on it that still need an answer, in the site's words: " + "; ".join(f'"{t}"' for t in asks)
+                    + ". When the person asks what is wrong, missing or left there, name these boxes.")
     if ctrls:
         bits.append("Buttons and links on screen: " + "; ".join(f'"{c}"' for c in ctrls) + ".")
     elif bits:
