@@ -405,7 +405,7 @@ function ensurePane() {
   if (pane) return pane;
   // pane_preload.js: notices the person signing in on a job site (saved sign-ins, 2026-12-02).
   // It runs in its own isolated world and gives the site nothing.
-  pane = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "pane_preload.js") } });
+  pane = new WebContentsView({ webPreferences: Object.assign({ preload: path.join(__dirname, "pane_preload.js") }, browserIdentity.sitePrefs()) });
   try { pane.setBackgroundColor("#ffffff"); } catch { /* older Electron: its default */ }   // no black frame before a page draws
   win.contentView.addChildView(pane);
   if (tourShield) tourShield.raise();       // (2026-12-23) the tour's clear layer over it, while held

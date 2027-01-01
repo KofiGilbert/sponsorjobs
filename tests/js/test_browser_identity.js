@@ -10,6 +10,11 @@ assert.ok(id.isGoogleSignIn("https://accounts.google.com/o/oauth2/v2/auth?client
 assert.ok(!id.isGoogleSignIn("https://careers.google.com/jobs/"));
 assert.ok(!id.isGoogleSignIn("https://accounts.google.com.evil.example/"));
 
+// passkeys: the app cannot ask for one on a Mac or Linux, and says so; Windows is left as it is
+assert.deepStrictEqual(id.sitePrefs("darwin"), { disableBlinkFeatures: "WebAuth" });
+assert.deepStrictEqual(id.sitePrefs("linux"), { disableBlinkFeatures: "WebAuth" });
+assert.deepStrictEqual(id.sitePrefs("win32"), {});
+
 // a stand-in page: what the browser does on each navigation
 function fakeWc() {
   const h = {}; const once = {}; const w = { ua: "", loads: [], destroyed: false, loading: false, url: "", sets: 0,
