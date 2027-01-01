@@ -2251,6 +2251,8 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
         const got = await fillKeys.capped(wc.executeJavaScript(pageWorld.handOver(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`), true), 15000);
         return Array.isArray(got) ? got : [];
       } : null,
+    // how many jobs and schools the profile has: a section of folded cards that came empty (nextCard)
+    entries: { work: ((payload && payload.history) || []).length, edu: ((payload && payload.education) || []).length },
     // (2026-12-24) Maud's eyes: one look at a box both tries could not fill (eyes.js), at most
     // three an application, ten seconds each; never on the tour's practice form
     eyes: eyesOn() && !_tourRun
@@ -3999,6 +4001,18 @@ ipcMain.handle("pane:read-job", async () => {
     if (/(^|\.)linkedin\.com$/i.test(new URL(url).hostname)) return { url, linkedin: true };
   } catch (e) { return null; }
   try { return await wc.executeJavaScript(READ_JOB_JS, true); } catch (e) { return { url }; }
+});
+
+// (2026-12-31) with a question to Maud: the boxes the application open beside the app still asks for,
+// by their labels (never an answer). null: no page, LinkedIn, or a page that did not answer in time
+ipcMain.handle("pane:asks", async () => {
+  if (!pane || pane.webContents.isDestroyed()) return null;
+  const wc = pane.webContents, url = wc.getURL() || "";
+  try { if (!/^https?:/i.test(url) || /(^|\.)linkedin\.com$/i.test(new URL(url).hostname)) return null; } catch (e) { return null; }
+  try {
+    const got = await fillKeys.capped(wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.pageAsks ? window.TailorAutofill.pageAsks() : null", true), 1500);
+    return got && typeof got === "object" && Array.isArray(got.needs) ? got : null;
+  } catch (e) { return null; }
 });
 
 // (2026-12-14, Kofi: "make the failure rare") A job link the engine could not fetch (the site busy,

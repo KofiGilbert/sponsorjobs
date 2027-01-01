@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>My Experience (Oracle folded cards fixture)</title>
+<style>body{font:15px sans-serif;margin:24px;width:860px}article{border:1px solid #bbb;margin:8px 0}.apply-flow-profile-item-tile--invalid{border-color:#c00}
+.apply-flow-profile-item-tile__summary{display:flex;justify-content:space-between;padding:10px}.profile-item-content{border:1px solid #999;padding:12px;margin-top:8px}
+.row{margin:8px 0}.row label{display:block}.list{position:absolute;background:#fff;border:1px solid #888;z-index:5;width:260px}.list div{padding:5px;cursor:pointer}</style></head>
+<body>
+<!-- Oracle Recruiting's (oj-hcm-ce) Experience and Education sections, built after its public page
+     code (profile-item-inline, read 2026-12-31), with a made-up person:
+     * each entry is an <article> card whose summary is [data-profile-item-tile="true"], marked
+       data-profile-item-invalid="true" while a required box in it is empty;
+     * its boxes are NOT on the page until Edit is pressed; then .profile-item-content holds them,
+       with Cancel and Save below; one card at a time (the others' buttons are off meanwhile);
+     * Save with an empty required box keeps the form open and marks the box;
+     * Add <Section> opens a blank form that becomes a card only when it is saved.
+     Query: ?empty=1 no cards at all; ?late=1 the cards come when fxLate() is called; ?nodegree=1 the Degree list has no row that fits. -->
+<h1>Apply for Data Analyst</h1>
+<div class="row"><label for="em">Email address *</label><input id="em" type="email" aria-required="true" value="avery@example.com"></div>
+<div id="exp"></div><div id="edu"></div>
+<p><button type="button" id="submit">Submit</button></p>
+<script>
+const Q = new URLSearchParams(location.search);
+window.fx = { adds: { exp: 0, edu: 0 }, deletes: 0, saves: 0, cancels: 0, submits: 0, badSaves: 0 };
+document.getElementById("submit").onclick = () => fx.submits++;
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const YEARS = Array.from({ length: 30 }, (_, i) => String(2027 - i));
+const DEGREES = Q.get("nodegree") ? ["Diploma of Welding", "Other certificate"] : ["High School Diploma/GED", "Associate's Degree", "Bachelor's Degree", "Master's Degree", "Doctorate"];
+const FORMS = {
+  edu: { title: "Education", none: "Unnamed Major", boxes: [["Degree", DEGREES, 1], ["Area of Study", null, 1], ["School", null, 1], ["End Date Month", MONTHS, 0], ["End Date Year", YEARS, 0]],
+         head: (v) => v["Area of Study"], sub: (v) => (v["School"] || "") + "\n" + (v["End Date Month"] ? String(MONTHS.indexOf(v["End Date Month"]) + 1).padStart(2, "0") + "/" : "") + (v["End Date Year"] || "") },
+  exp: { title: "Experience", none: "Unnamed Job", boxes: [["Employer Name", null, 1], ["Job Title", null, 1], ["Start Date Month", MONTHS, 1], ["Start Date Year", YEARS, 1], ["End Date Month", MONTHS, 0], ["End Date Year", YEARS, 0]],
+         head: (v) => v["Job Title"], sub: (v) => (v["Employer Name"] || "") + "\n" + (v["Start Date Year"] || "") },
+};
+const data = Q.get("empty") ? { exp: [], edu: [] } : {
+  exp: [{ "Employer Name": "Lakeview Bank", "Job Title": "Analyst", "Start Date Month": "February", "Start Date Year": "2018", "End Date Month": "September", "End Date Year": "2024" }],
+  edu: [{ "School": "Lakeshore University", "End Date Month": "December", "End Date Year": "2025" }, { "School": "Harbor College", "End Date Month": "May", "End Date Year": "2015" }],
+};
+let open = null;                                                   // {sec, i (-1 new), v}
+let seq = 0;
+const valid = (sec, v) => FORMS[sec].boxes.every(([l, , req]) => !req || v[l]);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+function draw(sec) {
+  const F = FORMS[sec], root = document.getElementById(sec); root.textContent = "";
+  const h = el("h2", "apply-flow-block__title"); h.appendChild(el("span", "", F.title)); root.appendChild(h);
+  const box = el("div", "profile-item-container"); root.appendChild(box);
+  const list = el("div", "profile-item-list"); list.setAttribute("role", "group"); box.appendChild(list);
+  data[sec].forEach((v, i) => {
+    const active = open && open.sec === sec && open.i === i, bad = !active && !valid(sec, v);
+    const a = el("article", "apply-flow-profile-item-tile" + (active ? " apply-flow-profile-item-tile--active" : bad ? " apply-flow-profile-item-tile--invalid" : ""));
+    const s = el("div", "apply-flow-profile-item-tile__summary"); s.setAttribute("data-profile-item-tile", "true"); s.setAttribute("data-profile-item-invalid", String(bad)); s.setAttribute("role", "group"); s.tabIndex = 0;
+    const c = el("div", "apply-flow-profile-item-tile__summary-content");
+    c.appendChild(el("div", "apply-flow-profile-item-tile__summary-title", F.head(v) || F.none));
+    c.appendChild(el("div", "apply-flow-profile-item-tile__summary-subtitle", F.sub(v)));
+    if (bad) c.appendChild(el("div", "apply-flow-profile-item-tile__summary-validation", "Fields to fix: " + F.boxes.filter(([l, , r]) => r && !v[l]).length));
+    s.appendChild(c);
+    const acts = el("div", "apply-flow-profile-item-tile__actions-container");
+    const del = el("button", "apply-flow-profile-item-tile__delete-icon", "x"); del.title = "Delete"; del.setAttribute("aria-label", "Delete"); del.onclick = () => { fx.deletes++; };
+    const ed = el("button", "apply-flow-profile-item-tile__edit-item-icon", "e"); ed.title = "Edit"; ed.setAttribute("aria-label", "Edit"); ed.onclick = () => { if (!open) { open = { sec, i, v: Object.assign({}, v) }; draw(sec); } };
+    [del, ed].forEach((b) => { b.type = "button"; b.disabled = !!open; acts.appendChild(b); });
+    s.appendChild(acts); a.appendChild(s); list.appendChild(a);
+  });
+  const addBox = el("div", "profile-add-item"), add = el("button", "button apply-flow-profile-item-tile__new-tile", "Add " + F.title); add.type = "button";
+  add.setAttribute("data-profile-item-invalid", "false"); add.disabled = !!open; add.onclick = () => { fx.adds[sec]++; open = { sec, i: -1, v: {} }; draw(sec); };
+  addBox.appendChild(add); box.appendChild(addBox);
+  if (!open || open.sec !== sec) return;
+  const cont = el("div", "profile-item-content"), form = el("div", "profile-item-content--form"); cont.appendChild(form); box.appendChild(cont);
+  for (const [label, rows, req] of F.boxes) {
+    const id = "f" + (++seq), r = el("div", "row"), l = el("label", "", label + (req ? " *" : "")); l.htmlFor = id; r.appendChild(l);
+    const inp = el("input"); inp.id = id; inp.value = open.v[label] || ""; if (req) inp.setAttribute("aria-required", "true"); r.appendChild(inp); form.appendChild(r);
+    if (!rows) { inp.type = "text"; inp.addEventListener("input", () => { open.v[label] = inp.value; }); continue; }
+    inp.setAttribute("role", "combobox"); inp.setAttribute("aria-expanded", "false"); inp.setAttribute("aria-haspopup", "listbox"); inp.setAttribute("aria-controls", id + "l"); inp.autocomplete = "off";
+    let pop = null;
+    const shut = () => { if (pop) { pop.remove(); pop = null; } inp.setAttribute("aria-expanded", "false"); };
+    const show = () => {
+      if (pop) pop.remove();
+      const t = inp.value === (open.v[label] || "") ? "" : inp.value.toLowerCase();
+      pop = el("div", "list"); pop.id = id + "l"; pop.setAttribute("role", "listbox");
+      rows.filter((x) => !t || x.toLowerCase().includes(t)).forEach((x) => { const o = el("div", "", x); o.setAttribute("role", "option");
+        o.addEventListener("mousedown", (e) => e.preventDefault()); o.addEventListener("click", () => { open.v[label] = x; inp.value = x; shut(); }); pop.appendChild(o); });
+      r.appendChild(pop); inp.setAttribute("aria-expanded", "true");
+    };
+    inp.addEventListener("click", show); inp.addEventListener("input", show);
+    inp.addEventListener("blur", () => { setTimeout(() => { if (!document.contains(inp)) return; shut(); inp.value = (open && open.v[label]) || ""; }, 60); });
+  }
+  const foot = el("div", "profile-item-footer"), bar = el("div", "app-dialog__buttons-bar"); foot.appendChild(bar); box.appendChild(foot);
+  const no = el("button", "button app-dialog__footer-button cancel-btn", "Cancel"), ok = el("button", "button app-dialog__footer-button save-btn", "Save"); no.type = ok.type = "button"; ok.setAttribute("data-qa", "profileItemInlineSaveButton");
+  no.onclick = () => { fx.cancels++; open = null; draw("exp"); draw("edu"); };
+  ok.onclick = () => { if (!valid(sec, open.v)) { fx.badSaves++; return; } fx.saves++; const o = open; if (o.i < 0) data[sec].push(o.v); else data[sec][o.i] = o.v; open = null; draw("exp"); draw("edu"); };
+  bar.appendChild(no); bar.appendChild(ok);
+  if (sec === "exp") draw("edu"); else if (!draw.busy) { draw.busy = true; draw("exp"); draw.busy = false; }
+}
+draw("exp"); draw("edu");
+// ?late=1: the site is still reading the resume; its cards come after the page
+if (Q.get("late")) { const all = JSON.parse(JSON.stringify(data)); data.exp = []; data.edu = []; draw("exp"); draw("edu"); window.fxLate = () => { Object.assign(data, all); draw("exp"); draw("edu"); }; }
+window.fxData = () => ({ data, open, fx });
+</script></body></html>

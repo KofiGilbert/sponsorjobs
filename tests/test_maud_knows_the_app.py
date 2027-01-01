@@ -58,7 +58,8 @@ def test_the_screen_reader_node_and_page_suite():
 
 def test_the_page_sends_the_screen_with_every_help_question():
     assert "maud_screen.js" in INDEX and INDEX.index("maud_screen.js") < INDEX.index("filename='app.js'")
-    assert "screen: maudScreen()" in _fn(APP, "helpAsk") and "screen: maudScreen()" in _fn(APP, "agentAsk")
+    assert "screen: await maudSees()" in _fn(APP, "helpAsk") and "screen: await maudSees()" in _fn(APP, "agentAsk")
+    assert "maudScreen()" in _fn(APP, "maudSees") and "pageAsks" in _fn(APP, "maudSees")
     ms = _fn(APP, "maudScreen")
     assert "MaudScreen.describe(document, window)" in ms and "SELECTED_SID" in ms and "TRK_OPEN" in ms
 
@@ -73,6 +74,16 @@ def test_the_screen_line_is_labels_only_and_capped():
     assert "312" not in s and "evil" not in s and "hr@" not in s and "g::1" not in s
     assert s.count('"') // 2 <= 1 + 1 + H.SCREEN_MAX_CONTROLS
     assert H.screen_line(None, "jobs") == "" and H.screen_line("nope") == ""
+
+
+def test_maud_knows_what_the_open_application_still_asks_for():
+    """(2026-12-31, Capital One) seven errors on the company's page, and Maud answered about the resume."""
+    s = H.screen_line({"headings": [], "controls": ["Autofill this page"], "site": {"page": "My Experience",
+                       "needs": ["Work Experience 1, From", "Work Experience 1, To", "mail hr@acme.example", 7]}}, "jobs")
+    assert 'at its page "My Experience"' in s and '"Work Experience 1, From"; "Work Experience 1, To"' in s
+    assert "hr@" not in s and "name these boxes" in s
+    for site in (None, "x", {"needs": []}, {"needs": "From"}):
+        assert "application is open" not in H.screen_line({"controls": ["Save"], "site": site}, "jobs")
 
 
 def test_screen_and_records_ride_in_the_user_turn_never_the_prompt():

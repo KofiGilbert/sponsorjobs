@@ -6636,6 +6636,17 @@
       return s;
     } catch { return null; }
   }
+  // The screen, plus the boxes the application open in the Browser still asks for (2026-12-31): the
+  // site's page is drawn over the app, so the app's own page cannot read it.
+  async function maudSees() {
+    const s = maudScreen();
+    try {
+      const shell = window.tailorShell;
+      const got = shell && shell.pageAsks ? await shell.pageAsks() : null;
+      if (s && got) s.site = { page: String(got.page || ""), needs: (got.needs || []).map(String).slice(0, 12) };
+    } catch { /* the question goes without it */ }
+    return s;
+  }
   // One help question: the help articles on the broker's purpose "help" (any account, no plan, 20 a
   // day). keep: the turns are kept with Maud's, so a case opened next carries them.
   async function helpAsk(val) {
@@ -6647,7 +6658,7 @@
     let r = null;
     try {
       const lang = window.I18N && I18N.getLang ? I18N.getLang() : "en";
-      r = await supportApi("/api/help/ask", { question: val, page: curViewName(), lang, history: HELPQ.history.slice(-6), keep: true, screen: maudScreen() });
+      r = await supportApi("/api/help/ask", { question: val, page: curViewName(), lang, history: HELPQ.history.slice(-6), keep: true, screen: await maudSees() });
     } finally { w.remove(); HELPQ.busy = false; }
     if (!r || !r.message) bubble("agent", chatText(agentT("help.fallback", "I couldn't answer that just now. Try asking again in a moment.")));
     else {
@@ -6946,7 +6957,7 @@
         const page = (document.querySelector(".view.is-active")?.id || "").replace(/^view-/, "");
         // (2026-12-17) the app's language: Maud answers help questions in it, with its own button names
         const lang = window.I18N && I18N.getLang ? I18N.getLang() : "en";
-        out = await api("/api/agent/ask", { text, change, page, lang, orb: !!(typeof ORB !== "undefined" && ORB.on), screen: maudScreen() });
+        out = await api("/api/agent/ask", { text, change, page, lang, orb: !!(typeof ORB !== "undefined" && ORB.on), screen: await maudSees() });
         if (out.kind === "agent") agentReply(out, text);
       }, agentT("agent.thinking", "Thinking..."));
     } finally { AGENT.busy = false; orbPush(); }
