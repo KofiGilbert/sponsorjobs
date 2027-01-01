@@ -20,6 +20,8 @@ globalThis.caches = { default: { match: async (r) => kept.get(r.url)?.clone(), p
 globalThis.fetch = async (u, o) => {
   asked.push(u);
   if (gh.down) throw new Error("no answer");
+  if (u === "https://raw.githubusercontent.com/KofiGilbert/sponsorjobs/latest-version/VERSION")
+    return gh.version ? new Response(gh.version) : new Response("404: Not Found", { status: 404 });
   if (gh.limited) return new Response("", { status: 429 });
   if (u === R + "/latest") return new Response(null, { status: 302, headers: { Location: R + "/tag/" + gh.tag } });
   return new Response(null, { status: gh.files ? 302 : 404 });
@@ -36,6 +38,11 @@ Date.now = () => now() + 6 * 60 * 1000;
 gh = { limited: true }; out.limited = await get("mac-arm64");
 gh = { tag: "v2.3.5", files: false }; out.no_files_yet = await get("mac-arm64");
 gh = { tag: "v2.3.5", files: true }; out.newer = await get("mac-arm64");
+// the version file answers even while github.com refuses; a file with anything else in it is not used
+Date.now = () => now() + 12 * 60 * 1000;
+gh = { limited: true, version: "2.3.6\n" }; out.file = await get("linux-deb"); out.file_again = await get("linux-deb");
+Date.now = () => now() + 18 * 60 * 1000;
+gh = { limited: true, version: "../../evil/2.3.7" }; out.file_bad = await get("linux-deb");
 out.other = await get("../../etc"); out.proto = await get("constructor");
 console.log(JSON.stringify(out));
 """
@@ -56,5 +63,8 @@ def test_the_button_goes_straight_to_the_newest_file():
     for bad in ("limited", "no_files_yet"):                               # the last good one still downloads
         assert r[bad]["to"] == f"{base}v2.3.4/SponsorJobs-2.3.4-arm64.dmg", bad
     assert r["newer"]["to"] == f"{base}v2.3.5/SponsorJobs-2.3.5-arm64.dmg"
+    for got in ("file", "file_bad"):
+        assert r[got]["to"] == f"{base}v2.3.6/SponsorJobs-2.3.6-amd64.deb", got
+    assert r["file"]["asked"] == 1 and r["file_again"]["asked"] == 0
     assert re.fullmatch(re.escape(base) + r"v(\d+\.\d+\.\d+)/SponsorJobs-\1-arm64\.dmg", r["first_down"]["to"])
     assert r["other"]["s"] == 404 and r["proto"]["s"] == 404

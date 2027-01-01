@@ -370,7 +370,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           path: src
-          sparse-checkout: docs/release-notes
+          sparse-checkout: |
+            docs/release-notes
+            scripts
       - name: Pick the release notes
         run: |
           f="src/docs/release-notes/${TAG}.md"
@@ -395,3 +397,11 @@ jobs:
           draft: false
           # A tag with a suffix (v0.1.0-rc2) is a test build, never the download students get.
           prerelease: ${{ contains(env.TAG, '-') }}
+
+      # sponsorjobs.ai's download buttons read this file (site-worker/src/download.js). Written last,
+      # so the site never names a version whose installers are not there yet.
+      - name: Tell the website the newest version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash src/scripts/write_latest_version.sh
